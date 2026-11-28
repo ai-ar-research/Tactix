@@ -1,208 +1,165 @@
-# Extended resolution strategies
+# Extension variables, factoring and startup refutations
 
-At a propagated root, `tactix_define_extension` introduces a fresh positive
-DIMACS variable equivalent to an AND, OR or XOR of two signed literals:
+Some formulas become much easier once the solver can name a useful
+sub-expression with a new variable. Tactix supports this in several ways: you
+can define variables yourself, the solver can factor learned clauses through
+new variables (extended resolution), and it can factor clauses that hide an XOR
+or if-then-else gate (FX). This page also covers a related set of startup
+techniques that refute certain formulas with counting and parity arguments
+before search begins.
+
+All of these write their own proof steps. A definition never removes a solution
+of the original formula, and the variables you add are left out of the models
+Tactix reports.
+
+## Defining a variable
+
+At a propagated root, `tactix_define_extension` adds a fresh positive DIMACS
+variable that is equivalent to the AND, OR or XOR of two literals:
 
 ```c
 int z = tactix_define_extension(s, TACTIX_EXTENSION_OR, a, b);
-if (z < 0) return -1;
+if (z < 0) return -1;                       /* the solver declined */
 if (tactix_bump_variable(s, z, 1)) return -1;
 int result = tactix_solve(s);
 ```
 
-Negated, repeated and complementary operands are supported, as are outputs of
-earlier definitions. Handle a declined call (`-1`) before using its output.
-Propagate any root debt before defining another gate. Definitions preserve all
-original solutions, emit RAT proof additions, and are omitted from the reported
-SAT model.
+The operands can be negated, repeated or complementary, and they can be
+variables you defined earlier. If propagation has left root units pending,
+propagate them before defining the next gate. The defining clauses go into the
+proof as RAT steps, which is what makes adding a fresh variable sound.
 
-`tactix_factor_learned_pair(s, first_head, second_head, tail, tail_count)`
-selects two live redundant large clauses with the same tail at a propagated
-sparse root. It introduces `z` as the OR of the negated heads, proves the
-quotient `(!z OR tail)` by RUP, and then deletes the two source clauses.
-The `tactix` CLI defaults to `--er=auto`. Use `--er=off` to disable
-conflict ER or `--er` to select eager publication.
-In `--er=auto`, a matching pair of consecutive learned clauses nominates two
-signed heads. After native inprocessing restores sparse watches at the root,
-the solver finds pairs with those heads and matching tails in the live learned
-database. The clauses that nominated the heads can be removed in the meantime.
-An already-scheduled full restart can also scan after Reduce. The solver
-allows at most one productive restart batch between native inprocessing
-phases and keeps nominations available for native inprocessing.
-DefaultPolicy starts automatic ER before the first scheduled elimination
-round. After publishing a definition, it continues to consider later
-batches on the same schedule.
-At least five live pairs with the same two signed heads and distinct tails
-can share one definition. Each pair must meet the individual storage
-break-even estimate. The solver checks that the whole group reduces the
-combined count of live clauses and variables and the estimated storage.
-At least one quotient must inherit the glue and recent use that protect a
-learned clause during Reduce. The solver adds each quotient before deleting
-its two sources.
-Until an applied substitution first lowers the learned clause's LBD, at least
-five pairs in a batch must yield quotients whose inherited LBD is below the
-number of tail literals. The solver then uses the ordinary contraction check.
-An applied substitution refreshes protection for its automatic outputs when
-it lowers LBD. Before the first LBD improvement in automatic mode, a
-substitution that preserves LBD can also refresh an output whose batch
-saved enough Reduce-protected clauses to pay for the definition's three
-clauses and one variable. That payment belongs to the definition for its
-lifetime. The output can become eligible for native elimination as its
-protection expires.
+## Extended resolution on learned clauses
 
-For conflict-analysis replay, use the payload recorded by the policy.
-`TACTIX_ANALYZE_TARGET_CHRONO_ER` observes and publishes eager definitions.
-`TACTIX_ANALYZE_TARGET_CHRONO_ER_AUTO` observes matches for the automatic root
-policy. Both enable substitutions with existing definitions.
+CDCL often learns several clauses that differ only in a couple of literals.
+Suppose it has learned `h1 ∨ T` and `h2 ∨ T`, which share the tail `T`. With a
+fresh variable `z ↔ ¬h1 ∨ ¬h2`, both clauses can be replaced by the single
+clause `¬z ∨ T`, which follows from them by unit propagation. If the same two
+heads appear with many different tails, one definition replaces all of those
+pairs. `tactix_factor_learned_pair(s, h1, h2, tail, tail_count)` performs one
+such replacement, at a propagated root outside variable elimination.
 
-### Selecting individual ER actions
+The `tactix` command line does this automatically by default (`--er=auto`).
+Pass `--er=off` to disable it, or `--er` to publish a definition as soon as a
+single pair is seen. In automatic mode, the solver watches conflict analysis
+for two consecutive learned clauses with the same tail and remembers their
+heads. Later, at the root after its regular inprocessing, it looks through all
+live learned clauses for pairs with those heads. It can also do this after
+`Reduce` at a full restart that was already scheduled, but at most once between
+two inprocessing phases.
 
-1. Apply `TACTIX_ANALYZE_TARGET_CHRONO_ER_NOMINATE` to record matching heads
-   during conflict analysis. Read the signed head pairs with
-   `tactix_conflict_er_nominations`, or select heads from the learned clauses.
-2. At a propagated sparse root, call `tactix_define_conflict_extension` with
-   the selected heads. It registers one extension for later substitutions.
-3. Call `tactix_factor_learned_pair_with_extension` for each chosen tail
-   that shares those heads. Each call validates the two live parent clauses
-   and the definition, adds the quotient, then removes the two parents.
-4. Apply `TACTIX_ANALYZE_TARGET_CHRONO_ER_SUBSTITUTE` whenever conflict analysis
-   should use the registered definitions without recording or publishing more.
+A definition is only worth adding if it saves more than it costs, so the solver
+publishes one only when:
 
-The action functions and semantic payloads are also available through Python's
-generated C API bindings.
+- at least five pairs share the two heads, and each pair pays for its own
+  estimated storage;
+- the group as a whole reduces the number of live clauses plus variables;
+- at least one replacement clause inherits enough glue (LBD) and recent use to
+  survive `Reduce`.
 
-## Retention and priority
+Until some definition has actually lowered a learned clause's LBD, it is
+stricter still, and also asks for five replacements whose inherited LBD is
+smaller than their tail.
 
-After an automatic learned-pair batch, DefaultPolicy starts its new outputs
-at the lowest VMTF priority with zero EVSIDS scores, as with FX outputs.
-Ordinary branching and conflict-analysis bumps can give them priority as
-search proceeds. The focused random picker skips automatic ER outputs while
-another eligible variable remains. Ranked and explicit decisions can still
-select those outputs.
+Once a definition exists, conflict analysis substitutes it into newly learned
+clauses. Each substitution that lowers LBD keeps the definition protected from
+`Reduce`; when that protection runs out, the new variable can be eliminated like
+any other. If your strategy runs conflict analysis itself, the payloads
+`TACTIX_ANALYZE_TARGET_CHRONO_ER` and `TACTIX_ANALYZE_TARGET_CHRONO_ER_AUTO`
+give you the eager and automatic behaviour.
 
-ER outputs are retained through DefaultPolicy's initial automatic substitution
-and elimination. `tactix_set_variable_retention` changes this advice; the deferral
-survives interrupted startup and ends at search entry. Explicit mathematical
-elimination remains available. `tactix_bump_variable` adds EVSIDS/VMTF priority
-without changing phase; `tactix_decide` can select an eligible literal directly.
+You can also take each step yourself:
 
-## Local reasoning and the PHP example
+1. Apply `TACTIX_ANALYZE_TARGET_CHRONO_ER_NOMINATE` during conflict analysis to
+   record matching heads, and read them back with
+   `tactix_conflict_er_nominations`. You can also pick heads from the learned
+   clauses directly.
+2. At a propagated root outside elimination, register a definition for those
+   heads with `tactix_define_conflict_extension`.
+3. Call `tactix_factor_learned_pair_with_extension` for each pair you want to
+   replace. It checks that both clauses are still live before rewriting them.
+4. Apply `TACTIX_ANALYZE_TARGET_CHRONO_ER_SUBSTITUTE` when you want conflict
+   analysis to use the registered definitions without recording new heads.
 
-A definition alone does not establish the consequences a strategy needs.
-The [PHP strategy](../examples/php_er_policy.cpp) introduces definitions and
-queues local Probe/Sweep queries, then calls ordinary `tactix_solve`.
+## Branching on new variables
 
-Call `tactix_regions_begin` before defining outputs to capture their clauses,
-and register variable sets with `tactix_region_add`. `tactix_region_apply` runs
-a query immediately; `tactix_region_queue` defers it until solve entry. Probe
-uses unit propagation; Sweep uses bounded local CDCL. Refuting the queried
-literal derives its negation as a root unit, with proof output owned by Tactix.
+New ER and FX variables start at the bottom of the VMTF queue with a zero
+EVSIDS score, and ordinary bumping during search raises them as they become
+useful. In focused mode, random decisions avoid automatic ER variables while
+there is another choice. The built-in strategy keeps ER variables through its
+startup elimination; `tactix_set_variable_retention` changes that. To prefer a
+variable explicitly, use `tactix_bump_variable`, which raises its priority
+without touching its phase, or decide it directly with `tactix_decide`.
 
-Probe selects live formula clauses; Sweep selects captured definitions. Source
-weakening invalidates captured definitions. The queue survives interruption;
-ordinary solving continues after declined or inconclusive queries. No region
-state is allocated unless requested. See [tactix.h](../include/tactix.h) for
-return values, clause selection and budget contracts.
+## Local queries over definitions
 
-## FX clause factoring
+A definition by itself rarely tells the solver what a strategy has in mind. The
+[pigeonhole strategy](../examples/php_er_policy.cpp) shows the usual pattern: it
+defines its variables, queues a few local queries about them, and then calls
+`tactix_solve`.
 
-The `tactix` CLI enables the built-in FX schedule by default and accepts
-`--fx` for explicit invocation. Set `TACTIX_FACTOR_FX=0` in the CLI
-environment to disable it. Library callers can enable FX by setting
-`TACTIX_FACTOR_FX` to `1` through `tactix_set_default_option`,
-`tactix_ipasir_set_default_option`, or Python's `set_default_option` method.
-The schedule accepts these decimal settings.
+Call `tactix_regions_begin` before making the definitions, so their clauses are
+captured, and register each set of variables of interest with
+`tactix_region_add`. `tactix_region_apply` runs a query right away, while
+`tactix_region_queue` runs it when the next solve starts. A Probe query uses
+unit propagation over the live clauses; a Sweep query runs a small bounded CDCL
+search over the captured definitions. When a query refutes a literal, its
+negation becomes a root unit. A query that is declined or inconclusive simply
+has no effect. See [`tactix.h`](../include/tactix.h) for return values and
+budgets.
+
+## XOR/ITE factoring (FX)
+
+FX looks for pairs of clauses that encode a gate. For example,
+`(a ∨ b ∨ R)` and `(¬a ∨ ¬b ∨ R)` together say `(a ⊕ b) ∨ R`, so with a fresh
+`z ↔ a ⊕ b` they become the single clause `(z ∨ R)`. Similarly, `(s ∨ e ∨ R)`
+and `(¬s ∨ t ∨ R)` become `(z ∨ R)` with `z ↔ (s ? t : e)`. Each gate needs four
+defining clauses, so FX pays off once a gate replaces several pairs: six pairs
+save two clauses overall. The clauses can be original or learned. The method
+follows *Factoring Learned Clauses*, which compares ordinary (AND) factoring
+with XOR/ITE factoring for each candidate and prefers XOR/ITE on ties.
+
+The `tactix` command line runs FX by default; set `TACTIX_FACTOR_FX=0` to turn
+it off. In the library it is off unless you set `TACTIX_FACTOR_FX` to `1`
+through `tactix_set_default_option`, `tactix_ipasir_set_default_option`, or
+Python's `set_default_option`. These settings tune it:
 
 | Setting | Values | Default |
 | --- | --- | ---: |
 | `TACTIX_FACTOR_FX_GATES` | 1 XOR, 2 ITE, 3 both | 3 |
-| `TACTIX_FACTOR_FX_SCOPE` | 0 irredundant, 1 redundant, 2 all | 2 |
-| `TACTIX_FACTOR_FX_MAXIMUM_CLAUSE_SIZE` | Maximum parent width, at least 3 | 20 |
-| `TACTIX_FACTOR_FX_MINIMUM_REDUCTION` | Minimum net clause reduction | 1 |
-| `TACTIX_FACTOR_FX_EFFORT_FLOOR` | Post-publication floor in per mille, 0 through 1000 | 75 |
+| `TACTIX_FACTOR_FX_SCOPE` | 0 irredundant, 1 redundant, 2 all clauses | 2 |
+| `TACTIX_FACTOR_FX_MAXIMUM_CLAUSE_SIZE` | largest clause considered, at least 3 | 20 |
+| `TACTIX_FACTOR_FX_MINIMUM_REDUCTION` | fewest clauses a factoring must save | 1 |
+| `TACTIX_FACTOR_FX_EFFORT_FLOOR` | effort floor after a success, per mille | 75 |
 
-An invalid value uses the configured default. A floor of 0 uses the ordinary
-Factor budget. The schedule runs ordinary Factor before the first FX rewrite
-and resumes the same Factor queue across atomic publications.
+An invalid value falls back to the default, and an effort floor of 0 uses the
+ordinary `Factor` budget. A strategy can choose these settings per invocation
+with a `TACTIX_ONLINE_PARAMETERS_FACTOR_FX` profile on `Factor`, or run a single
+step with `tactix_factor_fx`, which returns the new variable when it succeeds.
 
-To schedule individual invocations, install a `TACTIX_ONLINE_PARAMETERS_FACTOR_FX`
-profile on `Factor` or attach it to an online Factor step. Its nested `factor`
-profile controls ordinary AND factoring. The `gates` field is a nonempty
-`TACTIX_FX_XOR | TACTIX_FX_ITE` mask, `scope` selects
-irredundant, redundant or all clauses, and `maximum_clause_size` bounds parents.
-`minimum_reduction` counts the net clauses removed; zero permits zero growth
-when the coupled Factor/BVE bound is zero. Native scheduling adds that bound
-to the configured minimum, as in the artifact.
-Ordinary AND factoring keeps its native size limit of 5.
-Installing the original `TACTIX_ONLINE_PARAMETERS_FACTOR` profile disables FX.
+## Startup refutations
 
-For example, pairs `(a or b or R)` and `(not a or not b or R)` become
-`(z or R)`, where a fresh `z` denotes `a XOR b`. Pairs with the other signs use
-`not z`. ITE uses `(s or e or R)` and `(not s or t or R)`, replacing them by
-`(z or R)` with `z = (s ? t : e)`. Each gate contributes four definition clauses,
-so factoring six pairs removes two clauses overall. Sources may be original or
-learned. Publication emits the definition, two proof-only resolution helpers per
-quotient, the quotient, and source deletions; helpers never enter the solver.
+Some formulas can be refuted by an argument that is easy to state but very hard
+for resolution, such as a counting or parity argument. Tactix tries a few of
+these before any other rule touches the formula, each within its own work
+limit, and writes a pseudo-Boolean proof when one succeeds. Custom strategies
+can apply them as `Lucky` instances.
 
-The implementation follows *Factoring Learned Clauses* in comparing AND and
-XOR/ITE reduction per seed, preferring XOR/ITE on ties. It reuses Factor's seed
-heap and builds both occurrence views in one arena pass. It reconnects sparse
-watches and temporarily detaches any caller-owned
-occurrence image for publication, then rebuilds and restores that image.
-It yields after one FX definition so semantic-variable completion remains atomic.
-The next invocation rebuilds the occurrence views and refreshes the retained
-heap. The AND matcher uses irredundant clauses and FX uses its configured source
-scope. It canonicalizes remainder order and breaks equal advanced-gate scores
-by a stable key preferring XOR.
-It builds remainder buckets before matching, so budget exhaustion during indexing
-cannot return a partial plan. It uses Tactix's work budget, policy schedule and
-ordinary fresh-variable initialization. It does not
-reproduce the artifact's input-based variable ranking or CaDiCaL's complete
-inprocessing schedule.
-New learned clauses re-arm eligible seeds only when FX is enabled. The disabled
-path retains the original seed selection and AND acceptance rules.
+- **Matching counts** (`TACTIX_LUCKY_STARTUP_MATCHING_COUNT`) apply when there
+  are more disjoint at-least-one constraints than at-most-one pools covering
+  their literals. Three independent demands, for instance, cannot be met from
+  two pools that each supply only one choice.
+- **Parity** (`TACTIX_LUCKY_STARTUP_PARITY`) finds complete XOR encodings whose
+  sum is inconsistent. `TACTIX_PARITY_REFUTATION_MAXIMUM_ARITY` sets the
+  largest XOR it considers, from 2 to 16 (8 on the command line, 4 in the
+  library). XORs wider than 8 require clauses of uniform width and a run that
+  writes no proof or a PBP proof.
+- **Affine quotient** (`TACTIX_LUCKY_STARTUP_AFFINE_QUOTIENT`) groups two or
+  three variables that appear in the same clauses and whose assignments leave
+  only two distinct residual formulas. It then solves the resulting parity
+  system, which either yields a model or refutes the formula.
 
-Native proof/model checks cover signed XOR/ITE, original/learned/mixed sources
-and zero growth, including publication with caller-owned occurrence images.
-Configurable profiles are fuzzed through the public API. Enabled performance
-requires measurement; enabling FX does not imply a speedup.
-
-To apply one FX action directly, call `tactix_factor_fx` at a propagated
-sparse root with `TACTIX_FX_XOR` or `TACTIX_FX_ITE`, a selector variable,
-and a work allowance. The action returns the new extension identity if it
-finds and publishes a factoring.
-
-## Startup matching counts
-
-The `tactix` CLI enables startup matching counts by default. Set
-`TACTIX_STARTUP_MATCHING_COUNT=0` in its environment to disable them.
-Library callers can enable them by setting `TACTIX_STARTUP_MATCHING_COUNT=1`
-through `tactix_set_default_option` or `tactix_ipasir_set_default_option`. A custom
-strategy can apply `TACTIX_LUCKY_STARTUP_MATCHING_COUNT` on the `Lucky` rule
-while the original-input proof boundary is open. The action has its own
-work limit and emits a pseudo-Boolean refutation when the number of disjoint
-at-least-one demands exceeds the number of at-most-one pools covering their
-literals. For example, three independent demands cannot fit into two pools
-when each pool can supply at most one choice. This startup action can be used
-with FX or on its own.
-
-## Startup parity options
-
-`TACTIX_PARITY_REFUTATION_MAXIMUM_ARITY` accepts 2 through 16. It defaults
-to 8 in the `tactix` CLI and 4 in the library.
-A custom strategy can set `refutation_maximum_arity` in the existing parity
-profile before applying `TACTIX_LUCKY_STARTUP_PARITY`. The startup action can
-refute a collection of complete XOR encodings whose sum is inconsistent.
-For one action at a specified width, call `tactix_apply_startup_parity`.
-Widths 9 through 16 require uniform input width and a proofless or
-pseudo-Boolean run. With explicit DSR, the clausal path uses widths through 8.
-
-The `tactix` CLI enables the startup affine quotient by default. Set
-`TACTIX_STARTUP_AFFINE_QUOTIENT=0` in its environment to disable it.
-Library callers can enable it by setting `TACTIX_STARTUP_AFFINE_QUOTIENT=1`.
-The action runs while the original-input boundary is open and groups two or three
-variables that occur in the same clauses and whose assignments give exactly
-two residual clause sets. It solves the resulting parity system, then checks
-a lifted model or derives a pseudo-Boolean refutation. The same action is
-available to custom strategies through `Lucky`. Both settings work in the
-CLI environment and through the per-solver default-option API.
+The command line enables matching counts and the affine quotient. Set
+`TACTIX_STARTUP_MATCHING_COUNT=0` or `TACTIX_STARTUP_AFFINE_QUOTIENT=0` to turn
+them off; in the library, set them to `1` with `tactix_set_default_option` to
+turn them on.
