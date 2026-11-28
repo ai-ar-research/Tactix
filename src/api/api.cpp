@@ -1037,9 +1037,9 @@ bool online_affine_matrix(
   return profile.valid();
 }
 
-// The v1 step: rule, typed profile, scheduling and factor grids.
-bool online_step(const tactix_online_step &in, const Kernel &kernel,
-                 strategy::OnlineInvocation &out) {
+// A step's common fields: rule, typed profile, scheduling and factor grids.
+bool convert_common(const tactix_online_step &in, const Kernel &kernel,
+                    strategy::OnlineInvocation &out) {
   const auto &rules = tactix_rules();
   if (in.rule_id < 0 || in.rule_id >= static_cast<int>(rules.size()) ||
       rules[in.rule_id].retired ||
@@ -1090,8 +1090,8 @@ bool online_step(const tactix_online_step &in, const Kernel &kernel,
   return true;
 }
 
-// Each `extend` converts the fields a step version adds to its base version.
-bool extend(const tactix_online_step_v2 &in, const Kernel &kernel,
+// Each convert_* converts one group of a step's payload fields.
+bool convert_sr(const tactix_online_step &in, const Kernel &kernel,
             strategy::OnlineInvocation &out) {
   if (!c_array(in.sr_instances, in.sr_instance_count))
     return false;
@@ -1124,7 +1124,7 @@ bool extend(const tactix_online_step_v2 &in, const Kernel &kernel,
   return true;
 }
 
-bool extend(const tactix_online_step_v3 &in, const Kernel &kernel,
+bool convert_condition(const tactix_online_step &in, const Kernel &kernel,
             strategy::OnlineInvocation &out) {
   if (!c_array(in.condition_instances, in.condition_instance_count))
     return false;
@@ -1159,7 +1159,7 @@ bool extend(const tactix_online_step_v3 &in, const Kernel &kernel,
   return true;
 }
 
-bool extend(const tactix_online_step_v4 &in, const Kernel &kernel,
+bool convert_independent_set_cover(const tactix_online_step &in, const Kernel &kernel,
             strategy::OnlineInvocation &out) {
   if (!c_array(in.independent_set_cover_instances,
                in.independent_set_cover_instance_count))
@@ -1265,7 +1265,7 @@ bool copy_identity_instances(const Instance *instances, int count,
   return true;
 }
 
-bool extend(const tactix_online_step_v5 &in, const Kernel &,
+bool convert_gf3_affine_and_csp_support(const tactix_online_step &in, const Kernel &,
             strategy::OnlineInvocation &out) {
   if (!c_array(in.gf3_affine_instances, in.gf3_affine_instance_count) ||
       !c_array(in.direct_csp_support_instances,
@@ -1293,14 +1293,14 @@ bool extend(const tactix_online_step_v5 &in, const Kernel &,
   return true;
 }
 
-bool extend(const tactix_online_step_v6 &in, const Kernel &,
+bool convert_gf3_gaussian(const tactix_online_step &in, const Kernel &,
             strategy::OnlineInvocation &out) {
   return copy_identity_instances<strategy::Gf3GaussianConsequenceParameters>(
       in.gf3_gaussian_instances, in.gf3_gaussian_instance_count,
       out.parameters, out.gf3_gaussian_instances);
 }
 
-bool extend(const tactix_online_step_v7 &in, const Kernel &,
+bool convert_tseitin_cycle(const tactix_online_step &in, const Kernel &,
             strategy::OnlineInvocation &out) {
   return in.tseitin_cycle_instance_count <= 1 &&
          copy_identity_instances<strategy::TseitinCycleBreakingParameters>(
@@ -1308,13 +1308,7 @@ bool extend(const tactix_online_step_v7 &in, const Kernel &,
              out.parameters, out.tseitin_cycle_instances);
 }
 
-// Validate the reserved ABI slots inherited by v8 and later.
-bool extend(const tactix_online_step_v8 &in, const Kernel &,
-            strategy::OnlineInvocation &) {
-  return in.reserved_count == 0 && in.reserved_pointer == nullptr;
-}
-
-bool extend(const tactix_online_step_v9 &in, const Kernel &,
+bool convert_affine_basis(const tactix_online_step &in, const Kernel &,
             strategy::OnlineInvocation &out) {
   const auto *parameters =
       std::get_if<strategy::AffineConsequenceParameters>(&out.parameters);
@@ -1418,7 +1412,7 @@ bool extend(const tactix_online_step_v9 &in, const Kernel &,
   return true;
 }
 
-bool extend(const tactix_online_step_v10 &in, const Kernel &,
+bool convert_nary_csp_equality(const tactix_online_step &in, const Kernel &,
             strategy::OnlineInvocation &out) {
   if (!c_array(in.nary_csp_equality_instances,
                in.nary_csp_equality_instance_count))
@@ -1439,7 +1433,7 @@ bool extend(const tactix_online_step_v10 &in, const Kernel &,
   return true;
 }
 
-bool extend(const tactix_online_step_v11 &in, const Kernel &,
+bool convert_gf3_general_row(const tactix_online_step &in, const Kernel &,
             strategy::OnlineInvocation &out) {
   if (!c_array(in.gf3_general_row_instances,
                in.gf3_general_row_instance_count))
@@ -1464,7 +1458,7 @@ bool extend(const tactix_online_step_v11 &in, const Kernel &,
   return true;
 }
 
-bool extend(const tactix_online_step_v12 &in, const Kernel &,
+bool convert_nary_csp_equality_amo(const tactix_online_step &in, const Kernel &,
             strategy::OnlineInvocation &out) {
   if (!c_array(in.nary_csp_equality_amo_instances,
                in.nary_csp_equality_amo_instance_count))
@@ -1481,7 +1475,7 @@ bool extend(const tactix_online_step_v12 &in, const Kernel &,
   return true;
 }
 
-bool extend(const tactix_online_step_v13 &in, const Kernel &,
+bool convert_walk_profile(const tactix_online_step &in, const Kernel &,
             strategy::OnlineInvocation &out) {
   const auto &profile = in.walk_profile;
   if (!profile.objective && !profile.admission && !profile.preparation_budget)
@@ -1496,7 +1490,7 @@ bool extend(const tactix_online_step_v13 &in, const Kernel &,
   return walk->valid();
 }
 
-bool extend(const tactix_online_step_v14 &in, const Kernel &,
+bool convert_guarded_cover(const tactix_online_step &in, const Kernel &,
             strategy::OnlineInvocation &out) {
   if (in.direct_csp_profile == TACTIX_DIRECT_CSP_PROFILE_LEGACY)
     return !in.guarded_cover_instance_count && !in.guarded_cover_instances &&
@@ -1561,7 +1555,7 @@ bool extend(const tactix_online_step_v14 &in, const Kernel &,
   return true;
 }
 
-bool extend(const tactix_online_step_v15 &in, const Kernel &,
+bool convert_equality_transitivity(const tactix_online_step &in, const Kernel &,
             strategy::OnlineInvocation &out) {
   const auto &srcp = in.equality_transitivity_parameters;
   if (in.equality_transitivity_profile ==
@@ -1622,7 +1616,7 @@ bool extend(const tactix_online_step_v15 &in, const Kernel &,
   return true;
 }
 
-bool extend(const tactix_online_step_v16 &in, const Kernel &,
+bool convert_affine_matrix(const tactix_online_step &in, const Kernel &,
             strategy::OnlineInvocation &out) {
   const auto &p = in.affine_matrix;
   if (in.affine_matrix_profile == TACTIX_AFFINE_MATRIX_PROFILE_LEGACY) {
@@ -1644,7 +1638,7 @@ bool extend(const tactix_online_step_v16 &in, const Kernel &,
   return true;
 }
 
-bool extend(const tactix_online_step_v17 &in, const Kernel &,
+bool convert_cardinality_search(const tactix_online_step &in, const Kernel &,
             strategy::OnlineInvocation &out) {
   const auto &p = in.cardinality_search;
   if (out.rule != "CardinalitySearch")
@@ -1698,19 +1692,29 @@ bool extend(const tactix_online_step_v17 &in, const Kernel &,
   return true;
 }
 
-// A vN step converts its base step first, so each extension reads the fields
-// the earlier versions wrote for the same step.
-template <class Step>
-bool online_step(const Step &in, const Kernel &kernel,
+// A step: its common fields, then each payload group in declaration order.
+bool online_step(const tactix_online_step &in, const Kernel &kernel,
                  strategy::OnlineInvocation &out) {
-  return online_step(in.base, kernel, out) && extend(in, kernel, out);
+  return convert_common(in, kernel, out) &&
+         convert_sr(in, kernel, out) &&
+         convert_condition(in, kernel, out) &&
+         convert_independent_set_cover(in, kernel, out) &&
+         convert_gf3_affine_and_csp_support(in, kernel, out) &&
+         convert_gf3_gaussian(in, kernel, out) &&
+         convert_tseitin_cycle(in, kernel, out) &&
+         convert_affine_basis(in, kernel, out) &&
+         convert_nary_csp_equality(in, kernel, out) &&
+         convert_gf3_general_row(in, kernel, out) &&
+         convert_nary_csp_equality_amo(in, kernel, out) &&
+         convert_walk_profile(in, kernel, out) &&
+         convert_guarded_cover(in, kernel, out) &&
+         convert_equality_transitivity(in, kernel, out) &&
+         convert_affine_matrix(in, kernel, out) &&
+         convert_cardinality_search(in, kernel, out);
 }
 
-// Converts a vN program. The v1 conversion never validates the converted
-// program; it ignores the validate flag.
-template <class Program>
-bool online_program(const Program &source, const Kernel &kernel,
-                    strategy::OnlineInprocessProgram &target, bool validate) {
+bool online_program(const tactix_online_program &source, const Kernel &kernel,
+                    strategy::OnlineInprocessProgram &target) {
   if (!c_array(source.steps, source.step_count) ||
       !online_repeat(source.repeat_mode, source.repeat_limit, target.repeat))
     return false;
@@ -1721,8 +1725,7 @@ bool online_program(const Program &source, const Kernel &kernel,
     if (!online_step(source.steps[i], kernel, out)) return false;
     target.sequence.push_back(std::move(out));
   }
-  return std::is_same_v<Program, tactix_online_program> || !validate ||
-         strategy::validate_online_strategy_program(target);
+  return strategy::validate_online_strategy_program(target);
 }
 
 void online_result(const strategy::InvocationResult &source,
@@ -1745,26 +1748,6 @@ void online_result(const strategy::InvocationResult &source,
   target.before_strategy_epoch = source.before.strategy_epoch;
   target.after_strategy_epoch = source.after.strategy_epoch;
   target.configuration_revision = source.configuration_revision;
-}
-
-#define TACTIX_ONLINE_VERSIONS(X)                                              \
-  X(2) X(3) X(4) X(5) X(6) X(7) X(8) X(9) X(10) X(11) X(12) X(13) X(14) X(15)  \
-  X(16) X(17)
-
-bool convert_online_version(unsigned version, const void *source,
-                            const Kernel &kernel,
-                            strategy::OnlineStrategyProgram &program) {
-  if (!source) return false;
-  switch (version) {
-  case 1: return online_program(*static_cast<const tactix_online_program *>(source),
-                               kernel, program, true);
-#define TACTIX_CONVERT_ONLINE_VERSION(N) \
-  case N: return online_program( \
-      *static_cast<const tactix_online_program_v##N *>(source), kernel, program, true);
-  TACTIX_ONLINE_VERSIONS(TACTIX_CONVERT_ONLINE_VERSION)
-#undef TACTIX_CONVERT_ONLINE_VERSION
-  default: return false;
-  }
 }
 
 template <class Executor>
@@ -1805,14 +1788,13 @@ bool online_reconfigure_mode(int mode, strategy::ReconfigureMode &out) {
   return true;
 }
 
-template <class Source>
-int configure_online_program(tactix_solver *solver, const Source *source,
+int configure_online_program(tactix_solver *solver, const tactix_online_program *source,
                              uint64_t revision, int reconfigure_mode) {
   strategy::ReconfigureMode mode;
   if (!solver || !source || !online_reconfigure_mode(reconfigure_mode, mode))
     return -1;
   strategy::OnlineInprocessProgram program;
-  if (!online_program(*source, solver->kernel, program, true))
+  if (!online_program(*source, solver->kernel, program))
     return -1;
   std::unique_ptr<strategy::OnlineInprocessExecutor> replacement;
   strategy::OnlineInprocessExecutor *executor = solver->online.get();
@@ -2801,15 +2783,6 @@ int tactix_online_configure(tactix_solver *s,
   return configure_online_program(s, source, revision, reconfigure_mode);
 }
 
-#define TACTIX_DEFINE_ONLINE_CONFIGURE(version)                               \
-  int tactix_online_configure_v##version(                                    \
-      tactix_solver *s, const tactix_online_program_v##version *source,       \
-      uint64_t revision, int reconfigure_mode) {                             \
-    return configure_online_program(s, source, revision, reconfigure_mode);  \
-  }
-TACTIX_ONLINE_VERSIONS(TACTIX_DEFINE_ONLINE_CONFIGURE)
-#undef TACTIX_DEFINE_ONLINE_CONFIGURE
-#undef TACTIX_ONLINE_VERSIONS
 
 int tactix_online_advance(tactix_solver *s, tactix_online_result *result) {
   if (!s || !result || !s->online)
@@ -2833,11 +2806,11 @@ tactix_online_executor *tactix_online_executor_clone(const tactix_online_executo
 void tactix_online_executor_release(tactix_online_executor *e) { delete e; }
 
 int tactix_online_executor_configure(tactix_solver *s, tactix_online_executor *e,
-    unsigned version, const void *source, uint64_t revision, int mode) {
+    const tactix_online_program *source, uint64_t revision, int mode) {
   strategy::ReconfigureMode reconfigure;
   if (!e || !e->valid(s) || !online_reconfigure_mode(mode, reconfigure)) return -1;
   strategy::OnlineStrategyProgram program;
-  if (!convert_online_version(version, source, s->kernel, program) ||
+  if (!source || !online_program(*source, s->kernel, program) ||
       !e->executor.configure(program, revision, reconfigure)) return -1;
   input_complete(s);
   e->configured = true;

@@ -194,16 +194,16 @@ static void reaches_every_registered_action(void) {
       const int witness[] = {24};
       const tactix_online_condition_instance cube = {
           clause, 3, witness, 1};
-      tactix_online_step_v3 exact;
+      tactix_online_step exact;
       memset(&exact, 0, sizeof exact);
-      exact.base.base = step;
-      exact.base.base.granularity = TACTIX_ONLINE_GRANULARITY_ONE;
+      exact = step;
+      exact.granularity = TACTIX_ONLINE_GRANULARITY_ONE;
       exact.condition_instances = &cube;
       exact.condition_instance_count = 1;
-      const tactix_online_program_v3 typed = {
+      const tactix_online_program typed = {
           &exact, 1, TACTIX_ONLINE_REPEAT_ONCE, 1};
       tactix_online_result result;
-      assert(tactix_online_configure_v3(solver, &typed, 19,
+      assert(tactix_online_configure(solver, &typed, 19,
                                         TACTIX_ONLINE_RECONFIGURE_RESET) == 0);
       assert(tactix_online_advance(solver, &result) == 0);
       assert(result.rule_id == (uint32_t)id && result.applications == 1);
@@ -320,28 +320,28 @@ static void independent_set_v4_batch_retains_its_owner(void) {
   const uint32_t second_vertices[] = {1, 2, 4};
   const tactix_online_independent_set_cover_instance covers[] = {
       {first_vertices, 3}, {second_vertices, 3}};
-  tactix_online_step_v4 step;
-  tactix_online_program_v4 program;
+  tactix_online_step step;
+  tactix_online_program program;
   tactix_online_result result;
   assert(records);
   independent_set_fixture(solver);
   assert(tactix_bind_structural_provenance(solver, records) == 0);
   memset(&step, 0, sizeof step);
-  step.base.base.base.step_id = 2000;
-  step.base.base.base.rule_id = rule_id("IndependentSetCover");
+  step.step_id = 2000;
+  step.rule_id = rule_id("IndependentSetCover");
   configure_parameters("IndependentSetCover",
-                       &step.base.base.base.parameters);
-  step.base.base.base.granularity = TACTIX_ONLINE_GRANULARITY_BATCH;
-  step.base.base.base.repeat_mode = TACTIX_ONLINE_REPEAT_ONCE;
-  step.base.base.base.repeat_limit = 1;
-  step.base.base.base.work_unit = TACTIX_ONLINE_WORK_APPLICATIONS;
+                       &step.parameters);
+  step.granularity = TACTIX_ONLINE_GRANULARITY_BATCH;
+  step.repeat_mode = TACTIX_ONLINE_REPEAT_ONCE;
+  step.repeat_limit = 1;
+  step.work_unit = TACTIX_ONLINE_WORK_APPLICATIONS;
   step.independent_set_cover_instances = covers;
   step.independent_set_cover_instance_count = 2;
-  program = (tactix_online_program_v4){
+  program = (tactix_online_program){
       &step, 1, TACTIX_ONLINE_REPEAT_ONCE, 1};
 
   /* Composition budget zero declines before structural work. */
-  assert(tactix_online_configure_v4(solver, &program, 1998,
+  assert(tactix_online_configure(solver, &program, 1998,
                                     TACTIX_ONLINE_RECONFIGURE_RESET) == 0);
   assert(tactix_online_advance(solver, &result) == 0);
   assert(result.status == TACTIX_ONLINE_BUDGET_EXHAUSTED &&
@@ -349,19 +349,19 @@ static void independent_set_v4_batch_retains_its_owner(void) {
 
   /* A rule-local recognition limit is reported distinctly and retains the
    * selected cover so a later explicit reconfiguration can retry it. */
-  step.base.base.base.budget_unlimited = 1;
-  step.base.base.base.parameters.value.independent_set_cover
+  step.budget_unlimited = 1;
+  step.parameters.value.independent_set_cover
       .maximum_recognition_work = 2;
-  assert(tactix_online_configure_v4(solver, &program, 1999,
+  assert(tactix_online_configure(solver, &program, 1999,
                                     TACTIX_ONLINE_RECONFIGURE_RESET) == 0);
   assert(tactix_online_advance(solver, &result) == 0);
   assert(result.status == TACTIX_ONLINE_RESOURCE_EXHAUSTED &&
          result.applications == 1 && result.work == 1 &&
          !result.selection_complete);
 
-  step.base.base.base.parameters.value.independent_set_cover
+  step.parameters.value.independent_set_cover
       .maximum_recognition_work = 1000000;
-  assert(tactix_online_configure_v4(solver, &program, 2000,
+  assert(tactix_online_configure(solver, &program, 2000,
                                     TACTIX_ONLINE_RECONFIGURE_RESET) == 0);
   assert(tactix_online_advance(solver, &result) == 0);
   assert(result.status == TACTIX_ONLINE_COMPLETED &&
@@ -380,18 +380,18 @@ static void independent_set_v4_batch_retains_its_owner(void) {
         unsorted, 3};
     step.independent_set_cover_instances = &malformed;
     step.independent_set_cover_instance_count = 1;
-    assert(tactix_online_configure_v4(solver, &program, 2001,
+    assert(tactix_online_configure(solver, &program, 2001,
                                       TACTIX_ONLINE_RECONFIGURE_RESET) == -1);
   }
   tactix_release(solver);
   fclose(records);
 }
 
-/* A zeroed one-instance v5 step for `name` with its smoke parameters. */
-static tactix_online_step *v5_step(tactix_online_step_v5 *step, uint64_t id,
+/* A zeroed one-instance step for `name` with its smoke parameters. */
+static tactix_online_step *one_instance_step(tactix_online_step *step, uint64_t id,
                                    const char *name) {
   memset(step, 0, sizeof *step);
-  tactix_online_step *base = &step->base.base.base.base;
+  tactix_online_step *base = step;
   base->step_id = id;
   base->rule_id = rule_id(name);
   configure_parameters(name, &base->parameters);
@@ -400,11 +400,11 @@ static tactix_online_step *v5_step(tactix_online_step_v5 *step, uint64_t id,
   return base;
 }
 
-static int configure_v5(tactix *solver, const tactix_online_step_v5 *step,
+static int configure_step(tactix *solver, const tactix_online_step *step,
                         uint64_t revision) {
-  const tactix_online_program_v5 program = {step, 1, TACTIX_ONLINE_REPEAT_ONCE,
+  const tactix_online_program program = {step, 1, TACTIX_ONLINE_REPEAT_ONCE,
                                             1};
-  return tactix_online_configure_v5(solver, &program, revision,
+  return tactix_online_configure(solver, &program, revision,
                                     TACTIX_ONLINE_RECONFIGURE_RESET);
 }
 
@@ -416,10 +416,10 @@ static void theory_action_v5_payloads_are_deep_copied(void) {
     int left[] = {1, -2}, right[] = {3, -4};
     tactix_online_direct_csp_support_instance support = {
         left, 2, right, 2, 0};
-    tactix_online_step_v5 step;
+    tactix_online_step step;
     tactix_online_result result;
     assert(records && tactix_bind_structural_provenance(solver, records) == 0);
-    v5_step(&step, 3000 + csp,
+    one_instance_step(&step, 3000 + csp,
             csp ? "DirectCspSupport" : "Gf3AffineConsequence");
     if (csp) {
       step.direct_csp_support_instances = &support;
@@ -428,7 +428,7 @@ static void theory_action_v5_payloads_are_deep_copied(void) {
       step.gf3_affine_instances = &pair;
       step.gf3_affine_instance_count = 1;
     }
-    assert(configure_v5(solver, &step, 3000 + csp) == 0);
+    assert(configure_step(solver, &step, 3000 + csp) == 0);
     pair.first_equation = pair.second_equation = 2;
     left[0] = right[0] = 0;
     assert(tactix_online_advance(solver, &result) == 0);
@@ -442,66 +442,66 @@ static void invalid_theory_v5_inputs_are_transactional(void) {
   tactix *solver = tactix_init();
   FILE *records = tmpfile();
   tactix_online_gf3_affine_instance pair = {0, 1};
-  tactix_online_step_v5 step;
-  tactix_online_program_v5 program;
+  tactix_online_step step;
+  tactix_online_program program;
   tactix_online_result result;
   uint64_t scalar = 7;
   assert(records && tactix_bind_structural_provenance(solver, records) == 0);
-  v5_step(&step, 3100, "Gf3AffineConsequence");
+  one_instance_step(&step, 3100, "Gf3AffineConsequence");
   step.gf3_affine_instances = &pair;
   step.gf3_affine_instance_count = 1;
-  program = (tactix_online_program_v5){
+  program = (tactix_online_program){
       &step, 1, TACTIX_ONLINE_REPEAT_ONCE, 1};
-  assert(configure_v5(solver, &step, 3100) == 0);
+  assert(configure_step(solver, &step, 3100) == 0);
 
   program.step_count = -1;
-  assert(tactix_online_configure_v5(solver, &program, 3101,
+  assert(tactix_online_configure(solver, &program, 3101,
                                     TACTIX_ONLINE_RECONFIGURE_RESET) == -1);
   program.step_count = 1;
   step.gf3_affine_instance_count = -1;
-  assert(tactix_online_configure_v5(solver, &program, 3102,
+  assert(tactix_online_configure(solver, &program, 3102,
                                     TACTIX_ONLINE_RECONFIGURE_RESET) == -1);
   step.gf3_affine_instance_count = 1;
   step.gf3_affine_instances = NULL;
-  assert(tactix_online_configure_v5(solver, &program, 3103,
+  assert(tactix_online_configure(solver, &program, 3103,
                                     TACTIX_ONLINE_RECONFIGURE_RESET) == -1);
   step.gf3_affine_instances = &pair;
   step.direct_csp_support_instance_count = 1;
-  assert(tactix_online_configure_v5(solver, &program, 3104,
+  assert(tactix_online_configure(solver, &program, 3104,
                                     TACTIX_ONLINE_RECONFIGURE_RESET) == -1);
   step.direct_csp_support_instance_count = 0;
   pair.second_equation = 0;
-  assert(tactix_online_configure_v5(solver, &program, 3105,
+  assert(tactix_online_configure(solver, &program, 3105,
                                     TACTIX_ONLINE_RECONFIGURE_RESET) == -1);
   pair.second_equation = 1;
-  step.base.base.base.base.instances = &scalar;
-  step.base.base.base.base.instance_count = 1;
-  assert(tactix_online_configure_v5(solver, &program, 3106,
+  step.instances = &scalar;
+  step.instance_count = 1;
+  assert(tactix_online_configure(solver, &program, 3106,
                                     TACTIX_ONLINE_RECONFIGURE_RESET) == -1);
-  step.base.base.base.base.instances = NULL;
-  step.base.base.base.base.instance_count = 0;
+  step.instances = NULL;
+  step.instance_count = 0;
 
   {
     int left[] = {1, -2}, right[] = {3, -4};
     tactix_online_direct_csp_support_instance support = {
         left, 2, right, 2, 0};
-    step.base.base.base.base.rule_id = rule_id("DirectCspSupport");
+    step.rule_id = rule_id("DirectCspSupport");
     configure_parameters("DirectCspSupport",
-                         &step.base.base.base.base.parameters);
+                         &step.parameters);
     step.gf3_affine_instances = NULL;
     step.gf3_affine_instance_count = 0;
     step.direct_csp_support_instances = &support;
     step.direct_csp_support_instance_count = 1;
-    step.base.base.base.base.parameters.value.direct_csp_support.allow_extension = 2;
-    assert(tactix_online_configure_v5(solver, &program, 3107,
+    step.parameters.value.direct_csp_support.allow_extension = 2;
+    assert(tactix_online_configure(solver, &program, 3107,
                                       TACTIX_ONLINE_RECONFIGURE_RESET) == -1);
-    step.base.base.base.base.parameters.value.direct_csp_support.allow_extension = 0;
+    step.parameters.value.direct_csp_support.allow_extension = 0;
     support.left_value_count = -1;
-    assert(tactix_online_configure_v5(solver, &program, 3108,
+    assert(tactix_online_configure(solver, &program, 3108,
                                       TACTIX_ONLINE_RECONFIGURE_RESET) == -1);
     support.left_value_count = 2;
     support.left_values = NULL;
-    assert(tactix_online_configure_v5(solver, &program, 3109,
+    assert(tactix_online_configure(solver, &program, 3109,
                                       TACTIX_ONLINE_RECONFIGURE_RESET) == -1);
   }
 

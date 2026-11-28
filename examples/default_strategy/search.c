@@ -517,31 +517,31 @@ static uint64_t ds_walk_effort_reference(strategy *t) {
 }
 
 /* A one-application online step of `rule` under `parameters`. */
-tactix_online_step_v2 ds_online_step(int rule, const tactix_online_parameters *parameters) {
-  tactix_online_step_v2 step;
+tactix_online_step ds_online_step(int rule, const tactix_online_parameters *parameters) {
+  tactix_online_step step;
   memset(&step, 0, sizeof step);
-  step.base.step_id = 1;
-  step.base.rule_id = rule;
-  step.base.parameters = *parameters;
-  step.base.granularity = TACTIX_ONLINE_GRANULARITY_CANONICAL;
-  step.base.repeat_mode = TACTIX_ONLINE_REPEAT_ONCE;
-  step.base.repeat_limit = 1;
-  step.base.work_unit = TACTIX_ONLINE_WORK_APPLICATIONS;
-  step.base.budget_unlimited = 1;
+  step.step_id = 1;
+  step.rule_id = rule;
+  step.parameters = *parameters;
+  step.granularity = TACTIX_ONLINE_GRANULARITY_CANONICAL;
+  step.repeat_mode = TACTIX_ONLINE_REPEAT_ONCE;
+  step.repeat_limit = 1;
+  step.work_unit = TACTIX_ONLINE_WORK_APPLICATIONS;
+  step.budget_unlimited = 1;
   return step;
 }
 
 /* Run `step` as the whole online program: nonzero when the session refuses. */
-int ds_online_run(strategy *t, const tactix_online_step_v2 *step, tactix_online_result *result) {
-  const tactix_online_program_v2 program = {step, 1, TACTIX_ONLINE_REPEAT_ONCE, 1};
-  return tactix_online_configure_v2(t->s, &program, 1, TACTIX_ONLINE_RECONFIGURE_RESET) ||
+int ds_online_run(strategy *t, const tactix_online_step *step, tactix_online_result *result) {
+  const tactix_online_program program = {step, 1, TACTIX_ONLINE_REPEAT_ONCE, 1};
+  return tactix_online_configure(t->s, &program, 1, TACTIX_ONLINE_RECONFIGURE_RESET) ||
          tactix_online_advance(t->s, result);
 }
 
 /* One online Walk step under `walk` (the installed profile with this
  * application's budget and seed). */
 static void walk(strategy *t, tactix_online_parameters walk) {
-  const tactix_online_step_v2 step = ds_online_step(t->walk, &walk);
+  const tactix_online_step step = ds_online_step(t->walk, &walk);
   tactix_online_result result;
   if (ds_online_run(t, &step, &result)) (void)ds_unported(t, "refused Walk step");
 }

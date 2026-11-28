@@ -280,8 +280,8 @@ static void late_stop_after_positive_search() {
 static void c_v13_validation() {
   auto *solver = tactix_init(); assert(solver);
   tactix_add(solver, 1); tactix_add(solver, 2); tactix_add(solver, 0);
-  tactix_online_step_v13 step{};
-  auto &base = step.base.base.base.base.base.base.base.base.base.base.base.base;
+  tactix_online_step step{};
+  auto &base = step;
   base.step_id = 1;
   for (int i = 0; i < tactix_rule_count(); ++i)
     if (std::string(tactix_rule_name(i)) == "Walk") base.rule_id = i;
@@ -298,11 +298,11 @@ static void c_v13_validation() {
   base.parameters.value.walk.score_curve_count = 2;
   step.walk_profile = {0, TACTIX_WALK_OBJECTIVE_FULL_CURRENT_CNF,
                          TACTIX_WALK_ADMISSION_STRICTLY_BETTER};
-  tactix_online_program_v13 program{&step, 1, TACTIX_ONLINE_REPEAT_ONCE, 1};
+  tactix_online_program program{&step, 1, TACTIX_ONLINE_REPEAT_ONCE, 1};
   step.walk_profile.admission = 99;
-  assert(tactix_online_configure_v13(solver, &program, 1, TACTIX_ONLINE_RECONFIGURE_RESET) == -1);
+  assert(tactix_online_configure(solver, &program, 1, TACTIX_ONLINE_RECONFIGURE_RESET) == -1);
   step.walk_profile.admission = TACTIX_WALK_ADMISSION_STRICTLY_BETTER;
-  assert(tactix_online_configure_v13(solver, &program, 2, TACTIX_ONLINE_RECONFIGURE_RESET) == 0);
+  assert(tactix_online_configure(solver, &program, 2, TACTIX_ONLINE_RECONFIGURE_RESET) == 0);
   curve[0].break_base_milli = 0; step.walk_profile.objective = 99;
   tactix_online_result result{};
   assert(tactix_online_advance(solver, &result) == 0 && result.status == TACTIX_ONLINE_STALE_REQUEST);

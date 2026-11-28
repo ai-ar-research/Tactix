@@ -14,8 +14,8 @@ from tactix import Solver, Session, ScriptedCDCL, capi, _QueryInterrupted
 from tactix.sequence import OnlineSequence, strategy_state
 runner = proof_runner(root)
 def request(execution, kind):
-    steps = (capi.tactix_online_step_v2*2)()
-    p, cleanup = steps[0].base, steps[1].base
+    steps = (capi.tactix_online_step*2)()
+    p, cleanup = steps[0], steps[1]
     for i, (base, rule) in enumerate(((p,'SubstitutionRedundancy'),(cleanup,'Reduce')),1):
         base.step_id, base.rule_id = i, execution._lib.rules[rule]
         base.repeat_mode, base.repeat_limit = capi.TACTIX_ONLINE_REPEAT_ONCE, 1
@@ -60,7 +60,7 @@ def request(execution, kind):
     if kind=='retain':
         p.budget_unlimited,p.budget=0,1
         mode,limit=capi.TACTIX_ONLINE_REPEAT_COUNT,2
-    return capi.tactix_online_program_v2(steps,2,mode,limit), options
+    return capi.tactix_online_program(steps,2,mode,limit), options
 
 
 def row(result, sequence, pool):
@@ -104,12 +104,12 @@ def python_run(kind, cnf, proof, fmt, finish):
             program,options=request(execution,kind)
             pool=(capi.tactix_online_discovery_budget(limit=1 if kind=='pool' else 0,ticks_per_generator=1024,hard_limit=20000000)
                   if kind in ('pool','pool-zero') else None)
-            first_step=program.steps[0].base.step_id
+            first_step=program.steps[0].step_id
             with OnlineSequence(execution,program,revision=7,**options) as sequence:
                 # Every payload is now owned; modifying the source cannot alter
                 # a later rearmed round. Retain case explicitly reconfigures.
                 if kind!='retain':
-                    program.steps[0].base.rule_id=-1
+                    program.steps[0].rule_id=-1
                     program.repeat_mode=999
                     del program;gc.collect()
                 call=0;blocked_step=None;resumed=feedback_raised=False
@@ -135,8 +135,8 @@ def python_run(kind, cnf, proof, fmt, finish):
                         break
                     if kind=='external' and not call: assert execution.c.tactix_propagate()>=0
                     if kind=='retain' and not call:
-                        reverse=(capi.tactix_online_step_v2*2)(program.steps[1],program.steps[0])
-                        replacement=capi.tactix_online_program_v2(reverse,2,program.repeat_mode,program.repeat_limit)
+                        reverse=(capi.tactix_online_step*2)(program.steps[1],program.steps[0])
+                        replacement=capi.tactix_online_program(reverse,2,program.repeat_mode,program.repeat_limit)
                         sequence.configure(replacement,revision=8,mode=capi.TACTIX_ONLINE_RECONFIGURE_RETAIN_BUDGETS,**options)
                     if kind=='stop' and call==2: break
                     assert result.base.status in (capi.TACTIX_ONLINE_COMPLETED,capi.TACTIX_ONLINE_NO_CHANGE,
@@ -218,7 +218,7 @@ for version in range(1,18):
 with Solver(library) as execution:
     with OnlineSequence(execution) as sequence:
         assert sequence.advance().base.status==capi.TACTIX_ONLINE_INVALID_REQUEST
-        empty=capi.tactix_online_program_v2(None,0,capi.TACTIX_ONLINE_REPEAT_ONCE,1)
+        empty=capi.tactix_online_program(None,0,capi.TACTIX_ONLINE_REPEAT_ONCE,1)
         for options in ({'version':0},{'version':2.0},{'revision':-1},{'mode':9},
                 {'on_budget_exhaustion':9},{'progress_followups':(1,)},{'before_progress':(1,)}):
             try:sequence.configure(empty,**options)
@@ -282,19 +282,19 @@ def query_sequence(execution,restored):
         observed=strategy_state(execution)
         assert observed.query_status in (capi.TACTIX_EXECUTION_COMPLETE,capi.TACTIX_EXECUTION_UNKNOWN)
     assert polls[0]==before,'pure strategy observations polled termination'
-    empty=capi.tactix_online_program_v2(None,0,capi.TACTIX_ONLINE_REPEAT_ONCE,1)
+    empty=capi.tactix_online_program(None,0,capi.TACTIX_ONLINE_REPEAT_ONCE,1)
     with OnlineSequence(execution,empty) as idle:
         before=polls[0]
         assert idle.advance().base.status==capi.TACTIX_ONLINE_COMPLETED
         assert idle.advance().base.status==capi.TACTIX_ONLINE_COMPLETED
         assert polls[0]==before,'sequence boundary polled termination or reconstructed a model'
     assert not execution.c.tactix_set_guidance_publication(capi.TACTIX_GUIDANCE_NATIVE)
-    step=capi.tactix_online_step_v2()
-    step.base.step_id,step.base.rule_id=41,execution._lib.rules['Lucky']
-    step.base.granularity=capi.TACTIX_ONLINE_GRANULARITY_CANONICAL
-    step.base.repeat_mode,step.base.repeat_limit=capi.TACTIX_ONLINE_REPEAT_ONCE,1
-    step.base.budget_unlimited=1
-    program=capi.tactix_online_program_v2(C.pointer(step),1,capi.TACTIX_ONLINE_REPEAT_ONCE,1)
+    step=capi.tactix_online_step()
+    step.step_id,step.rule_id=41,execution._lib.rules['Lucky']
+    step.granularity=capi.TACTIX_ONLINE_GRANULARITY_CANONICAL
+    step.repeat_mode,step.repeat_limit=capi.TACTIX_ONLINE_REPEAT_ONCE,1
+    step.budget_unlimited=1
+    program=capi.tactix_online_program(C.pointer(step),1,capi.TACTIX_ONLINE_REPEAT_ONCE,1)
     raw_advance=execution._lib.dll.tactix_online_executor_advance
     def interrupting(handle,executor,pool,out):
         first=cancel_test[0] and not cancelled

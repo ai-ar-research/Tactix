@@ -415,13 +415,13 @@ Report replay(const Fixture &fixture, const GuidanceCapture &reference,
                                                       : strategy::WorkUnit::Applications;
         if (!public_encoding::encode_step(observed, step, rule_id(invocation.rule),
                                           encoded)) {
-          report.stop = where + ": step has no tactix_online_step_v2 form";
+          report.stop = where + ": step has no tactix_online_step form";
           break;
         }
-        const tactix_online_program_v2 program{&encoded.step, 1,
+        const tactix_online_program program{&encoded.step, 1,
                                                TACTIX_ONLINE_REPEAT_ONCE, 1};
-        if (tactix_online_configure_v2(s, &program, 1, TACTIX_ONLINE_RECONFIGURE_RESET)) {
-          report.stop = where + ": tactix_online_configure_v2 rejected";
+        if (tactix_online_configure(s, &program, 1, TACTIX_ONLINE_RECONFIGURE_RESET)) {
+          report.stop = where + ": tactix_online_configure rejected";
           break;
         }
         strategy::OnlineStrategyProgram native;

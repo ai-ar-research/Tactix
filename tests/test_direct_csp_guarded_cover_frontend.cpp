@@ -110,8 +110,8 @@ static void c_deep_copy() {
  auto *solver=capi::tactix_init(); FILE *proof=std::tmpfile(); assert(solver&&proof);
  for(const auto &c:clauses){for(auto l:c)capi::tactix_add(solver,l);capi::tactix_add(solver,0);}
  assert(capi::tactix_bind_structural_provenance(solver,proof)==0);
- capi::tactix_online_step_v14 step{};
- auto &base=step.base.base.base.base.base.base.base.base.base.base.base.base.base;
+ capi::tactix_online_step step{};
+ auto &base=step;
  base.step_id=901; base.rule_id=35; base.granularity=TACTIX_ONLINE_GRANULARITY_ONE;
  base.repeat_mode=TACTIX_ONLINE_REPEAT_ONCE; base.repeat_limit=1;
  base.work_unit=TACTIX_ONLINE_WORK_APPLICATIONS; base.budget=1;
@@ -124,11 +124,11 @@ static void c_deep_copy() {
  capi::tactix_direct_csp_blocker blockers[]={{8,0,0,0},{9,0,1,0},{10,0,2,0}};
  capi::tactix_direct_csp_guarded_cover_selection payload{domains,selected,3,{cover,3},ors,1,blockers,3};
  step.guarded_cover_instances=&payload; step.guarded_cover_instance_count=1;
- capi::tactix_online_program_v14 p{&step,1,TACTIX_ONLINE_REPEAT_ONCE,1};
+ capi::tactix_online_program p{&step,1,TACTIX_ONLINE_REPEAT_ONCE,1};
  step.direct_csp_profile=99;
- assert(capi::tactix_online_configure_v14(solver,&p,900,TACTIX_ONLINE_RECONFIGURE_RESET)==-1);
+ assert(capi::tactix_online_configure(solver,&p,900,TACTIX_ONLINE_RECONFIGURE_RESET)==-1);
  step.direct_csp_profile=TACTIX_DIRECT_CSP_PROFILE_GUARDED_COVER_V2;
- assert(capi::tactix_online_configure_v14(solver,&p,901,TACTIX_ONLINE_RECONFIGURE_RESET)==0);
+ assert(capi::tactix_online_configure(solver,&p,901,TACTIX_ONLINE_RECONFIGURE_RESET)==0);
  // Mutate every nested role after configuration; execution must use its copy.
  a[0]=0;selected[0]=99;cover[0]=0;inputs[0]=0;ors[0].output=0;blockers[0].literal=0;
  capi::tactix_online_result out{};

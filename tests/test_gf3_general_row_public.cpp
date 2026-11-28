@@ -144,8 +144,8 @@ TEST(c_v11_deep_copies_typed_selection) {
     tactix_add(solver, 0);
   }
   const Gf3GeneralRowConsequenceParameters p;
-  tactix_online_step_v11 cstep{};
-  auto &base = cstep.base.base.base.base.base.base.base.base.base.base;
+  tactix_online_step cstep{};
+  auto &base = cstep;
   base.step_id = 32;
   base.rule_id = 43;
   base.parameters.kind =
@@ -158,9 +158,9 @@ TEST(c_v11_deep_copies_typed_selection) {
       first.outcome, first.tuple, identity.c_str()};
   cstep.gf3_general_row_instances = &selected;
   cstep.gf3_general_row_instance_count = 1;
-  const tactix_online_program_v11 program{
+  const tactix_online_program program{
       &cstep, 1, TACTIX_ONLINE_REPEAT_ONCE, 1};
-  assert(tactix_online_configure_v11(
+  assert(tactix_online_configure(
              solver, &program, 1, TACTIX_ONLINE_RECONFIGURE_RESET) == 0);
   identity.assign(identity.size(), '0');
   tactix_online_result result{};

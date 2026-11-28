@@ -73,8 +73,8 @@ with RetryingTemporaryDirectory(prefix='tactix-python-abi-') as tmp:
     assert len(rows)==len(expected)
     for line,(name,values) in zip(rows,expected):assert list(map(int,line.split()))==values,(name,line,values)
 
-# Typed parameter readback, discovery, and all program versions go through the
-# same native ABI; invalid programs remain native errors rather than crashes.
+# Typed parameter readback, discovery and online programs go through the native
+# ABI; invalid programs remain native errors rather than crashes.
 handle=lib.tactix_init();assert handle
 executor=lib.tactix_online_executor_create(handle);assert executor
 try:
@@ -83,99 +83,88 @@ try:
     assert lib.tactix_install_work_settings(handle,C.byref(settings))==0
     actual=capi.tactix_work_settings();assert lib.tactix_read_work_settings(handle,C.byref(actual))==0
     assert (actual.budget,actual.offset)==(123456,17)
-    for version in range(1,18):
-        suffix='' if version==1 else '_v'+str(version)
-        program=getattr(capi,'tactix_online_program'+suffix)()
-        # A negative step count is invalid in every public version.
-        program.step_count=-1
-        assert getattr(lib,'tactix_online_configure'+suffix)(handle,C.byref(program),version,0)==-1
-        assert lib.tactix_online_executor_configure(handle,executor,version,
-            C.byref(program),version,0)==-1
+    program=capi.tactix_online_program()
+    program.step_count=-1
+    assert lib.tactix_online_configure(handle,C.byref(program),1,0)==-1
+    assert lib.tactix_online_executor_configure(handle,executor,C.byref(program),1,0)==-1
 finally:
     lib.tactix_online_executor_release(executor)
     lib.tactix_release(handle)
 
-# Positive nested payloads through every compatible program version. The C
-# online API fixture uses this same Condition tuple: it removes the duplicated
-# clause, then reconstruction must repair decisions falsifying that clause.
-# Only configure owns the storage after this helper returns.
-def configure_condition(handle, version, executor=None):
+# A positive nested payload. The C online API fixture uses this same Condition
+# tuple: it removes the duplicated clause, then reconstruction must repair
+# decisions falsifying that clause. Only configure owns the storage after this
+# helper returns.
+def configure_condition(handle, executor=None):
     clause=(C.c_int*2)(1,2)
     witness=(C.c_int*3)(1,3,4)
     cubes=(capi.tactix_online_condition_instance*2)(
         capi.tactix_online_condition_instance(clause,2,witness,3),
         capi.tactix_online_condition_instance(clause,2,witness,3))
-    step=getattr(capi,'tactix_online_step_v'+str(version))()
-    payload=step
-    while not hasattr(payload,'condition_instances'):payload=payload.base
-    payload.condition_instances=cubes;payload.condition_instance_count=2
-    base=step
-    while hasattr(base,'base'):base=base.base
-    base.step_id=375
-    base.rule_id=next(i for i in range(lib.tactix_rule_count())
+    step=capi.tactix_online_step()
+    step.condition_instances=cubes;step.condition_instance_count=2
+    step.step_id=375
+    step.rule_id=next(i for i in range(lib.tactix_rule_count())
                       if lib.tactix_rule_name(i)==b'Condition')
-    base.granularity=capi.TACTIX_ONLINE_GRANULARITY_BATCH
-    base.repeat_mode=capi.TACTIX_ONLINE_REPEAT_ONCE;base.repeat_limit=1
-    base.budget_unlimited=1
-    program=getattr(capi,'tactix_online_program_v'+str(version))(
-        C.pointer(step),1,capi.TACTIX_ONLINE_REPEAT_ONCE,1)
+    step.granularity=capi.TACTIX_ONLINE_GRANULARITY_BATCH
+    step.repeat_mode=capi.TACTIX_ONLINE_REPEAT_ONCE;step.repeat_limit=1
+    step.budget_unlimited=1
+    program=capi.tactix_online_program(C.pointer(step),1,capi.TACTIX_ONLINE_REPEAT_ONCE,1)
     if executor:
-        assert lib.tactix_online_executor_configure(handle,executor,version,
+        assert lib.tactix_online_executor_configure(handle,executor,
             C.byref(program),2,capi.TACTIX_ONLINE_RECONFIGURE_RESET)==0
     else:
-        assert getattr(lib,'tactix_online_configure_v'+str(version))(
+        assert lib.tactix_online_configure(
             handle,C.byref(program),2,capi.TACTIX_ONLINE_RECONFIGURE_RESET)==0
     clause[:]=(0,0);witness[:]=(0,0,0)
 
 formula=((1,2),(1,2),(-1,3),(-3,4))
-for version in range(3,18):
-    handle=lib.tactix_init();assert handle
-    try:
-        for clause in formula:
-            for literal in (*clause,0):assert lib.tactix_add_checked(handle,literal)==0
-        configure_condition(handle,version);gc.collect()
-        result=capi.tactix_online_result()
-        assert lib.tactix_online_advance(handle,C.byref(result))==0
-        assert (result.status,result.made_rule_progress,result.applications,
-                result.instance,result.configuration_revision)==(
-                    capi.TACTIX_ONLINE_COMPLETED,1,1,0,2),(version,result.status)
-        assert lib.tactix_online_advance(handle,C.byref(result))==0
-        assert (result.status,result.applications,result.work)==(
-            capi.TACTIX_ONLINE_STALE_REQUEST,0,0),version
-        for literal in (-1,-2):assert lib.tactix_decide(handle,literal)==0
-        assert lib.tactix_solve(handle)==SAT
-        model={lib.tactix_value(handle,v) for v in range(1,5)}
-        assert all(any(l in model for l in clause) for clause in formula),(version,model)
-    finally:lib.tactix_release(handle)
+handle=lib.tactix_init();assert handle
+try:
+    for clause in formula:
+        for literal in (*clause,0):assert lib.tactix_add_checked(handle,literal)==0
+    configure_condition(handle);gc.collect()
+    result=capi.tactix_online_result()
+    assert lib.tactix_online_advance(handle,C.byref(result))==0
+    assert (result.status,result.made_rule_progress,result.applications,
+            result.instance,result.configuration_revision)==(
+                capi.TACTIX_ONLINE_COMPLETED,1,1,0,2),result.status
+    assert lib.tactix_online_advance(handle,C.byref(result))==0
+    assert (result.status,result.applications,result.work)==(
+        capi.TACTIX_ONLINE_STALE_REQUEST,0,0)
+    for literal in (-1,-2):assert lib.tactix_decide(handle,literal)==0
+    assert lib.tactix_solve(handle)==SAT
+    model={lib.tactix_value(handle,v) for v in range(1,5)}
+    assert all(any(l in model for l in clause) for clause in formula),model
+finally:lib.tactix_release(handle)
 
-# Independent native continuations expose the same owned versioned payloads
-# through Python. A cloned pending selection preserves its spent work and
-# detects stale identities; handles remain safely releasable after the view.
-for version in range(3,18):
-    handle=lib.tactix_init();executor=lib.tactix_online_executor_create(handle)
-    clone=None
-    try:
-        for clause in formula:
-            for literal in (*clause,0):assert lib.tactix_add_checked(handle,literal)==0
-        configure_condition(handle,version,executor);gc.collect()
-        result=capi.tactix_online_execution_result()
-        assert lib.tactix_online_executor_advance(handle,executor,None,C.byref(result))==0
-        assert (result.base.status,result.base.applications,result.base.instance)==(
-            capi.TACTIX_ONLINE_COMPLETED,1,0),version
-        clone=lib.tactix_online_executor_clone(executor);assert clone
-        for continuation in (executor,clone):
-            assert lib.tactix_online_executor_consumed(continuation,375)==1
-            assert lib.tactix_online_executor_advance(handle,continuation,None,C.byref(result))==0
-            assert result.base.status==capi.TACTIX_ONLINE_STALE_REQUEST,version
-        for literal in (-1,-2):assert lib.tactix_decide(handle,literal)==0
-        assert lib.tactix_solve(handle)==SAT
-        model={lib.tactix_value(handle,v) for v in range(1,5)}
-        assert all(any(l in model for l in clause) for clause in formula),(version,model)
-    finally:
-        lib.tactix_release(handle)
-        assert lib.tactix_online_executor_complete(executor)==-1
-        lib.tactix_online_executor_release(executor)
-        if clone:lib.tactix_online_executor_release(clone)
+# Independent native continuations expose the same owned payloads through
+# Python. A cloned pending selection preserves its spent work and detects stale
+# identities; handles remain safely releasable after the view.
+handle=lib.tactix_init();executor=lib.tactix_online_executor_create(handle)
+clone=None
+try:
+    for clause in formula:
+        for literal in (*clause,0):assert lib.tactix_add_checked(handle,literal)==0
+    configure_condition(handle,executor);gc.collect()
+    result=capi.tactix_online_execution_result()
+    assert lib.tactix_online_executor_advance(handle,executor,None,C.byref(result))==0
+    assert (result.base.status,result.base.applications,result.base.instance)==(
+        capi.TACTIX_ONLINE_COMPLETED,1,0)
+    clone=lib.tactix_online_executor_clone(executor);assert clone
+    for continuation in (executor,clone):
+        assert lib.tactix_online_executor_consumed(continuation,375)==1
+        assert lib.tactix_online_executor_advance(handle,continuation,None,C.byref(result))==0
+        assert result.base.status==capi.TACTIX_ONLINE_STALE_REQUEST
+    for literal in (-1,-2):assert lib.tactix_decide(handle,literal)==0
+    assert lib.tactix_solve(handle)==SAT
+    model={lib.tactix_value(handle,v) for v in range(1,5)}
+    assert all(any(l in model for l in clause) for clause in formula),model
+finally:
+    lib.tactix_release(handle)
+    assert lib.tactix_online_executor_complete(executor)==-1
+    lib.tactix_online_executor_release(executor)
+    if clone:lib.tactix_online_executor_release(clone)
 
 # Bound native calls preserve the Execution lifetime/re-entry guards.
 views=[];policy=ScriptedCDCL()

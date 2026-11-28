@@ -124,9 +124,9 @@ TEST(c_v10_deep_copies_and_executes_exact_payload) {
   tactix_online_nary_csp_domain domains[] = {{d0, 3}, {d1, 3}, {d2, 3}};
   tactix_online_nary_csp_equality_instance equality_instance{
       domains, 3, 0, 1, 2};
-  tactix_online_step_v10 steps[1]{};
+  tactix_online_step steps[1]{};
   auto &equality_base =
-      steps[0].base.base.base.base.base.base.base.base.base;
+      steps[0];
   equality_base.step_id = 31;
   equality_base.rule_id = 42;
   equality_base.parameters.kind = TACTIX_ONLINE_PARAMETERS_NARY_CSP_EQUALITY;
@@ -135,9 +135,9 @@ TEST(c_v10_deep_copies_and_executes_exact_payload) {
   one_application_step(equality_base);
   steps[0].nary_csp_equality_instances = &equality_instance;
   steps[0].nary_csp_equality_instance_count = 1;
-  tactix_online_program_v10 program{
+  tactix_online_program program{
       steps, 1, TACTIX_ONLINE_REPEAT_ONCE, 1};
-  assert(tactix_online_configure_v10(
+  assert(tactix_online_configure(
              solver, &program, 100, TACTIX_ONLINE_RECONFIGURE_RESET) == 0);
   d0[0] = 99;
   equality_instance.left_domain = 2;

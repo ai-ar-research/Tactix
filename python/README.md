@@ -102,8 +102,8 @@ buffers alive, use native C streams for `FILE *`, and release only owned handles
   `pop()`, `apply()`, `propagate()`, `flush_units()` and `candidate()`. Other
   mutations or phase/view expiry invalidate it. `close()` also works after
   expiry and inside learned-clause callbacks.
-- `tactix.sequence.OnlineSequence` schedules program versions 1–17 over owned
-  atomic continuations, with progress gates, retained budgets, exhaustion policies
+- `tactix.sequence.OnlineSequence` schedules online programs over owned atomic
+  continuations, with progress gates, retained budgets, exhaustion policies
   and repeated rounds. Source arrays can be released after configuration.
   Independent `tactix_online_executor_*` handles must be recreated after view
   expiry or repair. The shared discovery ledger exposes producer feedback and work.

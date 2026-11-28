@@ -99,15 +99,15 @@ struct CSolver {
   }
 };
 
-static auto &step_base(capi::tactix_online_step_v16 &step) {
-  return step.base.base.base.base.base.base.base.base.base.base.base.base.base.base.base;
+static auto &step_base(capi::tactix_online_step &step) {
+  return step;
 }
 
 // One canonical application of AffineMatrixInitialize (rule 41) under the
 // persistent profile of p and operation.
-static capi::tactix_online_step_v16 persistent_step(const AffineMatrixInitializeParameters &p,
+static capi::tactix_online_step persistent_step(const AffineMatrixInitializeParameters &p,
                                                     uint32_t operation = 1) {
-  capi::tactix_online_step_v16 step{};
+  capi::tactix_online_step step{};
   auto &base = step_base(step);
   base.step_id = 941;
   base.rule_id = 41;
@@ -130,20 +130,20 @@ static void c_surface(bool with_proof) {
   auto p = profile();
   auto step = persistent_step(p);
   auto &base = step_base(step);
-  capi::tactix_online_program_v16 program{&step,1,TACTIX_ONLINE_REPEAT_ONCE,1};
+  capi::tactix_online_program program{&step,1,TACTIX_ONLINE_REPEAT_ONCE,1};
   auto valid=step.affine_matrix;
   step.affine_matrix.operation=TACTIX_AFFINE_MATRIX_DETACHED_SOURCE_SEARCH_STEP;
-  assert(capi::tactix_online_configure_v16(s,&program,938,TACTIX_ONLINE_RECONFIGURE_RESET)==0);
+  assert(capi::tactix_online_configure(s,&program,938,TACTIX_ONLINE_RECONFIGURE_RESET)==0);
   step.affine_matrix.operation=TACTIX_AFFINE_MATRIX_DETACHED_MINIMAL_SEARCH_STEP;
-  assert(capi::tactix_online_configure_v16(s,&program,939,TACTIX_ONLINE_RECONFIGURE_RESET)==0);
+  assert(capi::tactix_online_configure(s,&program,939,TACTIX_ONLINE_RECONFIGURE_RESET)==0);
   step.affine_matrix.operation=TACTIX_AFFINE_MATRIX_LAZY_SOURCE_SEARCH_STEP;
-  assert(capi::tactix_online_configure_v16(s,&program,942,TACTIX_ONLINE_RECONFIGURE_RESET)==0);
+  assert(capi::tactix_online_configure(s,&program,942,TACTIX_ONLINE_RECONFIGURE_RESET)==0);
   step.affine_matrix.operation=TACTIX_AFFINE_MATRIX_LAZY_MINIMAL_SEARCH_STEP;
-  assert(capi::tactix_online_configure_v16(s,&program,943,TACTIX_ONLINE_RECONFIGURE_RESET)==0);
+  assert(capi::tactix_online_configure(s,&program,943,TACTIX_ONLINE_RECONFIGURE_RESET)==0);
   step.affine_matrix=valid;step.affine_matrix.maximum_deferred_deletions=0;
-  assert(capi::tactix_online_configure_v16(s,&program,940,TACTIX_ONLINE_RECONFIGURE_RESET)==-1);
+  assert(capi::tactix_online_configure(s,&program,940,TACTIX_ONLINE_RECONFIGURE_RESET)==-1);
   step.affine_matrix=valid;
-  assert(capi::tactix_online_configure_v16(s,&program,941,TACTIX_ONLINE_RECONFIGURE_RESET)==0);
+  assert(capi::tactix_online_configure(s,&program,941,TACTIX_ONLINE_RECONFIGURE_RESET)==0);
   const auto saved_base=base;
   step={}; // Configuration owns an exact deep copy of the profile.
   capi::tactix_online_result result{};assert(capi::tactix_online_advance(s,&result)==0);
@@ -160,11 +160,11 @@ static void c_surface(bool with_proof) {
     step.affine_matrix=valid;step.affine_matrix.operation=TACTIX_AFFINE_MATRIX_SEARCH_STEP;
     // A mismatched profile is rejected without changing the live search state.
     ++step.affine_matrix.maximum_retained_bytes;
-    assert(capi::tactix_online_configure_v16(s,&program,942,TACTIX_ONLINE_RECONFIGURE_RESET)==0);
+    assert(capi::tactix_online_configure(s,&program,942,TACTIX_ONLINE_RECONFIGURE_RESET)==0);
     assert(capi::tactix_online_advance(s,&result)==0);
     assert(result.status==TACTIX_ONLINE_INAPPLICABLE && !result.made_rule_progress);
     --step.affine_matrix.maximum_retained_bytes;
-    assert(capi::tactix_online_configure_v16(s,&program,943,TACTIX_ONLINE_RECONFIGURE_RESET)==0);
+    assert(capi::tactix_online_configure(s,&program,943,TACTIX_ONLINE_RECONFIGURE_RESET)==0);
     assert(capi::tactix_online_advance(s,&result)==0);
     assert(result.status==TACTIX_ONLINE_COMPLETED && result.made_rule_progress);
     assert(capi::tactix_apply(s,propagate)>=0);
@@ -196,8 +196,8 @@ static void c_decline_retry(unsigned mode) {
     base.parameters.kind = TACTIX_ONLINE_PARAMETERS_AFFINE_CONSEQUENCE;
     base.parameters.value.affine_consequence = c_basis(bounded.basis);
   }
-  capi::tactix_online_program_v16 program{&step, 1, TACTIX_ONLINE_REPEAT_ONCE, 1};
-  assert(capi::tactix_online_configure_v16(solver, &program, 1901, TACTIX_ONLINE_RECONFIGURE_RESET) == 0);
+  capi::tactix_online_program program{&step, 1, TACTIX_ONLINE_REPEAT_ONCE, 1};
+  assert(capi::tactix_online_configure(solver, &program, 1901, TACTIX_ONLINE_RECONFIGURE_RESET) == 0);
   auto &kernel = api_detail::kernel_for_fixed_testing(solver);
   auto &session = *kernel.affine_matrix_search_session;
   const auto arena = kernel.arena;
@@ -238,7 +238,7 @@ static void c_decline_retry(unsigned mode) {
     step.affine_matrix = {};
     base.parameters.value.affine_consequence = c_basis(fresh.basis);
   }
-  assert(capi::tactix_online_configure_v16(solver, &program, 1902, TACTIX_ONLINE_RECONFIGURE_RESET) == 0);
+  assert(capi::tactix_online_configure(solver, &program, 1902, TACTIX_ONLINE_RECONFIGURE_RESET) == 0);
   assert(capi::tactix_online_advance(solver, &result) == 0);
   assert(result.status == TACTIX_ONLINE_COMPLETED && result.made_rule_progress);
   assert(session.enabled() && session.persistent() == !legacy && session.active_sources() == 2);
@@ -259,8 +259,8 @@ static void c_service_continuation(bool typed_replay) {
   p.basis.basis_maximum_work = 100;
   auto step = persistent_step(p);
   auto &base = step_base(step);
-  capi::tactix_online_program_v16 program{&step, 1, TACTIX_ONLINE_REPEAT_ONCE, 1};
-  assert(capi::tactix_online_configure_v16(solver, &program, 2001,
+  capi::tactix_online_program program{&step, 1, TACTIX_ONLINE_REPEAT_ONCE, 1};
+  assert(capi::tactix_online_configure(solver, &program, 2001,
       TACTIX_ONLINE_RECONFIGURE_RESET) == 0);
   capi::tactix_online_result result{};
   assert(capi::tactix_online_advance(solver, &result) == 0);
@@ -286,7 +286,7 @@ static void c_service_continuation(bool typed_replay) {
     exact.sequence[0].budget = WorkLimit::bounded(64);
     assert(replay.configure(exact, 2002));
   } else {
-    assert(capi::tactix_online_configure_v16(solver, &program, 2002,
+    assert(capi::tactix_online_configure(solver, &program, 2002,
         TACTIX_ONLINE_RECONFIGURE_RESET) == 0);
   }
   unsigned applications = 0, pending = 0;
@@ -339,8 +339,8 @@ static int routed_status(ProofRoute route, uint64_t maximum_clauses) {
   auto p = profile();
   p.basis.maximum_clauses = maximum_clauses;
   auto step = persistent_step(p);
-  capi::tactix_online_program_v16 program{&step, 1, TACTIX_ONLINE_REPEAT_ONCE, 1};
-  assert(capi::tactix_online_configure_v16(solver.s, &program, 941,
+  capi::tactix_online_program program{&step, 1, TACTIX_ONLINE_REPEAT_ONCE, 1};
+  assert(capi::tactix_online_configure(solver.s, &program, 941,
                                            TACTIX_ONLINE_RECONFIGURE_RESET) == 0);
   capi::tactix_online_result result{};
   assert(capi::tactix_online_advance(solver.s, &result) == 0);

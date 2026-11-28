@@ -31,7 +31,7 @@ static void readers() {
   assert(tactix_online_executor_rearm(s,e,2,0)==-1);
   assert(!tactix_stat(s,TACTIX_STAT_INPUT_CLOSED)&&k.strategy_epoch==epoch&&k.h);
   tactix_online_program empty{nullptr,0,TACTIX_ONLINE_REPEAT_ONCE,1};
-  assert(!tactix_online_executor_configure(s,e,1,&empty,1,0));
+  assert(!tactix_online_executor_configure(s,e,&empty,1,0));
   assert(tactix_online_executor_rearm(other,e,2,0)==-1);
   assert(tactix_online_executor_rearm(s,e,2,9)==-1);
   assert(!tactix_online_executor_rearm(s,e,2,TACTIX_ONLINE_RECONFIGURE_RETAIN_BUDGETS));

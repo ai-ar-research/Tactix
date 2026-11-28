@@ -21,9 +21,8 @@ class OnlineSequence:
 
     This independent Python reference follows BasicOnlineStrategySequence
     (src/strategy/online_sequence.hpp); update both with the parity tests.
-    Supports C program versions 1..17. Configuration copies the request into
-    native continuations; input arrays can then be changed or released. Python
-    owns admission, exhaustion/retry, round repetition and progress accounting.
+    Configuration copies the request into native continuations; input arrays
+    can then be changed or released. Python owns admission, exhaustion/retry, round repetition and progress accounting.
     It never invokes DefaultPolicy. A result with query_rejected_model reports
     a rejected F-model candidate, not a certified query SAT verdict; callers
     must handle that boundary explicitly, as native DefaultPolicy does.
@@ -43,16 +42,13 @@ class OnlineSequence:
             raise RuntimeError('sequence has been released')
         self.execution._check()
 
-    def configure(self, program, *, version=2, revision=1,
+    def configure(self, program, *, revision=1,
                   mode=capi.TACTIX_ONLINE_RECONFIGURE_RESET,
                   on_budget_exhaustion=capi.TACTIX_SEQUENCE_BUDGET_CONTINUE,
                   progress_followups=(), before_progress=()):
         self._check()
-        if not isinstance(version, int) or version not in range(1, 18):
-            raise ValueError('unknown C program version')
-        program_type = getattr(capi, 'tactix_online_program' + (f'_v{version}' if version > 1 else ''))
-        if not isinstance(program, program_type):
-            raise TypeError('program type does not match its C version')
+        if not isinstance(program, capi.tactix_online_program):
+            raise TypeError('program must be a tactix_online_program')
         if not isinstance(revision, int) or not 0 <= revision <= _U64:
             raise ValueError('revision must be a uint64')
         if mode not in (capi.TACTIX_ONLINE_RECONFIGURE_RESET, capi.TACTIX_ONLINE_RECONFIGURE_RETAIN_BUDGETS):
@@ -64,8 +60,6 @@ class OnlineSequence:
             raise ValueError('invalid program steps')
         ids = []
         for step in program.steps[:program.step_count]:
-            while hasattr(step, 'base'):
-                step = step.base
             ids.append(step.step_id)
         followups, initial = tuple(progress_followups), tuple(before_progress)
         if (len(set(followups)) != len(followups) or len(set(initial)) != len(initial)
@@ -78,7 +72,7 @@ class OnlineSequence:
         try:
             # Validate the whole request before publishing any replacement.
             if self.execution.c.tactix_online_executor_configure(
-                    scratch, version, C.byref(program), revision, mode):
+                    scratch, C.byref(program), revision, mode):
                 raise ValueError('invalid online program')
             for index, identity in enumerate(ids):
                 previous = (self._ids.index(identity) if identity in self._ids else None)
@@ -89,9 +83,9 @@ class OnlineSequence:
                 if not handle:
                     raise RuntimeError('cannot create atomic continuation')
                 replacements.append(handle)
-                one = program_type(C.pointer(program.steps[index]), 1, capi.TACTIX_ONLINE_REPEAT_ONCE, 1)
+                one = capi.tactix_online_program(C.pointer(program.steps[index]), 1, capi.TACTIX_ONLINE_REPEAT_ONCE, 1)
                 if self.execution.c.tactix_online_executor_configure(
-                        handle, version, C.byref(one), revision, mode):
+                        handle, C.byref(one), revision, mode):
                     raise ValueError('invalid atomic continuation')
         except BaseException:
             for handle in replacements:

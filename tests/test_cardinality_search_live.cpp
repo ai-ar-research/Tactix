@@ -27,13 +27,6 @@ std::vector<CardinalityClause> premises(const std::vector<Constraint> &constrain
   return result;
 }
 
-template <class T> decltype(auto) oldest_online_step(T &value) {
-  if constexpr (requires { value.base; })
-    return oldest_online_step(value.base);
-  else
-    return (value);
-}
-
 Kernel install(const std::vector<Constraint> &constraints, bool omit_last) {
   Kernel kernel;
   auto clauses = premises(constraints);
@@ -146,9 +139,9 @@ TEST(public_online_action_requires_exact_bounds_and_followup) {
   std::fclose(records);
 }
 
-// A solver holding `constraints` and configured with one v17 search step
+// A solver holding `constraints` and configured with one search step
 // over `bounds`, with the default action limits.
-tactix_c_handle *c17_solver(const std::vector<Constraint> &constraints,
+tactix_c_handle *search_solver(const std::vector<Constraint> &constraints,
                             const tactix_online_cardinality_search_bound *bounds,
                             int count, FILE *records,
                             const char *proof = nullptr) {
@@ -161,8 +154,8 @@ tactix_c_handle *c17_solver(const std::vector<Constraint> &constraints,
     tactix_add(solver, 0);
   }
   const tactix_online_cardinality_search_instance instance{bounds, count};
-  tactix_online_step_v17 step{};
-  auto &base = oldest_online_step(step);
+  tactix_online_step step{};
+  auto &base = step;
   base.step_id = 35;
   base.rule_id = tactix_rule_id("CardinalitySearch");
   assert(base.rule_id == 46);
@@ -184,9 +177,9 @@ tactix_c_handle *c17_solver(const std::vector<Constraint> &constraints,
       limits.maximum_journal_bytes};
   step.cardinality_search_instances = &instance;
   step.cardinality_search_instance_count = 1;
-  const tactix_online_program_v17 program{
+  const tactix_online_program program{
       &step, 1, TACTIX_ONLINE_REPEAT_ONCE, 1};
-  assert(tactix_online_configure_v17(
+  assert(tactix_online_configure(
              solver, &program, 1, TACTIX_ONLINE_RECONFIGURE_RESET) == 0);
   return solver;
 }
@@ -197,7 +190,7 @@ TEST(c17_deep_copies_bounds_and_executes_search_action) {
   int64_t second[] = {2, 3, 4, 5};
   const tactix_online_cardinality_search_bound bounds[] = {
       {first, 4, 2, 4}, {second, 4, 0, 2}};
-  tactix_c_handle *solver = c17_solver(overlap, bounds, 2, records);
+  tactix_c_handle *solver = search_solver(overlap, bounds, 2, records);
   first[0] = 9;
   second[0] = 9;
   assert(tactix_decide(solver, 5) == 0);
@@ -229,7 +222,7 @@ void public_c17_conflict_proof_fixture(const std::string &cnf_path,
   const tactix_online_cardinality_search_bound bounds[] = {
       {first, 2, 1, 1}, {second, 2, 1, 1}, {third, 2, 1, 1}};
   tactix_c_handle *solver =
-      c17_solver(odd, bounds, 3, records, proof_path.c_str());
+      search_solver(odd, bounds, 3, records, proof_path.c_str());
   tactix_online_result result{};
   assert(tactix_online_advance(solver, &result) == 0);
   assert(result.rule_id == 46 && result.status == TACTIX_ONLINE_UNSAT);

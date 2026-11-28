@@ -9,7 +9,7 @@
 
 int main(int argc, char **argv) {
   if ((argc != 4 && argc != 5) ||
-      (argc == 5 && strcmp(argv[4], "--online-v3")) ||
+      (argc == 5 && strcmp(argv[4], "--online")) ||
       (strcmp(argv[3], "binary") && strcmp(argv[3], "large") &&
        strcmp(argv[3], "root-binary") &&
        strcmp(argv[3], "root-large") && strcmp(argv[3], "sat") &&
@@ -105,18 +105,18 @@ int main(int argc, char **argv) {
   if (argc == 5) {
     const tactix_online_condition_instance exact = {
         candidate, large ? 3 : 2, root ? root_cube : cube, root ? 1 : 3};
-    tactix_online_step_v3 step;
+    tactix_online_step step;
     memset(&step, 0, sizeof step);
-    step.base.base.step_id = 375;
-    step.base.base.rule_id = rule_id("Condition");
-    step.base.base.granularity = TACTIX_ONLINE_GRANULARITY_ONE;
-    step_once(&step.base.base);
+    step.step_id = 375;
+    step.rule_id = rule_id("Condition");
+    step.granularity = TACTIX_ONLINE_GRANULARITY_ONE;
+    step_once(&step);
     step.condition_instances = &exact;
     step.condition_instance_count = 1;
-    const tactix_online_program_v3 program = {
+    const tactix_online_program program = {
         &step, 1, TACTIX_ONLINE_REPEAT_ONCE, 1};
     tactix_online_result applied;
-    assert(tactix_online_configure_v3(solver, &program, 375,
+    assert(tactix_online_configure(solver, &program, 375,
                                       TACTIX_ONLINE_RECONFIGURE_RESET) == 0);
     assert(tactix_online_advance(solver, &applied) == 0);
     assert(applied.status == TACTIX_ONLINE_COMPLETED &&

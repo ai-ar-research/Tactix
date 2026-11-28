@@ -121,8 +121,8 @@ TEST(c_v6_replays_the_exact_batch_identity) {
     tactix_add(solver, 0);
   }
   const Gf3GaussianConsequenceParameters p;
-  tactix_online_step_v6 step{};
-  auto &base = step.base.base.base.base.base;
+  tactix_online_step step{};
+  auto &base = step;
   base.step_id = 26;
   base.rule_id = 37;
   base.parameters.kind = TACTIX_ONLINE_PARAMETERS_GF3_GAUSSIAN_CONSEQUENCE;
@@ -132,14 +132,14 @@ TEST(c_v6_replays_the_exact_batch_identity) {
   const tactix_online_gf3_gaussian_instance selected{identity.c_str()};
   step.gf3_gaussian_instances = &selected;
   step.gf3_gaussian_instance_count = 1;
-  const tactix_online_program_v6 program{
+  const tactix_online_program program{
       &step, 1, TACTIX_ONLINE_REPEAT_ONCE, 1};
   const uint64_t maximum_identity_bytes = c.maximum_identity_bytes;
   c.maximum_identity_bytes = identity.size() - 1;
-  assert(tactix_online_configure_v6(solver, &program, 87,
+  assert(tactix_online_configure(solver, &program, 87,
                                     TACTIX_ONLINE_RECONFIGURE_RESET) == -1);
   c.maximum_identity_bytes = maximum_identity_bytes;
-  assert(tactix_online_configure_v6(solver, &program, 88,
+  assert(tactix_online_configure(solver, &program, 88,
                                     TACTIX_ONLINE_RECONFIGURE_RESET) == 0);
   tactix_online_result result{};
   assert(tactix_online_advance(solver, &result) == 0);

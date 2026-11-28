@@ -6,8 +6,9 @@ semantic versioning; the public C API remains source-compatible within the
 
 ## [Unreleased]
 
-- Removed the retired X17 declarations from the C and Python interfaces.
-  The reserved registry slot and online program ABI layout are preserved.
+- **Breaking:** online programs use one `tactix_online_step`,
+  `tactix_online_program` and `tactix_online_configure`, which replace the
+  numbered variants; `tactix_online_executor_configure` takes no version.
 - Persistent IPASIR sessions with assumptions, owned results/certificates, and
   core extraction and minimization.
 - Added opt-in backtrackable inprocessing for incremental queries, with
