@@ -1,4 +1,4 @@
-/* The retained root services: graph labeling (Lucky 26/27) and the
+/* The retained root services: graph labeling (Lucky 25/26) and the
  * persistent affine search. Both run at the initial root and in the root
  * window of a natural full restart, on Kissat's Eliminate-shaped schedule
  * (DefaultRootServiceSchedule); neither requests a restart. */
@@ -51,7 +51,7 @@ int ds_graph_labeling_due(strategy *t) {
   return !delaying(t, &t->graph_schedule);
 }
 
-/* One Lucky 27 slice within the session's recommended continuation dose and
+/* One Lucky 26 slice within the session's recommended continuation dose and
  * any caller budget: its status (SLICE_NONE when not offered). */
 static int graph_labeling_slice(strategy *t) {
   if (!t->set.enabled.graph_labeling_model || !(observe(t, TACTIX_OBSERVE_GRAPH_LABELING) & 1) ||

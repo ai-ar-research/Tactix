@@ -964,7 +964,7 @@ static uint32_t strengthen_instances(Kernel &k, uint64_t *out, uint32_t cap) {
 }
 
 // Semantic batches keep arena offsets stable; collection is a separate
-// boundary. Legacy calls collect immediately.
+// boundary. Ordinary instance calls collect immediately.
 static ApplyResult strengthen_apply_semantic_instance(Kernel &k, uint64_t inst) {
   if (inprocess_reach_root(k))
     return ApplyResult::Unsat;

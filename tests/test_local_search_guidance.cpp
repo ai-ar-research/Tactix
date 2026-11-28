@@ -59,12 +59,14 @@ TEST(publication_and_selection) {
   assert(k.stats.local_search_target_replaced_phases == 3);
   assert(k.h->saved == saved && k.h->best == best);
   assert(op.apply_instance(k, 99) == ApplyResult::NoOp);
-  // Historical kind-only payload still has an explicitly current meaning.
-  assert(op.apply_instance(k, 0) == ApplyResult::Ok); // provenance installs too
+  assert(op.apply_instance(k, 0) == ApplyResult::NoOp); // not a candidate
+  const uint64_t direct =
+      k.local_search_hints[size_t(strategy::LocalSearchKind::DirectCsp)].id;
+  assert(op.apply_instance(k, direct) == ApplyResult::Ok); // provenance installs too
   assert(k.stats.local_search_target_matching_phases >= 3);
   const uint32_t watermark = k.h->target_assigned = 2;
   const uint64_t installs = k.stats.local_search_target_installs;
-  assert(op.apply_instance(k, 0) == ApplyResult::NoOp); // exact repeat is idempotent
+  assert(op.apply_instance(k, direct) == ApplyResult::NoOp); // exact repeat is idempotent
   assert(k.h->target_assigned == watermark);
   assert(k.stats.local_search_target_installs == installs);
   assert(k.stats.local_search_target_install_attempts == installs + 1);

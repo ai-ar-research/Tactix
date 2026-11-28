@@ -194,15 +194,14 @@ ApplyResult lucky_apply(Kernel &k) {
 
 static uint32_t lucky_instances(Kernel &k, uint64_t *out, uint32_t cap) {
   (void)k;
-  // Identities are stable (lucky.hpp).
-  static constexpr uint64_t ACTIVE[LUCKY_ACTIVE_INSTANCE_COUNT] = {
+  static constexpr uint64_t ACTIVE[LUCKY_INSTANCE_COUNT] = {
       LUCKY_ALL_TRUE, LUCKY_ALL_FALSE, LUCKY_FORWARD_FALSE,
       LUCKY_FORWARD_TRUE, LUCKY_BACKWARD_FALSE, LUCKY_BACKWARD_TRUE,
       6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, LUCKY_STARTUP_PARITY,
       LUCKY_STARTUP_COUNT, LUCKY_GRAPH_LABELING, LUCKY_STARTUP_RAMSEY,
       LUCKY_PARITY_PROOF, LUCKY_EXACT_ONE_PROOF, LUCKY_GRAPH_AUTHENTICATE,
       LUCKY_GRAPH_CONTINUE, LUCKY_STARTUP_MATCHING_COUNT, LUCKY_STARTUP_AFFINE_QUOTIENT};
-  const uint32_t n = std::min<uint32_t>(cap, LUCKY_ACTIVE_INSTANCE_COUNT);
+  const uint32_t n = std::min<uint32_t>(cap, LUCKY_INSTANCE_COUNT);
   std::copy_n(ACTIVE, n, out);
   return n;
 }
@@ -256,7 +255,7 @@ static ApplyResult lucky_apply_instance(Kernel &k, uint64_t inst) {
     return out.result;
   }
   }
-  if (lucky_retired_constructor_instance(inst))
+  if (lucky_unknown_instance(inst))
     return ApplyResult::NoOp;
   // Proof-capable and probe actions enter at a propagated root, where a
   // conflict is a legitimate proof result.

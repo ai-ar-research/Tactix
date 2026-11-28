@@ -585,7 +585,7 @@ int tactix_apply_semantic_instance(tactix *, int rule_id, uint64_t instance);
 #define TACTIX_ANALYZE_TARGET_CHRONO_ER_AUTO (TACTIX_ANALYZE_TARGET_CHRONO_ER | (UINT64_C(1) << 61))
 #define TACTIX_ANALYZE_TARGET_CHRONO_ER_SUBSTITUTE (TACTIX_ANALYZE_TARGET_CHRONO | (UINT64_C(1) << 60))
 #define TACTIX_ANALYZE_TARGET_CHRONO_ER_NOMINATE (TACTIX_ANALYZE_TARGET_CHRONO | (UINT64_C(1) << 59))
-/* Named instance payloads (each rule's v1 encoding). Rephase: the phase
+/* Named instance payloads. Rephase: the phase
  * source. Reorder: the ranking it reorders. Lucky: the opportunity. */
 #define TACTIX_REPHASE_BEST 0
 #define TACTIX_REPHASE_INVERTED 1
@@ -611,10 +611,10 @@ int tactix_apply_semantic_instance(tactix *, int rule_id, uint64_t instance);
 #define TACTIX_LUCKY_STARTUP_RAMSEY 22
 #define TACTIX_LUCKY_PARITY_PROOF 23
 #define TACTIX_LUCKY_EXACT_ONE_PROOF 24
-#define TACTIX_LUCKY_GRAPH_AUTHENTICATE 26
-#define TACTIX_LUCKY_GRAPH_CONTINUE 27
-#define TACTIX_LUCKY_STARTUP_MATCHING_COUNT 28
-#define TACTIX_LUCKY_STARTUP_AFFINE_QUOTIENT 29
+#define TACTIX_LUCKY_GRAPH_AUTHENTICATE 25
+#define TACTIX_LUCKY_GRAPH_CONTINUE 26
+#define TACTIX_LUCKY_STARTUP_MATCHING_COUNT 27
+#define TACTIX_LUCKY_STARTUP_AFFINE_QUOTIENT 28
 
 /* Apply the startup parity refutation action once with maximum arity 2..16.
  * Uses the Lucky instance's startup and proof-mode guards and result codes.
@@ -2395,7 +2395,7 @@ int tactix_set_interrupt(tactix *, volatile int *flag);
 #define TACTIX_OBSERVE_VARIABLE_RETENTION 33 /* variables posed as retained */
 /* argument = variable: 1 when it is retired (eliminated, substituted, ...). */
 #define TACTIX_OBSERVE_VARIABLE_RETIRED 34
-/* The last graph-labeling slice (Lucky 27): its status plus one (0 none; 1
+/* The last graph-labeling slice (Lucky 26): its status plus one (0 none; 1
  * no structure, 2 pending, 3 trajectory complete, 4 SAT, 5 interrupted). */
 #define TACTIX_OBSERVE_GRAPH_LABELING_SLICE 35
 /* The graph-labeling session's recommended continuation work (0 none). */

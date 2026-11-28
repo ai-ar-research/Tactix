@@ -576,7 +576,7 @@ void default_support_request(Kernel &k, PolicyCompletion *completion,
       });
 }
 
-// One Lucky 26/27 graph-labeling action through registry dispatch.
+// One Lucky 25/26 graph-labeling action through registry dispatch.
 template <class Describe>
 execution::GraphLabelingActionResult default_graph_labeling_action(
     Kernel &kernel, PolicyCompletion *completion, uint64_t instance,
@@ -4018,7 +4018,7 @@ DefaultPolicy::authenticate_graph_labeling(Kernel &kernel) {
     return result;
   ++graph_labeling_diagnostics_.authentication_attempts;
   result = default_graph_labeling_action(
-      kernel, completion_, LUCKY_GRAPH_AUTHENTICATE, "26", "graph-authenticate",
+      kernel, completion_, LUCKY_GRAPH_AUTHENTICATE, "25", "graph-authenticate",
       execution::GraphLabelingOperation::Authenticate,
       [](const execution::GraphLabelingActionResult &out) {
         return strategy::controller::feedback_outcome(out.result);
@@ -4061,7 +4061,7 @@ GraphLabelingSliceResult DefaultPolicy::service_graph_labeling(Kernel &kernel) {
                   : strategy::RuleWorkBudget{});
   const strategy::GuidanceOutcomeSnapshot before(kernel);
   result = default_graph_labeling_action(
-      kernel, completion_, LUCKY_GRAPH_CONTINUE, "27", "graph-continue",
+      kernel, completion_, LUCKY_GRAPH_CONTINUE, "26", "graph-continue",
       execution::GraphLabelingOperation::Continue,
       [&](const execution::GraphLabelingActionResult &out) {
         auto feedback = strategy::controller::feedback_outcome(out.result);

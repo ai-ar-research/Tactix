@@ -93,10 +93,7 @@ static ApplyResult local_search_guidance_apply_instance(Kernel &k,
                                                         uint64_t instance) {
   if (instance == INSTANCE_CANONICAL)
     return local_search_guidance_apply(k);
-  if (instance >= strategy::LOCAL_SEARCH_KIND_COUNT)
-    return local_search_guidance_apply_candidate(k, instance);
-  return local_search_guidance_apply_kind(
-      k, static_cast<strategy::LocalSearchKind>(instance));
+  return local_search_guidance_apply_candidate(k, instance);
 }
 
 TACTIX_REGISTER_POLICY_OP(LocalSearchGuidance, RuleTier::Macro,

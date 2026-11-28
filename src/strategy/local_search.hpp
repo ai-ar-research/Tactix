@@ -17,8 +17,6 @@ enum class LocalSearchKind : uint8_t {
   Onehot,
   BalancedSignature,
   GraphLabeling,
-  // Stable candidate-kind tombstone for the retired noL constructor.
-  RetiredHypergraphColoring,
   Count,
 };
 
@@ -26,14 +24,11 @@ constexpr size_t LOCAL_SEARCH_KIND_COUNT =
     static_cast<size_t>(LocalSearchKind::Count);
 
 constexpr bool valid_local_search_kind(LocalSearchKind kind) {
-  return static_cast<size_t>(kind) < LOCAL_SEARCH_KIND_COUNT &&
-         kind != LocalSearchKind::RetiredHypergraphColoring;
+  return static_cast<size_t>(kind) < LOCAL_SEARCH_KIND_COUNT;
 }
 
 // Public candidate payload: low eight bits name the producer, the remaining
 // bits name one publication. Zero is reserved for an explicitly unseeded Walk.
-// Old kind-only LocalSearchGuidance payloads remain aliases for the latest
-// candidate; enumerated identities always bind an exact publication.
 constexpr uint64_t LOCAL_SEARCH_GENERATION_MAX = UINT64_MAX >> 8;
 constexpr LocalSearchKind local_search_candidate_kind(uint64_t id) {
   return static_cast<LocalSearchKind>(id & 255);

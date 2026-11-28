@@ -176,7 +176,7 @@ bool lucky_instance_admissible(const Kernel &k, uint64_t instance) {
   case LUCKY_GRAPH_LABELING:
   case LUCKY_GRAPH_AUTHENTICATE:
   case LUCKY_GRAPH_CONTINUE: return graph_labeling_model_guard(k);
-  default: return !lucky_retired_constructor_instance(instance);
+  default: return !lucky_unknown_instance(instance);
   }
 }
 

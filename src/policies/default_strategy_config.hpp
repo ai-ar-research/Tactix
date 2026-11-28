@@ -184,7 +184,7 @@ struct DefaultStrategyConfig {
   } independent_set_model;
 
   struct GraphLabelingModel {
-    // Lucky 26/27 schedule: authenticate once, continue at root windows.
+    // Lucky 25/26 schedule: authenticate once, continue at root windows.
     bool enabled = true;
     strategy::GraphLabelingParameters parameters = [] {
       strategy::GraphLabelingParameters p;

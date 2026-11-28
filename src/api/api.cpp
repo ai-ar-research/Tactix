@@ -1,6 +1,6 @@
-// C API implementation; changes are additive only. The public `tactix` alias
-// is renamed while parsing the header so it does not collide with the internal
-// namespace; `struct tactix_solver` and the C symbols are unchanged.
+// C API implementation. The public `tactix` alias is renamed while parsing the
+// header so it does not collide with the internal namespace; `struct
+// tactix_solver` and the C symbols are unchanged.
 #define tactix tactix_c_handle
 #include "tactix.h"
 #undef tactix

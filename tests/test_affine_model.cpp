@@ -169,9 +169,7 @@ int main() {
     }
     assert(parity==1);
     const auto &guidance=tactix_rules()[tactix_rule_id("LocalSearchGuidance")];
-    assert(guidance.apply_instance(
-        k,static_cast<uint64_t>(strategy::LocalSearchKind::Affine))==
-        ApplyResult::Ok);
+    assert(guidance.apply_instance(k,hint.id)==ApplyResult::Ok);
     for(Var v=0;v<4;++v)
       assert(k.h->target[v]==
              hint.external_phases[k.internal_to_external[v]]);

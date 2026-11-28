@@ -10,7 +10,7 @@
 
 namespace tactix::strategy::controller {
 
-// JSON-lines value records, independent of the legacy controller transcript.
+// JSON-lines value records.
 // Replay regenerates execution and verifies every deterministic field; elapsed
 // records are validated structurally without becoming selection/reward input.
 class FeedbackTrace final : public FeedbackReceiver {
