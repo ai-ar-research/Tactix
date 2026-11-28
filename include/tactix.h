@@ -50,7 +50,6 @@ typedef struct tactix_solver tactix;
 #define TACTIX_LIT_INSTANCE(elit) ((uint64_t)(uint32_t)(int32_t)(elit))
 
 /* proof formats */
-/* Proof-format values 0 to 2 are retired and rejected. */
 /* A startup counting refutation has no practical DSR spelling. Before a DSR
    session reports it as UNSAT, a follow-on solve of the original formula
    without that refutation, under the default configuration, writes the DSR
@@ -58,7 +57,6 @@ typedef struct tactix_solver tactix;
    refute the formula exits the process with status 1. */
 #define TACTIX_PROOF_DSR_BINARY 3 /* canonical DSR stream */
 #define TACTIX_PROOF_DSR_ASCII 4  /* diagnostic DSR spelling */
-/* Proof-format value 5 is retired and rejected. */
 #define TACTIX_PROOF_PBP 6 /* whole-run PBP */
 /* Automatic selection, the command-line default. The file is binary DSR, and
    whole-run PBP after a startup PB refutation, once GF(2) reasons have cost
@@ -413,16 +411,13 @@ int tactix_value(tactix *, int lit);
 
 /* --- rule introspection and stepwise application ----------------------- */
 
-/* Number of stable registry slots, including retired holes (0..count-1).
- * Reserved slots report the name Reserved and cannot be selected.
- * Original names were sorted; later actions append without renumbering. */
+/* Number of registry actions; rule ids are 0..count-1. */
 int tactix_rule_count(void);
 const char *tactix_rule_name(int rule_id);
 
 /* Action kind: a proof rule, which affects the proof state and so
  * carries a proof obligation, or an H-only policy operation. Both share one
- * append-only id space. Returns TACTIX_ACTION_*, or -1 if rule_id is out of
- * range or retired. */
+ * id space. Returns TACTIX_ACTION_*, or -1 if rule_id is out of range. */
 #define TACTIX_ACTION_PROOF_RULE 0
 #define TACTIX_ACTION_POLICY_OP 1
 int tactix_action_kind(int rule_id);
@@ -1199,7 +1194,7 @@ typedef struct {
   uint32_t maximum_free_variables;
   uint64_t candidate_budget;
   /* Exact even-incidence XOR refutation and its streaming proof bounds.
-   * Zero keeps the solver defaults for backward-compatible callers. */
+   * Zero keeps the solver defaults. */
   uint32_t refutation_maximum_variables, refutation_maximum_groups;
   /* Widths 9 through 16 apply at the original-input startup boundary on
    * uniform-width inputs with pseudo-Boolean output or without a proof. */
@@ -1214,7 +1209,7 @@ typedef struct {
   uint32_t maximum_free_domains;
   uint64_t candidate_budget;
   /* Bipartite exact-one mod-3 refutation and its certificate bounds. Zero
-   * keeps the solver defaults for backward-compatible callers. */
+   * keeps the solver defaults. */
   uint32_t refutation_maximum_variables, refutation_maximum_groups;
   uint32_t refutation_maximum_constraints, refutation_maximum_arity;
   uint64_t refutation_maximum_proof_additions;
@@ -1314,15 +1309,12 @@ typedef struct {
 typedef struct {
   /* Zero is a valid disabling limit. UINT64_MAX is unbounded. */
   uint64_t maximum_validation_ticks;
-  /* Deprecated compatibility selectors. New callers set producer below. */
-  int orbitopal_producer;
   uint32_t minimum_orbitopal_rows, minimum_orbitopal_columns;
   uint64_t maximum_orbitopal_matrices, maximum_orbitopal_instances;
   uint64_t maximum_detection_ticks;
-  /* Mutually exclusive with orbitopal_producer. The general producer walks
-   * the complete finite candidate/witness/substitution domain lazily. */
-  int general_producer;
   uint64_t maximum_general_candidates_per_advance;
+  /* TACTIX_ONLINE_SR_*. The general producer walks the complete finite
+   * candidate/witness/substitution domain lazily. */
   int producer;
   int orbitopal_orientation;
   uint64_t maximum_graph_vertices, maximum_graph_edges;

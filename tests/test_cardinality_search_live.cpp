@@ -1,4 +1,5 @@
 #include "unit_test.hpp"
+#include "rules/registry.hpp"
 #include "online_invocation_fixture.hpp"
 #include "tactix_c_api.hpp"
 #include "cardinality_test_support.hpp"
@@ -155,13 +156,12 @@ tactix_c_handle *search_solver(const std::vector<Constraint> &constraints,
   }
   const tactix_online_cardinality_search_instance instance{bounds, count};
   tactix_online_step step{};
-  auto &base = step;
-  base.step_id = 35;
-  base.rule_id = tactix_rule_id("CardinalitySearch");
-  assert(base.rule_id == 46);
-  base.parameters.kind = TACTIX_ONLINE_PARAMETERS_INHERIT;
-  one_application_step(base);
-  base.post_application = TACTIX_ONLINE_POST_PROPAGATE;
+  step.step_id = 35;
+  step.rule_id = tactix_rule_id("CardinalitySearch");
+  assert(step.rule_id == tactix_rule_id("CardinalitySearch"));
+  step.parameters.kind = TACTIX_ONLINE_PARAMETERS_INHERIT;
+  one_application_step(step);
+  step.post_application = TACTIX_ONLINE_POST_PROPAGATE;
   const auto limits = CardinalitySearchActionLimits{};
   step.cardinality_search = {
       limits.inspection.maximum_support_variables,
@@ -197,7 +197,7 @@ TEST(c17_deep_copies_bounds_and_executes_search_action) {
   assert(tactix_apply(solver, tactix_rule_id("Propagate")) == 0);
   tactix_online_result result{};
   assert(tactix_online_advance(solver, &result) == 0);
-  assert(result.rule_id == 46 && result.applications == 1 &&
+  assert(result.rule_id == tactix_rule_id("CardinalitySearch") && result.applications == 1 &&
          tactix_value(solver, 1) > 0);
   tactix_release(solver);
   std::fclose(records);
@@ -225,7 +225,7 @@ void public_c17_conflict_proof_fixture(const std::string &cnf_path,
       search_solver(odd, bounds, 3, records, proof_path.c_str());
   tactix_online_result result{};
   assert(tactix_online_advance(solver, &result) == 0);
-  assert(result.rule_id == 46 && result.status == TACTIX_ONLINE_UNSAT);
+  assert(result.rule_id == tactix_rule_id("CardinalitySearch") && result.status == TACTIX_ONLINE_UNSAT);
   tactix_release(solver);
   std::fclose(records);
 }

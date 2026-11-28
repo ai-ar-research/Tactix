@@ -951,22 +951,12 @@ bool online_parameters(const tactix_online_parameters &source,
   case TACTIX_ONLINE_PARAMETERS_SUBSTITUTION_REDUNDANCY: {
     const tactix_online_sr_parameters &p =
         source.value.substitution_redundancy;
-    if ((p.orbitopal_producer && p.general_producer) ||
-        !within(p.producer, TACTIX_ONLINE_SR_EXPLICIT_ONLY,
+    if (!within(p.producer, TACTIX_ONLINE_SR_EXPLICIT_ONLY,
                 TACTIX_ONLINE_SR_GRAPH_SYMMETRY))
       return false;
     SubstitutionRedundancyParameters sr;
     sr.maximum_validation_ticks = p.maximum_validation_ticks;
     sr.producer = static_cast<SubstitutionRedundancyProducer>(p.producer);
-    if (p.orbitopal_producer || p.general_producer) {
-      const auto legacy = p.orbitopal_producer
-                              ? SubstitutionRedundancyProducer::Orbitopal
-                              : SubstitutionRedundancyProducer::GeneralComplete;
-      if (p.producer != TACTIX_ONLINE_SR_EXPLICIT_ONLY &&
-          sr.producer != legacy)
-        return false;
-      sr.producer = legacy;
-    }
     if (!setting_mode(p.complete_profile_mode))
       return false;
     const bool complete = p.complete_profile_mode == TACTIX_ONLINE_SETTING_ENABLE;
@@ -1042,7 +1032,6 @@ bool convert_common(const tactix_online_step &in, const Kernel &kernel,
                     strategy::OnlineInvocation &out) {
   const auto &rules = tactix_rules();
   if (in.rule_id < 0 || in.rule_id >= static_cast<int>(rules.size()) ||
-      rules[in.rule_id].retired ||
       !c_array(in.instances, in.instance_count) ||
       !c_array(in.factor_grids, in.factor_grid_count))
     return false;
@@ -1821,7 +1810,7 @@ const RuleVTable *guarded_rule(tactix_solver *s, int rule_id,
   input_complete(s);
   const auto &rules = tactix_rules();
   if (rule_id < 0 || rule_id >= static_cast<int>(rules.size()) ||
-      rules[rule_id].retired || rejected)
+      rejected)
     return nullptr;
   const RuleVTable &r = rules[rule_id];
   return rule_guard(r, s->kernel) ? &r : nullptr;
@@ -2214,13 +2203,12 @@ const char *tactix_rule_name(int rule_id) {
   const auto &rules = tactix_rules();
   if (rule_id < 0 || rule_id >= static_cast<int>(rules.size()))
     return nullptr;
-  return rules[rule_id].retired ? "Reserved" : rules[rule_id].name;
+  return rules[rule_id].name;
 }
 
 int tactix_action_kind(int rule_id) {
   const auto &rules = tactix_rules();
-  if (rule_id < 0 || rule_id >= static_cast<int>(rules.size()) ||
-      rules[rule_id].retired)
+  if (rule_id < 0 || rule_id >= static_cast<int>(rules.size()))
     return -1;
   return static_cast<int>(rules[rule_id].kind);
 }
@@ -3179,8 +3167,7 @@ int tactix_install_parameters(tactix_solver *s, int rule_id,
                               const tactix_online_parameters *parameters) {
   const auto &rules = tactix_rules();
   if (!s || !parameters || rule_id < 0 ||
-      rule_id >= static_cast<int>(rules.size()) ||
-      rules[static_cast<size_t>(rule_id)].retired)
+      rule_id >= static_cast<int>(rules.size()))
     return -1;
   strategy::InprocessParameters converted;
   if (!online_parameters(*parameters, converted) ||
@@ -3804,8 +3791,8 @@ int tactix_decide(tactix_solver *s, int elit) {
   const Lit l = kernel_internalize(s->kernel, elit);
   if (l == INVALID_LIT)
     return -1;
-  // This legacy convenience call bypasses registry dispatch, but consumes the
-  // same original-input action boundary as the typed Decide rule.
+  // This call bypasses registry dispatch, but consumes the same
+  // original-input action boundary as the typed Decide rule.
   s->kernel.close_startup_certificate();
   if (s->kernel.proof && !s->kernel.proof->commit_clause_stream())
     return -1;

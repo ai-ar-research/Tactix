@@ -96,7 +96,7 @@ static void rejected_configuration_keeps_input_open(void) {
   }
 }
 
-static void condition_cube_v3_is_atomic_and_copied(void) {
+static void condition_cube_is_atomic_and_copied(void) {
   tactix *solver = tactix_init();
   add_clause(solver, (const int[]){1, 2, 0});
   add_clause(solver, (const int[]){1, 2, 0});
@@ -384,7 +384,7 @@ static void sr_square(tactix *solver) {
   add_clause(solver, (const int[]){-2, -4, 0});
 }
 
-static void exact_sr_instance_v2_is_copied_and_applied(void) {
+static void exact_sr_instance_is_copied_and_applied(void) {
   tactix *solver = tactix_init();
   sr_square(solver);
   int sr_clause[] = {-1};
@@ -433,13 +433,13 @@ static tactix_online_sr_parameters *sr_step(tactix_online_step *step,
   return sr;
 }
 
-static void general_sr_producer_is_available_through_v1(void) {
+static void general_sr_producer_is_available(void) {
   tactix *solver = tactix_init();
   /* A live clause gives the producer a real variable domain. */
   add_clause(solver, (const int[]){1, 2, 0});
   tactix_online_step step;
   tactix_online_sr_parameters *sr = sr_step(&step, 76);
-  sr->general_producer = 1;
+  sr->producer = TACTIX_ONLINE_SR_GENERAL_COMPLETE;
   sr->maximum_general_candidates_per_advance = UINT64_MAX;
   step.budget_unlimited = 0;
   step.budget = 1;
@@ -485,7 +485,6 @@ static void invalid_graph_sr_settings_are_transactional(void) {
   assert(configure(solver, &step, 20) == 0);
   reject_value(solver, &step, &sr->producer, 99,
                TACTIX_ONLINE_SR_GRAPH_SYMMETRY);
-  reject_value(solver, &step, &sr->orbitopal_producer, 1, 1);
   tactix_online_result result;
   assert(tactix_online_advance(solver, &result) == 0);
   assert(result.configuration_revision == 20 &&
@@ -653,7 +652,6 @@ static void invalid_graph_sr_settings_are_transactional(void) {
   /* Dormant producer settings are normalized away and cannot narrow the
    * explicit surface. */
   sr->producer = TACTIX_ONLINE_SR_EXPLICIT_ONLY;
-  sr->orbitopal_producer = 0;
   int *const dormant[] = {
       &sr->symmetry_factor_support_components_mode,
       &sr->symmetry_preserve_detector_order_mode,
@@ -1114,7 +1112,7 @@ int main(void) {
   independent_online_continuations();
   model_instances_are_public_and_validated();
   rejected_configuration_keeps_input_open();
-  condition_cube_v3_is_atomic_and_copied();
+  condition_cube_is_atomic_and_copied();
   late_proof_root_refutation_is_terminal();
   canonical_bve_reaches_a_real_fixpoint();
   bve_otf_strengthening_is_public_and_observable();
@@ -1124,8 +1122,8 @@ int main(void) {
   pure_bve_scope_is_public_and_validated();
   exact_factor_grid_is_copied_and_applied();
   complete_factor_grid_is_discovered_and_applied();
-  exact_sr_instance_v2_is_copied_and_applied();
-  general_sr_producer_is_available_through_v1();
+  exact_sr_instance_is_copied_and_applied();
+  general_sr_producer_is_available();
   invalid_graph_sr_settings_are_transactional();
   walk_scoring_is_validated_and_copied();
   strengthen_program_revisions();

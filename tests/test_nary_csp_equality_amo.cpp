@@ -1,4 +1,5 @@
 #include "unit_test.hpp"
+#include "rules/registry.hpp"
 #include "action_feedback_capture.hpp"
 #include "csp_formula_fixture.hpp"
 
@@ -218,7 +219,7 @@ TEST(controller_decline_feedback) {
   }
 }
 
-TEST(c_v12_deep_copies_and_executes_exact_payload) {
+TEST(c_api_deep_copies_and_executes_exact_payload) {
   tactix_c_handle *solver = tactix_init();
   assert(solver);
   FILE *records = std::tmpfile();
@@ -248,7 +249,7 @@ TEST(c_v12_deep_copies_and_executes_exact_payload) {
     out.rule_id = rule;
     one_application_step(out);
   };
-  set_common(steps[1], 31, 42);
+  set_common(steps[1], 31, tactix_rule_id("NaryCspEquality"));
   auto &equality_parameter = base(steps[1]).parameters;
   equality_parameter.kind = TACTIX_ONLINE_PARAMETERS_NARY_CSP_EQUALITY;
   equality_parameter.value.nary_csp_equality = {
@@ -256,7 +257,7 @@ TEST(c_v12_deep_copies_and_executes_exact_payload) {
   steps[1].nary_csp_equality_instances = equality_instances;
   steps[1].nary_csp_equality_instance_count = 1;
 
-  set_common(steps[2], 33, 44);
+  set_common(steps[2], 33, tactix_rule_id("NaryCspEqualityAmo"));
   auto &amo_parameter = base(steps[2]).parameters;
   amo_parameter.kind = TACTIX_ONLINE_PARAMETERS_NARY_CSP_EQUALITY_AMO;
   amo_parameter.value.nary_csp_equality_amo = {
@@ -276,7 +277,7 @@ TEST(c_v12_deep_copies_and_executes_exact_payload) {
     const uint32_t saved = equality_instances[i].left_domain;
     equality_instances[i].left_domain = equality_instances[i].residual_domain;
     assert(tactix_online_advance(solver, &result) == 0 &&
-           result.rule_id == 42 && result.status == TACTIX_ONLINE_COMPLETED &&
+           result.rule_id == tactix_rule_id("NaryCspEquality") && result.status == TACTIX_ONLINE_COMPLETED &&
            result.made_rule_progress);
     equality_instances[i].left_domain = saved;
   }
@@ -287,7 +288,7 @@ TEST(c_v12_deep_copies_and_executes_exact_payload) {
   amo_instance.domain_count = 0;
   const int advance = tactix_online_advance(solver, &result);
   assert(advance == 0 &&
-         result.rule_id == 44 && result.status == TACTIX_ONLINE_COMPLETED &&
+         result.rule_id == tactix_rule_id("NaryCspEqualityAmo") && result.status == TACTIX_ONLINE_COMPLETED &&
          result.made_rule_progress);
   tactix_release(solver);
   std::fclose(records);

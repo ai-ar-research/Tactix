@@ -132,8 +132,6 @@ struct RuleVTable {
   bool (*startup_instance)(uint64_t) = nullptr;
   // Explicit capability for DefaultPolicy's registry-driven append.
   bool default_inprocess = true;
-  // Frozen registry holes are observable but cannot be selected or dispatched.
-  bool retired = false;
 };
 
 // --- rule-dispatch timing (diagnostic) ---

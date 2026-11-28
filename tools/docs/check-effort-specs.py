@@ -151,21 +151,21 @@ TABLE = {
                          [("src/rules/lucky/tseitin_cycle_action.cpp",
                            r'tseitin_cycle_breaking_apply\('),
                           ("tests/test_tseitin_cycle_action.cpp",
-                           r'TEST\(c_v7_is_backward_compatible_and_deep_copies_identity\)')]),
+                           r'TEST\(c_api_deep_copies_identity\)')]),
     "NaryCspEquality":
                         (EXPLICIT, "typed authenticated n-ary equality action; default slot disabled",
                          [never_appended("NaryCspEquality")],
                          [("src/rules/semantic_extension/nary_csp_equality_action.cpp",
                            r'nary_csp_equality_action_apply\('),
                           ("tests/test_nary_csp_equality_public.cpp",
-                           r'TEST\(c_v10_deep_copies_and_executes_exact_payload\)')]),
+                           r'TEST\(c_api_deep_copies_and_executes_exact_payload\)')]),
     "NaryCspEqualityAmo":
                         (EXPLICIT, "typed equality-derived AMO action; default slot disabled",
                          [never_appended("NaryCspEqualityAmo")],
                          [("src/rules/semantic_extension/nary_csp_equality_amo_action.cpp",
                            r'nary_csp_equality_amo_apply\('),
                           ("tests/test_nary_csp_equality_amo.cpp",
-                           r'TEST\(c_v12_deep_copies_and_executes_exact_payload\)')]),
+                           r'TEST\(c_api_deep_copies_and_executes_exact_payload\)')]),
     "NaryCspEqualityTransitivity":
                         (EXPLICIT, "typed retained-owner triangle action; default slot disabled",
                          [never_appended("NaryCspEqualityTransitivity")],
@@ -179,7 +179,7 @@ TABLE = {
                          [("src/rules/semantic_extension/gf3_general_row_action.cpp",
                            r'gf3_general_row_action_apply\('),
                           ("tests/test_gf3_general_row_public.cpp",
-                           r'TEST\(c_v11_deep_copies_typed_selection\)')]),
+                           r'TEST\(c_api_deep_copies_typed_selection\)')]),
     "ExtendedResolution":
                         (EXPLICIT, "caller-selected Boolean definitions; default append disabled",
                          [r'rules\[i\]\.default_inprocess'],

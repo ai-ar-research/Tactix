@@ -111,10 +111,9 @@ static void c_deep_copy() {
  for(const auto &c:clauses){for(auto l:c)capi::tactix_add(solver,l);capi::tactix_add(solver,0);}
  assert(capi::tactix_bind_structural_provenance(solver,proof)==0);
  capi::tactix_online_step step{};
- auto &base=step;
- base.step_id=901; base.rule_id=35; base.granularity=TACTIX_ONLINE_GRANULARITY_ONE;
- base.repeat_mode=TACTIX_ONLINE_REPEAT_ONCE; base.repeat_limit=1;
- base.work_unit=TACTIX_ONLINE_WORK_APPLICATIONS; base.budget=1;
+ step.step_id=901; step.rule_id=35; step.granularity=TACTIX_ONLINE_GRANULARITY_ONE;
+ step.repeat_mode=TACTIX_ONLINE_REPEAT_ONCE; step.repeat_limit=1;
+ step.work_unit=TACTIX_ONLINE_WORK_APPLICATIONS; step.budget=1;
  step.direct_csp_profile=TACTIX_DIRECT_CSP_PROFILE_GUARDED_COVER_V2;
  step.guarded_cover_parameters={100,1000,100000,8,8,8,8,8,8,100000,100,1000,100000,100,100,100000};
  int32_t a[]={1,2,3},b[]={4,5},c[]={11,12},cover[]={8,9,10},inputs[]={4,7};

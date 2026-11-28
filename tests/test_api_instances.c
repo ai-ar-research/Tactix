@@ -68,7 +68,7 @@ static int compare_ints(const void *left, const void *right) {
   return (a > b) - (a < b);
 }
 
-static void affine_v9_exact_row_boundary(void) {
+static void affine_exact_row_boundary(void) {
   tactix *s = tactix_init();
   FILE *records = tmpfile();
   int clauses[32][5], premise = 0, mask, bit;
@@ -347,10 +347,9 @@ int main(void) {
   const int n = tactix_rule_count();
   int id, reached = 0, payload = 0, structured = 0;
   assert(n <= MAX_RULES);
-  affine_v9_exact_row_boundary();
+  affine_exact_row_boundary();
 
   for (id = 0; id < n; id++) {
-    if (id == 39) continue; // Retired stable slot.
     /* a fresh solver per entry: a shared one lets an earlier rule's effect
        make a later guard false, so the run reads green over less */
     tactix *s = prepare(id);
@@ -380,7 +379,7 @@ int main(void) {
                               : hit_payload[id] ? "PAYLOAD" : "CANON  ",
            enum_empty[id] ? "  (enumeration empty here)" : "");
 
-  assert(reached == n - 1 &&
+  assert(reached == n &&
          "every registry entry must have its public action contract checked");
   assert(progressed > 0 &&
          "not one application made progress, so this run pinned the return "

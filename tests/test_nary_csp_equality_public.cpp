@@ -1,4 +1,5 @@
 #include "unit_test.hpp"
+#include "rules/registry.hpp"
 #include "online_invocation_fixture.hpp"
 #include "csp_formula_fixture.hpp"
 #include "tactix_c_api.hpp"
@@ -69,7 +70,7 @@ TEST(executor_feedback_and_candidate_followup) {
   const auto applied = executor.advance(kernel);
   assert(applied.status == InvocationStatus::Completed &&
          applied.made_rule_progress && applied.applications == 1 &&
-         applied.rule_id == 42 && equality_session.keys().size() == 1 &&
+         applied.rule_id == tactix_rule_id("NaryCspEquality") && equality_session.keys().size() == 1 &&
          relation_session.retained_owners() == 1);
   assert(kernel.stats.nary_csp_equality_attempts == 1 &&
          kernel.stats.nary_csp_equality_applied == 1 &&
@@ -115,7 +116,7 @@ void add_formula(tactix_c_handle *solver) {
   }
 }
 
-TEST(c_v10_deep_copies_and_executes_exact_payload) {
+TEST(c_api_deep_copies_and_executes_exact_payload) {
   tactix_c_handle *solver = tactix_init();
   FILE *records = std::tmpfile();
   assert(records && tactix_bind_structural_provenance(solver, records) == 0);
@@ -128,7 +129,7 @@ TEST(c_v10_deep_copies_and_executes_exact_payload) {
   auto &equality_base =
       steps[0];
   equality_base.step_id = 31;
-  equality_base.rule_id = 42;
+  equality_base.rule_id = tactix_rule_id("NaryCspEquality");
   equality_base.parameters.kind = TACTIX_ONLINE_PARAMETERS_NARY_CSP_EQUALITY;
   equality_base.parameters.value.nary_csp_equality = {
       100, 1000, 200000, 16, 100, 10000, 100, 1000, 100000, 1, 100, 100};
@@ -143,7 +144,7 @@ TEST(c_v10_deep_copies_and_executes_exact_payload) {
   equality_instance.left_domain = 2;
   tactix_online_result result{};
   assert(tactix_online_advance(solver, &result) == 0 &&
-         result.rule_id == 42 && result.made_rule_progress);
+         result.rule_id == tactix_rule_id("NaryCspEquality") && result.made_rule_progress);
   tactix_release(solver);
   std::fclose(records);
 }

@@ -478,8 +478,6 @@ bool validate_online_strategy_program(const OnlineStrategyProgram &program,
     const OnlineInvocation &step = program.sequence[i];
     if (!step.id)
       return reject("StepId zero is reserved");
-    if (step.rule == "NaryCspPrefix" || step.rule == "Retired39")
-      return reject("action is retired");
     if (step.rule.empty())
       return reject("rule name is empty");
     for (size_t j = 0; j < i; ++j)

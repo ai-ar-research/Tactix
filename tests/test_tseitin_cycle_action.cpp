@@ -356,7 +356,7 @@ void add_triangle(tactix_c_handle *solver) {
     }
 }
 
-TEST(c_v7_is_backward_compatible_and_deep_copies_identity) {
+TEST(c_api_deep_copies_identity) {
   assert(std::strcmp(tactix_rule_name(38), "TseitinCycleBreaking") == 0);
   const auto reference = reference_inprocess_program();
   const auto reference_step = std::find_if(
@@ -379,12 +379,11 @@ TEST(c_v7_is_backward_compatible_and_deep_copies_identity) {
   assert(records && tactix_bind_structural_provenance(solver, records) == 0);
   add_triangle(solver);
   tactix_online_step step{};
-  auto &base = step;
-  base.step_id = 27;
-  base.rule_id = 38;
-  base.parameters.kind = TACTIX_ONLINE_PARAMETERS_TSEITIN_CYCLE_BREAKING;
+  step.step_id = 27;
+  step.rule_id = 38;
+  step.parameters.kind = TACTIX_ONLINE_PARAMETERS_TSEITIN_CYCLE_BREAKING;
   const TseitinCycleBreakingParameters p;
-  base.parameters.value.tseitin_cycle_breaking = {
+  step.parameters.value.tseitin_cycle_breaking = {
       p.maximum_snapshot_clauses, p.maximum_snapshot_literals,
       p.maximum_snapshot_work, p.maximum_snapshot_variables,
       p.maximum_discovery_work, p.maximum_discovery_clauses,
@@ -398,7 +397,7 @@ TEST(c_v7_is_backward_compatible_and_deep_copies_identity) {
       p.maximum_total_identity_bytes, p.maximum_identity_work,
       p.maximum_journal_bytes, p.maximum_session_keys, p.maximum_session_work,
       p.maximum_session_identity_bytes};
-  one_application_step(base);
+  one_application_step(step);
   std::string identity = offered.offers.front();
   const tactix_online_tseitin_cycle_instance selected{identity.c_str()};
   step.tseitin_cycle_instances = &selected;
@@ -438,9 +437,9 @@ TEST(c_v7_is_backward_compatible_and_deep_copies_identity) {
   tactix_online_program pair_program{pair, 2, TACTIX_ONLINE_REPEAT_ONCE, 1};
   assert(tactix_online_configure(ordinary, &pair_program, 93,
                                     TACTIX_ONLINE_RECONFIGURE_RESET) == 0);
-  tactix_online_step v6_step = propagation;
-  tactix_online_program v6_program{&v6_step, 1, TACTIX_ONLINE_REPEAT_ONCE, 1};
-  assert(tactix_online_configure(ordinary, &v6_program, 94,
+  tactix_online_step c_step = propagation;
+  tactix_online_program c_program{&c_step, 1, TACTIX_ONLINE_REPEAT_ONCE, 1};
+  assert(tactix_online_configure(ordinary, &c_program, 94,
                                     TACTIX_ONLINE_RECONFIGURE_RESET) == 0);
   tactix_release(ordinary);
 
@@ -465,7 +464,7 @@ TEST(c_v7_is_backward_compatible_and_deep_copies_identity) {
   std::fill(std::begin(unterminated), std::end(unterminated), 'a');
   tactix_online_tseitin_cycle_instance too_long{unterminated};
   step.tseitin_cycle_instances = &too_long;
-  base.parameters.value.tseitin_cycle_breaking.maximum_identity_bytes = 8;
+  step.parameters.value.tseitin_cycle_breaking.maximum_identity_bytes = 8;
   rejected(96);
   tactix_release(invalid);
   source_kernel.structural_provenance = nullptr;

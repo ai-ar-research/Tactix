@@ -106,7 +106,7 @@ TEST(public_wrapper_applies_with_dsr) {
   assert(!read_file(file.path).empty());
 }
 
-TEST(c_v6_replays_the_exact_batch_identity) {
+TEST(c_api_replays_the_exact_batch_identity) {
   Bound source;
   source.kernel = gf3_parsed_kernel(gf3_chained_units());
   source.kernel.structural_provenance = source.records;
@@ -122,13 +122,12 @@ TEST(c_v6_replays_the_exact_batch_identity) {
   }
   const Gf3GaussianConsequenceParameters p;
   tactix_online_step step{};
-  auto &base = step;
-  base.step_id = 26;
-  base.rule_id = 37;
-  base.parameters.kind = TACTIX_ONLINE_PARAMETERS_GF3_GAUSSIAN_CONSEQUENCE;
-  auto &c = base.parameters.value.gf3_gaussian_consequence;
+  step.step_id = 26;
+  step.rule_id = 37;
+  step.parameters.kind = TACTIX_ONLINE_PARAMETERS_GF3_GAUSSIAN_CONSEQUENCE;
+  auto &c = step.parameters.value.gf3_gaussian_consequence;
   copy_parameter_fields<Gf3GaussianConsequenceParameters>(c, p);
-  one_application_step(base);
+  one_application_step(step);
   const tactix_online_gf3_gaussian_instance selected{identity.c_str()};
   step.gf3_gaussian_instances = &selected;
   step.gf3_gaussian_instance_count = 1;

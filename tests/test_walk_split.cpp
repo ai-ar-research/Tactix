@@ -277,25 +277,24 @@ static void late_stop_after_positive_search() {
          k.stats.walk_seed_improved == 1 && k.stats.walk_seed_admitted == 1 && !k.stats.walk_seed_exported);
 }
 
-static void c_v13_validation() {
+static void c_validation() {
   auto *solver = tactix_init(); assert(solver);
   tactix_add(solver, 1); tactix_add(solver, 2); tactix_add(solver, 0);
   tactix_online_step step{};
-  auto &base = step;
-  base.step_id = 1;
+  step.step_id = 1;
   for (int i = 0; i < tactix_rule_count(); ++i)
-    if (std::string(tactix_rule_name(i)) == "Walk") base.rule_id = i;
-  base.granularity = TACTIX_ONLINE_GRANULARITY_ONE;
+    if (std::string(tactix_rule_name(i)) == "Walk") step.rule_id = i;
+  step.granularity = TACTIX_ONLINE_GRANULARITY_ONE;
   uint64_t instance = 0;
-  base.instances = &instance; base.instance_count = 1;
-  base.repeat_mode = TACTIX_ONLINE_REPEAT_ONCE; base.repeat_limit = 1;
-  base.work_unit = TACTIX_ONLINE_WORK_APPLICATIONS; base.budget = 1;
-  base.parameters.kind = TACTIX_ONLINE_PARAMETERS_WALK;
-  base.parameters.value.walk.seed_candidate = 256;
-  base.parameters.value.walk.step_budget = 0;
+  step.instances = &instance; step.instance_count = 1;
+  step.repeat_mode = TACTIX_ONLINE_REPEAT_ONCE; step.repeat_limit = 1;
+  step.work_unit = TACTIX_ONLINE_WORK_APPLICATIONS; step.budget = 1;
+  step.parameters.kind = TACTIX_ONLINE_PARAMETERS_WALK;
+  step.parameters.value.walk.seed_candidate = 256;
+  step.parameters.value.walk.step_budget = 0;
   tactix_online_walk_score_point curve[] = {{0, 2000}, {3000, 2500}};
-  base.parameters.value.walk.score_curve = curve;
-  base.parameters.value.walk.score_curve_count = 2;
+  step.parameters.value.walk.score_curve = curve;
+  step.parameters.value.walk.score_curve_count = 2;
   step.walk_profile = {0, TACTIX_WALK_OBJECTIVE_FULL_CURRENT_CNF,
                          TACTIX_WALK_ADMISSION_STRICTLY_BETTER};
   tactix_online_program program{&step, 1, TACTIX_ONLINE_REPEAT_ONCE, 1};
@@ -311,5 +310,5 @@ static void c_v13_validation() {
 int main() {
   preparation_and_export(); rejected_and_full_objective();
   search_independence_and_mapping(); replay_and_feedback();
-  shared_success(); stale_stop_and_empty(); late_stop_preserves_export_state(); late_stop_after_positive_search(); c_v13_validation();
+  shared_success(); stale_stop_and_empty(); late_stop_preserves_export_state(); late_stop_after_positive_search(); c_validation();
 }

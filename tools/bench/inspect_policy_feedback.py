@@ -35,7 +35,6 @@ PRODUCER_STATUS_MAXIMUM = {
     "AffineConsequence": 6,
     "Gf3AffineConsequence": 6,
     "DirectCspSupport": 6,
-    "NaryCspPrefix": 6,
     "Gf3GaussianConsequence": 9,
     "TseitinCycleBreaking": 8,
 }

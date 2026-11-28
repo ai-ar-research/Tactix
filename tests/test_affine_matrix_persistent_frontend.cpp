@@ -1,4 +1,5 @@
 #include "unit_test.hpp"
+#include "rules/registry.hpp"
 #include <set>
 #include "strategy/online_inprocess.hpp"
 #include <unistd.h>
@@ -103,14 +104,14 @@ static auto &step_base(capi::tactix_online_step &step) {
   return step;
 }
 
-// One canonical application of AffineMatrixInitialize (rule 41) under the
+// One canonical application of AffineMatrixInitialize under the
 // persistent profile of p and operation.
 static capi::tactix_online_step persistent_step(const AffineMatrixInitializeParameters &p,
                                                     uint32_t operation = 1) {
   capi::tactix_online_step step{};
   auto &base = step_base(step);
   base.step_id = 941;
-  base.rule_id = 41;
+  base.rule_id = tactix_rule_id("AffineMatrixInitialize");
   base.granularity = TACTIX_ONLINE_GRANULARITY_CANONICAL;
   base.repeat_mode = TACTIX_ONLINE_REPEAT_ONCE;
   base.repeat_limit = 1;

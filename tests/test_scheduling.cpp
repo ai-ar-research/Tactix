@@ -814,7 +814,7 @@ TEST(test_inprocess_registry_requires_root) {
   Kernel k = kernel_with_vars(4);
   ScopedHeuristics heuristics(k);
   for (const RuleVTable &rule : tactix_rules()) {
-    if (rule.retired || rule.tier != RuleTier::Inprocess)
+    if (rule.tier != RuleTier::Inprocess)
       continue;
     // Certified theory actions also need provenance this fixture lacks.
     const bool theory_action =

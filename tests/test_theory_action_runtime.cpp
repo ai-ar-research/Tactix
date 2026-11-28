@@ -417,7 +417,7 @@ void c_api_productive(const std::string &dimacs,
   std::fclose(records);
 }
 
-TEST(public_c_api_executes_productive_v5_actions) {
+TEST(public_c_api_executes_productive_actions) {
   {
     capi::tactix_online_step step{};
     capi::tactix_online_step &base = c_api_base(step, 201, "Gf3AffineConsequence");

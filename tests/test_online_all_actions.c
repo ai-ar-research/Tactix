@@ -147,7 +147,6 @@ static void reaches_every_registered_action(void) {
   const int count = tactix_rule_count();
   int id;
   for (id = 0; id < count; ++id) {
-    if (id == 39) continue; // Retired stable slot.
     tactix *solver = prepare(id);
     const char *name = tactix_rule_name(id);
     if (incremental_query_only(name)) {
@@ -313,7 +312,7 @@ static void invalid_parity_parameters_are_transactional(void) {
   tactix_release(solver);
 }
 
-static void independent_set_v4_batch_retains_its_owner(void) {
+static void independent_set_batch_retains_its_owner(void) {
   tactix *solver = tactix_init();
   FILE *records = tmpfile();
   const uint32_t first_vertices[] = {1, 2, 3};
@@ -391,13 +390,12 @@ static void independent_set_v4_batch_retains_its_owner(void) {
 static tactix_online_step *one_instance_step(tactix_online_step *step, uint64_t id,
                                    const char *name) {
   memset(step, 0, sizeof *step);
-  tactix_online_step *base = step;
-  base->step_id = id;
-  base->rule_id = rule_id(name);
-  configure_parameters(name, &base->parameters);
-  base->granularity = TACTIX_ONLINE_GRANULARITY_ONE;
-  step_once(base);
-  return base;
+  step->step_id = id;
+  step->rule_id = rule_id(name);
+  configure_parameters(name, &step->parameters);
+  step->granularity = TACTIX_ONLINE_GRANULARITY_ONE;
+  step_once(step);
+  return step;
 }
 
 static int configure_step(tactix *solver, const tactix_online_step *step,
@@ -408,7 +406,7 @@ static int configure_step(tactix *solver, const tactix_online_step *step,
                                     TACTIX_ONLINE_RECONFIGURE_RESET);
 }
 
-static void theory_action_v5_payloads_are_deep_copied(void) {
+static void theory_action_payloads_are_deep_copied(void) {
   for (int csp = 0; csp <= 1; ++csp) {
     tactix *solver = tactix_init();
     FILE *records = tmpfile();
@@ -438,7 +436,7 @@ static void theory_action_v5_payloads_are_deep_copied(void) {
   }
 }
 
-static void invalid_theory_v5_inputs_are_transactional(void) {
+static void invalid_theory_inputs_are_transactional(void) {
   tactix *solver = tactix_init();
   FILE *records = tmpfile();
   tactix_online_gf3_affine_instance pair = {0, 1};
@@ -583,9 +581,9 @@ int main(void) {
   reaches_every_registered_action();
   invalid_reduce_parameters_are_transactional();
   invalid_parity_parameters_are_transactional();
-  independent_set_v4_batch_retains_its_owner();
-  theory_action_v5_payloads_are_deep_copied();
-  invalid_theory_v5_inputs_are_transactional();
+  independent_set_batch_retains_its_owner();
+  theory_action_payloads_are_deep_copied();
+  invalid_theory_inputs_are_transactional();
   lucky_sat_constructors_are_public();
   aba_transition_invalidates_a_pending_batch();
   puts("test_online_all_actions: all registered actions and ABA invalidation PASS");

@@ -97,7 +97,7 @@ TEST(public_composition_and_advice) {
   auto *s = fixture();
   auto &k = api_detail::kernel_for_fixed_testing(s);
   const int rule = tactix_rule_id("ExtendedResolution");
-  assert(rule == 47 && tactix_action_kind(rule) == TACTIX_ACTION_PROOF_RULE);
+  assert(rule >= 0 && tactix_action_kind(rule) == TACTIX_ACTION_PROOF_RULE);
   assert(!tactix_rules()[rule].default_inprocess);
   const auto scores = k.h->scores.score;
   const int first = tactix_define_extension(s, TACTIX_EXTENSION_XOR, 1, -2);

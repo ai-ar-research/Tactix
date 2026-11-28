@@ -223,7 +223,7 @@ int tactix_register_rule(ActionKind kind, const RuleVTable &vt) {
 
 const std::vector<RuleVTable> &tactix_rules() {
   static const std::vector<RuleVTable> ordered = [] {
-    // Public IDs are frozen: append new actions; never reorder.
+    // Public rule ids follow this order.
     static constexpr const char *names[] = {
         "BCE",         "BVE",              "Backbone",
         "CCE",         "ConflictAnalysis", "Congruence",
@@ -238,7 +238,7 @@ const std::vector<RuleVTable> &tactix_rules() {
         "AffineConsequence", "ExactCoverExtension", "IndependentSetCover",
         "SemanticVariableAdvice", "Gf3AffineConsequence",
         "DirectCspSupport", "DirectPhpRefutation",
-        "Gf3GaussianConsequence", "TseitinCycleBreaking", nullptr, // Retired X17 registry ID 39.
+        "Gf3GaussianConsequence", "TseitinCycleBreaking",
         "GraphIntervalEquivalence", "AffineMatrixInitialize",
         "NaryCspEquality", "Gf3GeneralRowConsequence",
         "NaryCspEqualityAmo", "NaryCspEqualityTransitivity",
@@ -246,7 +246,7 @@ const std::vector<RuleVTable> &tactix_rules() {
         "BacktrackableStrengthen", "BacktrackableEliminate"};
     const auto &registered = mutable_rules();
     constexpr size_t count = sizeof names / sizeof *names;
-    if (registered.size() + 1 != count) {
+    if (registered.size() != count) {
       std::fprintf(stderr,
                    "c ERROR: registry has %zu actions but %zu frozen IDs; "
                    "append new action names to registry.cpp\n",
@@ -256,18 +256,6 @@ const std::vector<RuleVTable> &tactix_rules() {
     std::vector<RuleVTable> rules;
     rules.reserve(count);
     for (const char *name : names) {
-      if (!name) {
-        RuleVTable retired{"Retired39", RuleTier::Inprocess,
-                          [](const Kernel &) {
-                            return RuleEligibility{}.fact("retired", false);
-                          },
-                          [](Kernel &) { return ApplyResult::NoOp; }};
-        retired.id = static_cast<uint32_t>(rules.size());
-        retired.default_inprocess = false;
-        retired.retired = true;
-        rules.push_back(retired);
-        continue;
-      }
       const auto named = [name](const RuleVTable &rule) {
         return std::strcmp(rule.name, name) == 0;
       };
@@ -434,7 +422,7 @@ ApplyResult journal_direct_rule(Kernel &k, const char *name,
 int tactix_rule_id(const char *name) {
   const auto &rules = tactix_rules();
   for (size_t i = 0; i < rules.size(); i++)
-    if (!rules[i].retired && !std::strcmp(rules[i].name, name))
+    if (!std::strcmp(rules[i].name, name))
       return static_cast<int>(i);
   return -1;
 }

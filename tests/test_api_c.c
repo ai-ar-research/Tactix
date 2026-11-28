@@ -588,7 +588,6 @@ static void test_permanent_installs(void) {
   p.value.bve.xor_arity_limit = 5;
   p.value.bve.definition_cores = 2;
   assert(tactix_install_parameters(s, factor, &p) == -1); /* family/rule */
-  assert(tactix_install_parameters(s, 39, &p) == -1);     /* retired id */
   assert(tactix_install_parameters(s, -1, &p) == -1);
   assert(tactix_install_parameters(s, bve, NULL) == -1);
   p.value.bve.definition_cores = 0;                       /* invalid */
@@ -671,7 +670,7 @@ static void test_action_kind(void) {
       "SemanticVariableAdvice", "Gf3AffineConsequence",
       "DirectCspSupport", "DirectPhpRefutation",
       "Gf3GaussianConsequence", "TseitinCycleBreaking",
-      "Reserved", "GraphIntervalEquivalence",
+      "GraphIntervalEquivalence",
       "AffineMatrixInitialize", "NaryCspEquality",
       "Gf3GeneralRowConsequence", "NaryCspEqualityAmo", "NaryCspEqualityTransitivity",
       "CardinalitySearch", "ExtendedResolution", "BacktrackableSubsume",
@@ -681,8 +680,7 @@ static void test_action_kind(void) {
   for (int i = 0; i < n; i++)
     assert(!strcmp(tactix_rule_name(i), golden[i]));
 
-  /* Exactly these are policy operations; every other live id is a proof
-     rule and the retired id has no kind. */
+  /* Exactly these are policy operations; every other id is a proof rule. */
   static const char *const policy_ops[] = {
       "Rephase", "SwitchMode", "Walk", "Reorder", "LocalSearchGuidance",
       "AffineMatrixInitialize", "SemanticVariableAdvice"};
@@ -691,8 +689,7 @@ static void test_action_kind(void) {
     for (unsigned j = 0; j < sizeof policy_ops / sizeof *policy_ops; ++j)
       policy |= !strcmp(golden[i], policy_ops[j]);
     assert(tactix_action_kind(i) ==
-           (i == 39 ? -1
-                    : policy ? TACTIX_ACTION_POLICY_OP : TACTIX_ACTION_PROOF_RULE));
+           (policy ? TACTIX_ACTION_POLICY_OP : TACTIX_ACTION_PROOF_RULE));
   }
 
   /* out-of-range → -1 (same convention as tactix_rule_id) */

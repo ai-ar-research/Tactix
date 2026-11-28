@@ -564,8 +564,7 @@ int tactix_rule_applicable(tactix_c_handle *s, int rule_id) {
   if (!s) return -1;
   api_detail::complete_input(s);
   const auto &rules = tactix_rules();
-  if (rule_id < 0 || rule_id >= static_cast<int>(rules.size()) ||
-      rules[static_cast<size_t>(rule_id)].retired)
+  if (rule_id < 0 || rule_id >= static_cast<int>(rules.size()))
     return -1;
   return rule_guard(rules[static_cast<size_t>(rule_id)], kernel_of(s)) ? 1 : 0;
 }
@@ -792,8 +791,7 @@ namespace {
 const RuleVTable *live_rule(int rule_id) {
   const auto &rules = tactix_rules();
   if (rule_id < 0 || rule_id >= static_cast<int>(rules.size())) return nullptr;
-  const RuleVTable &rule = rules[static_cast<size_t>(rule_id)];
-  return rule.retired ? nullptr : &rule;
+  return &rules[static_cast<size_t>(rule_id)];
 }
 
 // The configuration-independent part of each rule's schedule (its meter and
@@ -850,7 +848,6 @@ int tactix_read_parameters(tactix_c_handle *s, int rule_id, int kind, int source
                            tactix_online_parameters *out) {
   const auto &rules = tactix_rules();
   if (!s || !out || rule_id < 0 || rule_id >= static_cast<int>(rules.size()) ||
-      rules[static_cast<size_t>(rule_id)].retired ||
       (source != TACTIX_PARAMETERS_INSTALLED && source != TACTIX_PARAMETERS_STRATEGY) ||
       kind <= TACTIX_ONLINE_PARAMETERS_INHERIT)
     return -1;
