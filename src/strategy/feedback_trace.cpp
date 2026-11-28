@@ -333,8 +333,8 @@ std::string serialize_observation_delta(const Observation &base,
   return out.str();
 }
 
-std::string header(const std::string &metadata, uint32_t version = FEEDBACK_VERSION) {
-  return "{\"type\":\"header\",\"version\":" + std::to_string(version) +
+std::string header(const std::string &metadata) {
+  return "{\"type\":\"header\",\"version\":" + std::to_string(FEEDBACK_VERSION) +
          ",\"metadata\":" + quote(metadata) + '}';
 }
 
@@ -433,16 +433,6 @@ std::string serialize_record(const SearchIntervalFeedback &value,
   return out.str();
 }
 
-// Wire version 1 has only complete records, each stamped version 1.
-template <class Feedback>
-std::string wire_record(const Feedback &value, uint32_t wire_version,
-                        const Observation &base) {
-  if (wire_version != 1) return serialize_record(value, &base);
-  Feedback legacy = value;
-  legacy.version = 1;
-  return serialize_record(legacy, nullptr);
-}
-
 } // namespace
 
 std::string serialize_feedback(const ActionFeedback &value) {
@@ -531,11 +521,7 @@ bool FeedbackTrace::replay(const char *path, const std::string &metadata) {
   std::string first;
   if (!read_line(first)) return fail("truncated feedback record");
   ++line_;
-  if (first == header(metadata, 1))
-    wire_version_ = 1;
-  else if (first == header(metadata, FEEDBACK_VERSION))
-    wire_version_ = FEEDBACK_VERSION;
-  else
+  if (first != header(metadata))
     return fail("feedback divergence at line 1");
   return error_.empty();
 }
@@ -586,7 +572,7 @@ void FeedbackTrace::after_action(const ActionFeedback &value) {
     fail("invalid feedback action lifecycle"); return;
   }
   if (!previous_observation_) { fail("feedback action without observation base"); return; }
-  event(wire_record(value, wire_version_, *previous_observation_));
+  event(serialize_record(value, &*previous_observation_));
   previous_observation_ = value.after;
   timing(value.duration_nanos);
 }
@@ -599,7 +585,7 @@ void FeedbackTrace::search_interval(const SearchIntervalFeedback &value) {
     fail("invalid feedback interval lifecycle"); return;
   }
   if (!previous_observation_) { fail("feedback interval without observation base"); return; }
-  event(wire_record(value, wire_version_, *previous_observation_));
+  event(serialize_record(value, &*previous_observation_));
   previous_observation_ = value.after;
   timing(value.duration_nanos);
 }
@@ -607,10 +593,8 @@ void FeedbackTrace::session_end(const Observation &value, int verdict, StopReaso
   if (!begun_) { fail("feedback end without session begin"); return; }
   event("{\"type\":\"session_end\",\"verdict\":" + std::to_string(verdict) +
         ",\"stop\":" + std::to_string(unsigned(reason)) +
-        (wire_version_ == 1
-             ? ",\"observation\":" + serialize_observation(value)
-             : ",\"observation_delta\":" +
-                   serialize_observation_delta(*previous_observation_, value)) +
+        ",\"observation_delta\":" +
+        serialize_observation_delta(*previous_observation_, value) +
         '}');
   if (!error_.empty()) return;
   terminal_ = true;

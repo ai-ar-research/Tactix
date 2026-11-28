@@ -70,14 +70,13 @@ int tactix_ipasir_set_core_budget(void *solver,uint64_t ticks);
  * Default UINT64_MAX; zero disables export work. Does not alter search/results. */
 int tactix_ipasir_set_learn_budget(void *solver,uint64_t ticks);
 
-/* Additive programmable-session interface, version 1. The execution view uses
+/* Programmable-session interface. The execution view uses
  * the existing tactix.h rule/parameter/program functions on this same query.
  * It is borrowed: do not release it or retain it after finish/repair/release.
  * Input mutation and simultaneous execution drivers are rejected while active. */
 /* Abort an active manual query with finish(...,0) before releasing the session.
  * release calls during execution/callbacks are ignored. */
 struct tactix_solver;
-#define TACTIX_IPASIR_SESSION_VERSION 1u
 #define TACTIX_IPASIR_ENTER_QUERY 0u
 #define TACTIX_IPASIR_ENTER_RESTORED 1u
 typedef int (*tactix_ipasir_strategy)(void *state,void *session,
@@ -104,8 +103,6 @@ int tactix_ipasir_set_backtrackable_inprocessing(void *,int enabled);
 int tactix_ipasir_set_strategy_name(void *,const char *name);
 const char *tactix_ipasir_strategy_name(void *);
 typedef struct tactix_ipasir_strategy_counters {
-  unsigned version;
-  size_t size;
   uint64_t query_entries,restored_entries;
   uint64_t root_requests,root_eligible,root_effective,root_rounds,default_handoffs;
 } tactix_ipasir_strategy_counters;
@@ -123,8 +120,6 @@ int tactix_ipasir_get_strategy_counters(void *,tactix_ipasir_strategy_counters *
 #define TACTIX_QUERY_SAT 10
 #define TACTIX_QUERY_UNSAT 20
 typedef struct tactix_ipasir_query_state {
-  unsigned version;
-  size_t size;
   int action;
   size_t assumption_index;
   int literal;

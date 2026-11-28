@@ -74,7 +74,7 @@ static int scripted(void *data,void *session,tactix *view,unsigned entry) {
     return tactix_solve(view); // Explicit configured handoff, never an implicit fallback.
   }
   for(;;) {
-    tactix_ipasir_query_state q={0};q.version=1;q.size=sizeof q;assert(!tactix_ipasir_next(session,&q));
+    tactix_ipasir_query_state q={0};assert(!tactix_ipasir_next(session,&q));
     switch(q.action) {
     case TACTIX_QUERY_ASSUME: {
       const int code=tactix_ipasir_assume_next(session);
@@ -178,7 +178,7 @@ static void print_minimization(client *c,const char *prefix,retained_result *sou
     c->termination_limit=c->min_stop;c->termination_calls=0;
     ipasir_set_terminate(c->solver,c,c->min_stop<0?NULL:terminate);
   }
-  tactix_ipasir_strategy_counters a={0},b={0};a.version=b.version=1;a.size=b.size=sizeof a;
+  tactix_ipasir_strategy_counters a={0},b={0};
   if(native_driver(c->strategy))assert(!tactix_ipasir_get_strategy_counters(c->solver,&a));
   const uint64_t budget=c->min_budget<0?UINT64_MAX:(unsigned)c->min_budget;
   tactix_ipasir_reduction *r=tactix_ipasir_minimize_core(c->solver,source->result,context,context_size,budget);assert(r);
@@ -314,7 +314,6 @@ int main(int argc,char **argv) {
         clear_learned(c);c->termination_calls=0;c->strategy_calls=c->restored=0;
         tactix_random_session_variables(c->random_policy,c->variables);
         tactix_ipasir_strategy_counters before={0},after={0};
-        before.version=after.version=1;before.size=after.size=sizeof before;
         if(native_driver(c->strategy))assert(!tactix_ipasir_get_strategy_counters(c->solver,&before));
         const int result=ipasir_solve(c->solver);
         if(native_driver(c->strategy)) {

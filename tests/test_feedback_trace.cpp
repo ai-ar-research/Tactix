@@ -158,43 +158,7 @@ static void repeated_services(FeedbackReceiver &receiver, uint64_t count) {
   receiver.session_end(current, 10, StopReason::Sat);
 }
 
-static void write_legacy_services(const char *path, uint64_t count) {
-  std::ofstream out(path);
-  Observation current;
-  out << "{\"type\":\"header\",\"version\":1,\"metadata\":\"legacy\"}\n";
-  out << "{\"type\":\"session_begin\",\"observation\":"
-      << serialize_observation(current) << "}\n";
-  for (uint64_t sequence = 1; sequence <= count; ++sequence) {
-    ActionFeedback action;
-    action.version = 1;
-    action.sequence = sequence;
-    action.kind = FeedbackKind::SearchService;
-    action.identity = "Decide";
-    action.before = current;
-    action.after = current;
-    action.after.cumulative.decisions = sequence;
-    action.outcome.invocation.applications = 1;
-    action.outcome.invocation.work = 1;
-    action.outcome.invocation.before = action.before.state;
-    action.outcome.invocation.after = action.after.state;
-    out << serialize_feedback(action) << '\n';
-    out << "{\"type\":\"elapsed_nanos\",\"value\":0}\n";
-    current = action.after;
-  }
-  out << "{\"type\":\"session_end\",\"verdict\":10,\"stop\":7,"
-         "\"observation\":" << serialize_observation(current) << "}\n";
-  assert(out.good());
-}
-
-static void test_versions_and_compression(const char *path) {
-  const std::string legacy = std::string(path) + ".v1";
-  write_legacy_services(legacy.c_str(), 3);
-  {
-    FeedbackTrace replay;
-    assert(replay.replay(legacy.c_str(), "legacy"));
-    repeated_services(replay, 3);
-    assert(replay.terminal() && replay.error().empty());
-  }
+static void test_compression(const char *path) {
   const std::string compressed = std::string(path) + ".jsonl.gz";
   {
     FeedbackTrace writer;
@@ -209,7 +173,6 @@ static void test_versions_and_compression(const char *path) {
     repeated_services(replay, 10000);
     assert(replay.terminal() && replay.error().empty());
   }
-  unlink(legacy.c_str());
   unlink(compressed.c_str());
 }
 
@@ -323,7 +286,7 @@ int main(int argc, char **argv) {
   assert(fd >= 0);
   close(fd);
   test_codec(path);
-  test_versions_and_compression(path);
+  test_compression(path);
   test_default_execution(path);
   unlink(path);
 }

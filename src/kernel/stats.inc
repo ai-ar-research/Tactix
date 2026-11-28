@@ -871,10 +871,10 @@ TACTIX_STATS_U64(bve_definition_ticks)
 TACTIX_STATS_U64(bve_definition_budget) // attempts the per-attempt tick ceiling
 TACTIX_STATS_U64(bve_definition_units)  // one-sided cores / failed pivots
 TACTIX_STATS_U64(bve_gate_pairs_saved) // resolvent pairs the gate reduction
-// Appended so extending the public semantic HBR surface does not perturb the
-// layout of existing hot counters.
+// Kept after the hot counters so the semantic HBR surface does not perturb
+// their layout.
 TACTIX_STATS_U64(hbr_units) // explicit semantic resolvents collapsed to units
-// Appended diagnostics: completed Prepared normalization certificates, and
+// Diagnostics: completed Prepared normalization certificates, and
 // actual committed shortened RUP premises; work remains recognition_work.
 TACTIX_STATS_U64(affine_matrix_init_normalization_rup_checks)
 TACTIX_STATS_U64(affine_matrix_init_shortening_additions)

@@ -69,7 +69,7 @@ inline bool serialize_common_parameters(std::ostream &out,
   } else if (const auto *p = std::get_if<VivifyParameters>(&parameters)) {
     out << ":vivify(" << unsigned(p->scope) << ',' << p->reuse << ','
         << p->flush << ',' << p->irredundant_sort_ratio;
-    // Only the append-only online grammar exposes the optional band ledger.
+    // Only the online grammar exposes the optional band ledger.
     if (online && (p->band || p->band_budget || p->band_offset))
       out << ',' << p->band << ',' << p->band_budget << ',' << p->band_offset;
     out << ')';

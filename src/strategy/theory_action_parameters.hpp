@@ -27,7 +27,7 @@ enum class AffineConsequenceSemantics : uint8_t {
 struct AffineConsequenceParameters {
   TACTIX_DECLARE_PARAMETER_FIELDS(AffineImageFields)
   uint64_t consequence = 0;
-  // Appended fields preserve every existing 14-value aggregate as V1.
+  // The default semantics is V1.
   AffineConsequenceSemantics semantics =
       AffineConsequenceSemantics::SelectedConsequenceV1;
   TACTIX_DECLARE_PARAMETER_FIELDS(AffineBasisFields)

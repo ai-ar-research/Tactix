@@ -123,7 +123,7 @@ class Execution:
 
     def next(self):
         self._check_query()
-        query = _Query(version=1, size=C.sizeof(_Query))
+        query = _Query()
         if self._lib.dll.tactix_ipasir_next(self._session, C.byref(query)):
             raise RuntimeError('invalid query boundary')
         return query.action
@@ -476,10 +476,10 @@ class Session:
     def strategy_counters(self):
         """Reached native-program work since the most recent selection."""
         self._check()
-        data = _StrategyCounters(version=1,size=C.sizeof(_StrategyCounters))
+        data = _StrategyCounters()
         if self._lib.dll.tactix_ipasir_get_strategy_counters(self._handle,C.byref(data)):
             raise ValueError('no counters for this driver')
-        return {name:getattr(data,name) for name,_ in data._fields_[2:]}
+        return {name:getattr(data,name) for name,_ in data._fields_}
 
     def set_terminate(self, terminate):
         self._check()

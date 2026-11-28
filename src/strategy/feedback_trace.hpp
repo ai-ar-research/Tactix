@@ -33,7 +33,6 @@ private:
   void event(const std::string &);
   void timing(uint64_t);
   bool opened_ = false, begun_ = false, replay_ = false, terminal_ = false;
-  uint32_t wire_version_ = FEEDBACK_VERSION;
   uint64_t line_ = 0, action_sequence_ = 0, interval_sequence_ = 0;
   std::ifstream input_;
   std::ofstream output_;

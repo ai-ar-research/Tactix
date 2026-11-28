@@ -166,24 +166,21 @@ normal=[[-1,2,3],[1,2],[1,-2]]
 unsat=[[1,2],[1,-2],[-1,2],[-1,-2]]
 cases=[(kind,normal) for kind in ('manual','before','batch','continue','stop','finish','retain','external','scaled')]
 cases += [('manual',normal+[[1]]),('manual',unsat),('pool',graph(4)),('pool-zero',graph(4)),('pool-free',graph(4))]
-for version in range(1,18):
+for inject in (False,True):
     with Solver(library) as execution:
         assert execution.c.tactix_status() in (0,10)
 
         assert execution.c.tactix_propagate()==0
-        suffix=f'_v{version}' if version>1 else ''
-        record=getattr(capi,'tactix_online_step'+suffix)()
-        base=record
-        while hasattr(base,'base'):base=base.base
-        base.step_id,base.rule_id=31,execution._lib.rules['Propagate']
-        base.repeat_mode,base.repeat_limit=capi.TACTIX_ONLINE_REPEAT_ONCE,1
-        base.granularity=capi.TACTIX_ONLINE_GRANULARITY_CANONICAL
-        base.post_application=capi.TACTIX_ONLINE_POST_PROPAGATE
-        base.work_unit=capi.TACTIX_ONLINE_WORK_PROPAGATIONS
-        base.budget_unlimited=1
-        steps=(type(record)*1)(record)
-        program=getattr(capi,'tactix_online_program'+suffix)(steps,1,capi.TACTIX_ONLINE_REPEAT_COUNT,2)
-        with OnlineSequence(execution,program,version=version) as sequence:
+        record=capi.tactix_online_step()
+        record.step_id,record.rule_id=31,execution._lib.rules['Propagate']
+        record.repeat_mode,record.repeat_limit=capi.TACTIX_ONLINE_REPEAT_ONCE,1
+        record.granularity=capi.TACTIX_ONLINE_GRANULARITY_CANONICAL
+        record.post_application=capi.TACTIX_ONLINE_POST_PROPAGATE
+        record.work_unit=capi.TACTIX_ONLINE_WORK_PROPAGATIONS
+        record.budget_unlimited=1
+        steps=(capi.tactix_online_step*1)(record)
+        program=capi.tactix_online_program(steps,1,capi.TACTIX_ONLINE_REPEAT_COUNT,2)
+        with OnlineSequence(execution,program) as sequence:
             C.memset(C.byref(steps),0,C.sizeof(steps))
             program.repeat_mode=999
             rejected_flags=0
@@ -196,20 +193,20 @@ for version in range(1,18):
                     return code
                 # Protocol fault injection only: a candidate-rejection bit
                 # must never relabel this real nonterminal event as SAT.
-                if version==2: execution._lib.dll.tactix_online_executor_advance=flag_candidate
+                if inject: execution._lib.dll.tactix_online_executor_advance=flag_candidate
                 try: result=sequence.advance()
                 finally: execution._lib.dll.tactix_online_executor_advance=raw_advance
                 rejected_flags+=bool(result.query_rejected_model)
                 assert result.base.status in (capi.TACTIX_ONLINE_COMPLETED,capi.TACTIX_ONLINE_NO_CHANGE)
                 if sequence.complete:break
-            else:raise AssertionError(('version did not complete',version))
+            else:raise AssertionError(('sequence did not complete',inject))
             # Each native atomic pass returns its application first, then
             # completes on a separate advance (finish_step_pass/sequence).
-            assert sequence.rounds==2 and sequence.dispatches==[4],(version,sequence.rounds,sequence.dispatches)
-            if version==2:assert rejected_flags==4
+            assert sequence.rounds==2 and sequence.dispatches==[4],(sequence.rounds,sequence.dispatches)
+            assert rejected_flags==(4 if inject else 0)
             before=(sequence.rounds,sequence.dispatches[:],sequence.consumed(0))
             program.step_count=-1
-            try:sequence.configure(program,version=version)
+            try:sequence.configure(program)
             except ValueError:pass
             else:raise AssertionError('invalid replacement accepted')
             assert (sequence.rounds,sequence.dispatches,sequence.consumed(0))==before
@@ -219,7 +216,7 @@ with Solver(library) as execution:
     with OnlineSequence(execution) as sequence:
         assert sequence.advance().base.status==capi.TACTIX_ONLINE_INVALID_REQUEST
         empty=capi.tactix_online_program(None,0,capi.TACTIX_ONLINE_REPEAT_ONCE,1)
-        for options in ({'version':0},{'version':2.0},{'revision':-1},{'mode':9},
+        for options in ({'revision':-1},{'mode':9},
                 {'on_budget_exhaustion':9},{'progress_followups':(1,)},{'before_progress':(1,)}):
             try:sequence.configure(empty,**options)
             except ValueError:pass

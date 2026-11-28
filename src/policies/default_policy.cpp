@@ -2097,7 +2097,7 @@ bool never_appended(const char *name) {
                       "GraphIntervalEquivalence", "AffineMatrixInitialize"});
 }
 
-// Appended rules that start disabled. The Phase-4 reference is Kissat:
+// Rules that start disabled. The Phase-4 reference is Kissat:
 // CaDiCaL-derived rules stay registered and poseable but are not spliced into
 // its pipelines (Sweep is, and ships on). Strengthen is Kissat's fused forward
 // pass, so standalone SubsumeForward would duplicate it.

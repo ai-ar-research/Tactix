@@ -1306,7 +1306,7 @@ int tactix_random_session_run(void *opaque,void *session,tactix_c_handle *view,u
   if(tactix_bind_structural_provenance(view,state.provenance) ||
      tactix_set_guidance_publication(view,TACTIX_GUIDANCE_NATIVE))return 0;
   QueryPort port{session,[](void *s) {
-    tactix_ipasir_query_state q{};q.version=1;q.size=sizeof q;
+    tactix_ipasir_query_state q{};
     if(tactix_ipasir_next(s,&q))return Boundary::Stop;
     switch(q.action) {
     case TACTIX_QUERY_ASSUME:return Boundary::Assume;
