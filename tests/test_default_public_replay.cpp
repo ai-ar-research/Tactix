@@ -104,7 +104,6 @@ Profile profile(const Kernel &k) {
   image(out, "BCE", BceParameters::from_kernel(k));
   image(out, "HyperTernaryRes", TernaryParameters::from_kernel(k));
   image(out, "Factor", FactorParameters::from_kernel(k));
-  image(out, "TransitiveReduce", TransitiveReduceParameters::from_kernel(k));
   image(out, "Substitute", SubstituteParameters::from_kernel(k));
   image(out, "Vivify", VivifyParameters::from_kernel(k));
   image(out, "BVE", BveParameters::from_kernel(k));

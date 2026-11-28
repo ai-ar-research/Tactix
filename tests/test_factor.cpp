@@ -550,38 +550,31 @@ TEST(test_fresh_large_quotients_do_not_become_factors) {
 
 // Fresh extensions are demoted in creation order, newest least preferred
 // (kissat factor.c:867-882, cadical factor.cpp:799-802).
-TEST(test_empty_factor_restamps_only_when_advice_is_consumed) {
-  for (const bool consume : {false, true}) {
-    Kernel k = kernel_with_vars(3);
-    k.input_activation_order = {0, 1, 2};
-    ScopedHeuristics h(k);
-    kernel_add_binary_clause(k, internalize(1), internalize(2));
-    kernel_add_binary_clause(k, internalize(2), internalize(3));
-    heuristics_queue_bump(k, 0);
-    k.h->search_idx = k.h->queue_first;
-    k.h->search_stamp = k.h->links[k.h->queue_first].stamp;
-    const auto stamp = k.h->queue_stamp;
-    const auto cursor = k.h->search_idx;
-    assert(factor_apply(k) == ApplyResult::NoOp);
-    assert(k.nvars == 3 && k.stats.factorings == 0);
-    assert(k.h->queue_stamp == stamp && k.h->search_idx == cursor);
-    assert(k.fresh_var_events.size() == 1);
-    assert(k.fresh_var_events[0].first == 3 && k.fresh_var_events[0].end == 3);
-    k.factor_demote_fresh = consume;
-    heuristics_consume_rule_advice(k);
-    assert(k.fresh_var_events.empty());
-    if (consume) {
-      unsigned n = 0;
-      for (Var v = k.h->queue_first; v != INVALID_VAR; v = k.h->links[v].next)
-        assert(k.h->links[v].stamp == ++n);
-      assert(k.h->queue_stamp == n && n == 3);
-      assert(k.h->search_idx == k.h->queue_last);
-      assert(k.h->search_stamp == n);
-    } else {
-      assert(k.h->queue_stamp == stamp && k.h->search_idx == cursor);
-    }
-    assert(k.stats.factor_demotions == 0 && k.stats.factor_demoted_vars == 0);
-  }
+TEST(test_empty_factor_restamps_when_advice_is_consumed) {
+  Kernel k = kernel_with_vars(3);
+  k.input_activation_order = {0, 1, 2};
+  ScopedHeuristics h(k);
+  kernel_add_binary_clause(k, internalize(1), internalize(2));
+  kernel_add_binary_clause(k, internalize(2), internalize(3));
+  heuristics_queue_bump(k, 0);
+  k.h->search_idx = k.h->queue_first;
+  k.h->search_stamp = k.h->links[k.h->queue_first].stamp;
+  const auto stamp = k.h->queue_stamp;
+  const auto cursor = k.h->search_idx;
+  assert(factor_apply(k) == ApplyResult::NoOp);
+  assert(k.nvars == 3 && k.stats.factorings == 0);
+  assert(k.h->queue_stamp == stamp && k.h->search_idx == cursor);
+  assert(k.fresh_var_events.size() == 1);
+  assert(k.fresh_var_events[0].first == 3 && k.fresh_var_events[0].end == 3);
+  heuristics_consume_rule_advice(k);
+  assert(k.fresh_var_events.empty());
+  unsigned n = 0;
+  for (Var v = k.h->queue_first; v != INVALID_VAR; v = k.h->links[v].next)
+    assert(k.h->links[v].stamp == ++n);
+  assert(k.h->queue_stamp == n && n == 3);
+  assert(k.h->search_idx == k.h->queue_last);
+  assert(k.h->search_stamp == n);
+  assert(k.stats.factor_demotions == 0 && k.stats.factor_demoted_vars == 0);
 }
 
 TEST(test_demote_fresh_order) {
@@ -589,7 +582,6 @@ TEST(test_demote_fresh_order) {
   grid_2x3(k, 0);
   grid_2x3(k, 5);
 
-  assert(k.factor_demote_fresh); // the shipped default
   assert(factor_apply(k) == ApplyResult::Ok);
   assert(k.stats.factorings == 2);
   assert(k.nvars == 12 && k.first_extension_var == 10); // fresh = 10, 11

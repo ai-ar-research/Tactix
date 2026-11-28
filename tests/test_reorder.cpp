@@ -227,10 +227,6 @@ TEST(test_retired_variables_stay_disconnected) {
     assert(k.h->links[1].prev == INVALID_VAR &&
            k.h->links[1].next == INVALID_VAR);
     assert(k.h->scores.score[4] == retired_score);
-    // A later demotion batch leaves already-disconnected identities out of the queue.
-    std::vector<uint8_t> marked(k.nvars, 0);
-    marked[1] = marked[3] = marked[4] = 1;
-    heuristics_demote_marked_vars(k, marked);
     assert(!heuristics_queue_contains(k, 1));
     assert(!heuristics_queue_contains(k, 4));
     assert(reorder_apply(k) == ApplyResult::Ok);

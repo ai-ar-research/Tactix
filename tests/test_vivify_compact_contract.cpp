@@ -70,11 +70,11 @@ static void query(Kernel &k) {
   assert(count == first.size());
   for (unsigned i = 0; i < count; ++i) assert(instances[i] == first[i]);
 }
-static void check(unsigned scope, bool reuse, bool flush, unsigned priority,
+static void check(unsigned scope, bool flush, unsigned priority,
                   bool root_false, unsigned mode, bool reverse_import,
                   bool replace) {
   Kernel k; kernel_reserve_vars(k, 8);
-  k.vivify_scope = scope; k.vivify_reuse = reuse; k.vivify_flush = flush;
+  k.vivify_scope = scope; k.vivify_flush = flush;
   if (!count_cache)
     for (unsigned i = 0; i < 8; ++i)
       kernel_record_import(k, reverse_import ? 7 - i : i);
@@ -124,7 +124,7 @@ static void check(unsigned scope, bool reuse, bool flush, unsigned priority,
     k.proof = &proof;
   }
   if (!count_cache) { hash(reverse_import); hash(replace); }
-  hash(scope); hash(reuse); hash(flush); hash(priority); hash(root_false); hash(mode);
+  hash(scope); hash(flush); hash(priority); hash(root_false); hash(mode);
   query(k);
   // A cut round and a complete repeat exercise stale scratch, rewritten keys,
   // priority leftovers and re-arming after the consumed set becomes empty.
@@ -150,16 +150,16 @@ int main(int argc, char **argv) {
   count_cache = argc == 2;
   unsigned cases = 0;
   for (unsigned scope = 0; scope != 6; ++scope)
-    for (bool reuse : {false, true}) for (bool flush : {false, true})
+    for (bool flush : {false, true})
       for (unsigned priority = 0; priority != 3; ++priority)
         for (bool root_false : {false, true}) for (unsigned mode = 0; mode != 2; ++mode) {
           if (count_cache) {
-            check(scope, reuse, flush, priority, root_false, mode, false, false);
+            check(scope, flush, priority, root_false, mode, false, false);
             ++cases;
             continue;
           }
           for (bool reverse_import : {false, true}) for (bool replace : {false, true}) {
-            check(scope, reuse, flush, priority, root_false, mode, reverse_import, replace);
+            check(scope, flush, priority, root_false, mode, reverse_import, replace);
             ++cases;
           }
         }

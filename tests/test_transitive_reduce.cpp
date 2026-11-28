@@ -33,7 +33,6 @@ static void add_bin(Kernel &k, int ea, int eb) {
 // (a ∨ b), (¬b ∨ c), (a ∨ c): the third is redundant. Vars: a=1, b=2, c=3
 TEST(test_transitive_redundancy) {
   Kernel k;
-  assert(k.transitive_early_exit); // Kissat's candidate termination semantics
   kernel_reserve_vars(k, 3);
   add_bin(k, 1, 2);  // ¬a → b
   add_bin(k, -2, 3); // b → c
@@ -78,31 +77,10 @@ TEST(test_mutual_dependency) {
   assert(transitive_reduce_apply(k) == ApplyResult::NoOp); // fixpoint
 }
 
-// Pinned transitive.c commits a failed-source unit immediately: b implies d
-// and ¬d, so assuming ¬a refutes and {a} is learned. Vars: a=1, b=2, c=3, d=4.
-TEST(test_failed_literal_committed) {
-  Kernel k;
-  k.transitive_early_exit = false; // exhaustive diagnostic owns this behavior
-  Proof proof;
-  assert(proof.open("/dev/null", ProofFormat::DsrAscii));
-  k.proof = &proof;
-  kernel_reserve_vars(k, 4);
-  add_bin(k, 1, 2);   // ¬a → b
-  add_bin(k, 1, 3);   // ¬a → c
-  add_bin(k, -2, 4);  // b → d
-  add_bin(k, -2, -4); // b → ¬d   (so ¬a → b → d ∧ ¬d)
-  assert(transitive_reduce_try(k, internalize(1)) == ApplyResult::Ok);
-  assert(k.stats.transitive_units == 1);
-  assert(k.value(internalize(1)) > 0);
-  assert(k.stats.transitive_deleted == 0);
-  assert(live(k, 1, 2) && live(k, 1, 3));
-}
-
 // A failed walk keeps deletions already proved for the same source: Kissat's
 // transitive.c compacts the earlier reduction before learning {a} (Rank 34).
 TEST(test_failed_literal_retains_earlier_deletion) {
   Kernel k;
-  assert(k.transitive_early_exit);
   kernel_reserve_vars(k, 5);
   add_bin(k, 1, 2);   // candidate b: excluded during its own walk
   add_bin(k, 1, 3);   // -a -> c

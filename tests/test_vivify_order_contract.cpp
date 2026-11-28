@@ -89,7 +89,6 @@ static void check(unsigned irred, unsigned red, unsigned priority,
                   bool reverse_import, bool replace) {
   Kernel k = kernel_with_vars(8);
   k.vivify_scope = 2;
-  k.vivify_reuse = true;
   k.vivify_flush = false;
   for (unsigned i = 0; i < 8; ++i)
     kernel_record_import(k, reverse_import ? 7 - i : i);

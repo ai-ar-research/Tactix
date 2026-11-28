@@ -79,7 +79,6 @@ bool walk_reaches(const Kernel &k, Walk &w, Lit src, Lit dst, bool *failed) {
   w.reached[root] = 1;
   w.touched.push_back(root);
   w.queue.push_back(root);
-  bool found = false;
   for (size_t qi = 0; qi < w.queue.size(); qi++) {
     const Lit l = w.queue[qi];
     const Lit nl = negate(l); // edges l → q are the binary watches of ¬l
@@ -119,16 +118,12 @@ bool walk_reaches(const Kernel &k, Walk &w, Lit src, Lit dst, bool *failed) {
         *failed = true; // ¬src implies both polarities of q
         return false;
       }
-      if (q == dst) {
-        found = true; // normally no early exit: the walk runs to exhaustion so
-                      // failed-literal detection sees the whole reachable set
-        if (k.transitive_early_exit)
-          return true; // kissat transitive.c:130; forfeits this walk's units
-      }
+      if (q == dst)
+        return true; // kissat transitive.c:130; forfeits this walk's units
       w.queue.push_back(q);
     }
   }
-  return found;
+  return false;
 }
 
 // Collect one source's candidates in physical watch order; duplicate copies
@@ -154,7 +149,6 @@ void collect_candidates(const Kernel &k, Walk &w, Lit src) {
 // Preconditions: guard holds, src is in range and active. Leaves w clean.
 ApplyResult reduce_source(Kernel &k, Lit src, Walk &w) {
   const uint64_t source_ticks_before = k.stats.transitive_ticks + w.ticks;
-  const uint64_t source_checked_before = k.stats.transitive_checked;
   collect_candidates(k, w, src);
   if (w.cands.empty()) {
     k.stats.transitive_ticks += w.ticks;
@@ -178,10 +172,8 @@ ApplyResult reduce_source(Kernel &k, Lit src, Walk &w) {
     const bool redundant = walk_reaches(k, w, src, dst, &failed);
     // Credit in flight so the policy's between-instance meter check sees this
     // source's spend as it happens rather than after it is over.
-    if (k.transitive_live_meter) {
-      k.stats.transitive_ticks += w.ticks;
-      w.ticks = 0;
-    }
+    k.stats.transitive_ticks += w.ticks;
+    w.ticks = 0;
     if (failed) {
       // Kissat keeps earlier deletions from this source, then learns {src};
       // release only the current candidate's exclusion.
@@ -197,9 +189,7 @@ ApplyResult reduce_source(Kernel &k, Lit src, Walk &w) {
     // Kissat tests its absolute effort limit after each charged candidate
     // (`transitive.c`); DefaultPolicy passes the residue via `work_budget`.
     const uint64_t budget_spent =
-        k.transitive_budget_checked
-            ? k.stats.transitive_checked - source_checked_before
-            : k.stats.transitive_ticks + w.ticks - source_ticks_before;
+        k.stats.transitive_ticks + w.ticks - source_ticks_before;
     if (kernel_work_budget_exceeded(k, budget_spent))
       break;
   }

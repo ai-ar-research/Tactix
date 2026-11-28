@@ -26,7 +26,6 @@ static void install_inprocess_profiles(strategy *t) {
       {"BCE", TACTIX_ONLINE_PARAMETERS_BCE},
       {"HyperTernaryRes", TACTIX_ONLINE_PARAMETERS_TERNARY},
       {"Factor", TACTIX_ONLINE_PARAMETERS_FACTOR},
-      {"TransitiveReduce", TACTIX_ONLINE_PARAMETERS_TRANSITIVE},
       {"Substitute", TACTIX_ONLINE_PARAMETERS_SUBSTITUTE},
       {"Vivify", TACTIX_ONLINE_PARAMETERS_VIVIFY},
   };

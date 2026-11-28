@@ -7,8 +7,8 @@
 #include "rules/vivify/vivify.hpp"
 #include <unistd.h>
 
-static bool fixture(bool redundant, bool instantiate, bool reuse, bool preset, int mode) {
-  Kernel k; kernel_reserve_vars(k, 4); k.vivify_reuse = reuse;
+static bool fixture(bool redundant, bool instantiate, bool preset, int mode) {
+  Kernel k; kernel_reserve_vars(k, 4);
   const Ref ref = add_external_clause(k, {1, 2, 3}, redundant, 2, ++k.next_clause_id);
   if (instantiate) {
     kernel_add_binary_clause(k, internalize(-3), internalize(4), ++k.next_clause_id);
@@ -38,14 +38,14 @@ static bool fixture(bool redundant, bool instantiate, bool reuse, bool preset, i
   assert(k.level == 0); k.level = 1; assert(!rule.guard(k)); k.level = 0;
   kernel_check_invariants(k);
   k.proof = nullptr; if (mode) proof.flush(); assert(std::remove(path) == 0);
-  if (!okay) std::printf("missing: redundant=%d instantiate=%d reuse=%d preset=%d mode=%d events=%llu\n",
-      redundant, instantiate, reuse, preset, mode, (unsigned long long)(after-before));
+  if (!okay) std::printf("missing: redundant=%d instantiate=%d preset=%d mode=%d events=%llu\n",
+      redundant, instantiate, preset, mode, (unsigned long long)(after-before));
   return okay;
 }
 int main() {
   unsigned missing = 0;
   for (bool redundant : {false, true}) for (bool instantiate : {false, true})
-    for (bool reuse : {false, true}) for (bool preset : {false, true}) for (int mode : {0, 1})
-      missing += !fixture(redundant, instantiate, reuse, preset, mode);
+    for (bool preset : {false, true}) for (int mode : {0, 1})
+      missing += !fixture(redundant, instantiate, preset, mode);
   assert(!missing); std::puts("PASS: 48 public binary-Vivify retry fixtures");
 }

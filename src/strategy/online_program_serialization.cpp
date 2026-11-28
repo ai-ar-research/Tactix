@@ -205,8 +205,7 @@ std::string serialize_online_strategy_program(
     else if (const auto *p =
                  std::get_if<FactorParameters>(&step.parameters)) {
       out << ":factor(" << p->maximum_clause_size << ',' << p->growth_bound
-          << ',' << p->candidate_rounds << ',' << p->composite << ','
-          << p->demote_fresh << ')';
+          << ',' << p->candidate_rounds << ',' << p->composite << ')';
       if (p->fx)
         out << ":fx(" << p->fx_options.maximum_clause_size << ','
             << p->fx_options.minimum_reduction << ','
@@ -214,16 +213,10 @@ std::string serialize_online_strategy_program(
             << unsigned(p->fx_options.scope) << ')';
     }
     else if (const auto *p =
-                 std::get_if<TransitiveReduceParameters>(&step.parameters))
-      out << ":transitive(" << p->early_exit << ',' << p->live_meter << ','
-          << p->checked_budget_meter << ')';
-    else if (const auto *p =
                  std::get_if<SubstituteParameters>(&step.parameters))
     {
-      out << ":substitute(" << p->demote_substituted;
-      if (p->max_rounds || p->round_effort_ceiling)
-        out << ',' << p->max_rounds << ',' << p->round_effort_ceiling;
-      out << ')';
+      out << ":substitute(" << p->max_rounds << ',' << p->round_effort_ceiling
+          << ')';
     }
     else if (const auto *p =
                  std::get_if<ReduceParameters>(&step.parameters))

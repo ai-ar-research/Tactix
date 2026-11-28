@@ -9,6 +9,11 @@ semantic versioning; the public C API remains source-compatible within the
 - **Breaking:** online programs use one `tactix_online_step`,
   `tactix_online_program` and `tactix_online_configure`, which replace the
   numbered variants; `tactix_online_executor_configure` takes no version.
+- **Breaking:** rule ids, Lucky instances, parameter kinds and
+  `TACTIX_CFG_*` values are numbered without gaps. Experimental switches with
+  no remaining use are gone: the TransitiveReduce parameter kind, Vivify's
+  `reuse` (and that argument of `tactix_set_vivify_parameters`), Factor's
+  `demote_fresh` and Substitute's `demote_substituted`.
 - Persistent IPASIR sessions with assumptions, owned results/certificates, and
   core extraction and minimization.
 - Added opt-in backtrackable inprocessing for incremental queries, with

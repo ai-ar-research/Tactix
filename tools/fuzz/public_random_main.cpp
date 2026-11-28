@@ -296,7 +296,6 @@ bool typed_complete_profile(std::string_view name, uint32_t variables,
     p.factor.maximum_clause_size = 3 + uint32_t(rng.below(6));
     p.factor.candidate_rounds = uint32_t(rng.below(3));
     p.factor.composite = rng.one_in(2);
-    p.factor.demote_fresh = rng.one_in(2);
     p.maximum_clause_size = 3 + uint32_t(rng.below(18));
     p.minimum_reduction = uint32_t(rng.below(3));
     p.gates = 1 + uint32_t(rng.below(3));
@@ -704,6 +703,7 @@ int cdcl_search_action(tactix_c_handle *solver, CdclHandle &handle, Rng &rng,
   maybe("analysis.chronological_levels", 0, 100);
   maybe("analysis.minimize_depth_limit", 1, 1000);
   maybe("analysis.bump_reason_limit", 0, 100);
+  maybe("analysis.bump_extension_reasons", 0, 1);
   maybe("restart.base_interval", 1, 256);
   maybe("restart.growth_permille", 1001, 3000);
   maybe("reduction.tier1_default", 1, 3);

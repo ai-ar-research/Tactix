@@ -59,15 +59,8 @@ static void configure_parameters(const char *name,
     parameters->value.factor.growth_bound = 0;
     parameters->value.factor.candidate_rounds = 2;
     parameters->value.factor.composite = 0;
-    parameters->value.factor.demote_fresh = 1;
-  } else if (!strcmp(name, "TransitiveReduce")) {
-    parameters->kind = TACTIX_ONLINE_PARAMETERS_TRANSITIVE;
-    parameters->value.transitive.early_exit = 1;
-    parameters->value.transitive.live_meter = 1;
-    parameters->value.transitive.checked_budget_meter = 0;
   } else if (!strcmp(name, "Substitute")) {
     parameters->kind = TACTIX_ONLINE_PARAMETERS_SUBSTITUTE;
-    parameters->value.substitute.demote_substituted = 0;
   } else if (!strcmp(name, "Reduce")) {
     parameters->kind = TACTIX_ONLINE_PARAMETERS_REDUCE;
     parameters->value.reduce.tier1 = 2;
@@ -527,7 +520,7 @@ static void lucky_sat_constructors_are_public(void) {
       tactix_rule_semantic_instances(solver, lucky, instances, NINST);
   assert(count == 29);
   for (int i = 0; i < count; ++i)
-    assert(instances[i] == (uint64_t)(i < 25 ? i : i + 1));
+    assert(instances[i] == (uint64_t)i);
 
   uint64_t selected = 99;
   tactix_online_step step;

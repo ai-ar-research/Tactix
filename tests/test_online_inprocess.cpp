@@ -1124,10 +1124,10 @@ TEST(rule_parameters_are_scoped_per_call) {
       std::tie(k.bce_occ_limit, k.bce_preserve_query), std::tuple{31, true});
   check_scoped_parameters(k, "HyperTernaryRes", TernaryParameters{8, 9}, 102,
       std::tie(k.ternary_occ_limit, k.ternary_max_add_percent), std::tuple{32, 33});
-  check_scoped_parameters(k, "Factor", FactorParameters{4, 5, 6, true, false}, 103,
+  check_scoped_parameters(k, "Factor", FactorParameters{4, 5, 6, true}, 103,
       std::tie(k.factor_size, k.factor_bound, k.factor_cand_rounds,
-               k.factor_composite, k.factor_demote_fresh),
-      std::tuple{34, 35, 36, false, true});
+               k.factor_composite),
+      std::tuple{34, 35, 36, false});
   FactorParameters fx_parameters;
   fx_parameters.fx = true;
   fx_parameters.fx_options = {17, 0, 2, FxClauseScope::Redundant};
@@ -1140,12 +1140,6 @@ TEST(rule_parameters_are_scoped_per_call) {
   assert(!fx_parameters.valid());
   fx_parameters.fx = false;
   assert(fx_parameters.valid());
-  check_scoped_parameters(k, "TransitiveReduce",
-      TransitiveReduceParameters{false, true, false}, 104,
-      std::tie(k.transitive_early_exit, k.transitive_live_meter,
-               k.transitive_budget_checked), std::tuple{true, false, true});
-  check_scoped_parameters(k, "Substitute", SubstituteParameters{true}, 105,
-      std::tie(k.subst_demote), std::tuple{false});
   check_scoped_parameters(k, "Reduce",
       ReduceParameters{1, 4, 1, 2, false, true}, 106,
       std::tie(k.tier1, k.tier2, k.reduce_victim_numerator,

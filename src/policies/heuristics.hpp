@@ -131,8 +131,6 @@ void heuristics_reset_queue_search(Kernel &);
 // adjust_scores_and_phases_of_fresh_variables); an empty interval still
 // restamps and resets the cursor. Return the number demoted. O(#queue).
 uint32_t heuristics_demote_fresh_vars(Kernel &, Var first, Var end);
-// Demote marked variables to the queue end and floor their scores.
-void heuristics_demote_marked_vars(Kernel &, const std::vector<uint8_t> &mark);
 
 // Remove a retired variable from the rankings (kissat flags.c
 // deactivate_variable); Decide builds its instances from `k.nvars`, so N1

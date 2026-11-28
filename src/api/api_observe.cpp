@@ -671,7 +671,6 @@ void visit_strategy_profiles(const DefaultStrategyConfig &c, Visit &&visit) {
   visit(c.inprocess.bce_parameters);
   visit(c.inprocess.ternary_parameters);
   visit(c.inprocess.factor_parameters);
-  visit(c.inprocess.transitive_parameters);
   visit(c.inprocess.substitute_parameters);
   visit(c.inprocess.sweep_parameters);
   visit(c.inprocess.initial_fast_elimination_parameters);

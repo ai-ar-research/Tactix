@@ -794,7 +794,7 @@ bool online_parameters(const tactix_online_parameters &source,
     if (p.scope > UINT8_MAX)
       return false;
     target = strategy::VivifyParameters{
-        static_cast<uint8_t>(p.scope), p.reuse != 0, p.flush != 0,
+        static_cast<uint8_t>(p.scope), p.flush != 0,
         p.irredundant_sort_ratio, p.band != 0, p.band_budget, p.band_offset};
     return true;
   }
@@ -827,16 +827,8 @@ bool online_parameters(const tactix_online_parameters &source,
   case TACTIX_ONLINE_PARAMETERS_FACTOR:
     return accept_table<strategy::FactorParameters>(
         target, source.value.factor, TACTIX_DECODE_TABLE(TACTIX_FACTOR_FIELDS));
-  case TACTIX_ONLINE_PARAMETERS_TRANSITIVE: {
-    const tactix_online_transitive_parameters &p = source.value.transitive;
-    target = strategy::TransitiveReduceParameters{
-        p.early_exit != 0, p.live_meter != 0,
-        p.checked_budget_meter != 0};
-    return true;
-  }
   case TACTIX_ONLINE_PARAMETERS_SUBSTITUTE:
     target = strategy::SubstituteParameters{
-        source.value.substitute.demote_substituted != 0,
         source.value.substitute.max_rounds,
         source.value.substitute.round_effort_ceiling != 0};
     return true;
@@ -2092,16 +2084,13 @@ void tactix_set_vivify_scope(tactix_solver *s, unsigned scope) {
   }
 }
 
-int tactix_set_vivify_parameters(tactix_solver *s, unsigned scope, int reuse,
-                                  int flush,
-                                  uint32_t irredundant_sort_ratio) {
-  strategy::VivifyParameters parameters{
-      static_cast<uint8_t>(scope), reuse != 0, flush != 0,
-      irredundant_sort_ratio};
+int tactix_set_vivify_parameters(tactix_solver *s, unsigned scope, int flush,
+                                 uint32_t irredundant_sort_ratio) {
+  strategy::VivifyParameters parameters{static_cast<uint8_t>(scope), flush != 0,
+                                        irredundant_sort_ratio};
   if (scope > 5 || !parameters.valid())
     return -1;
   s->kernel.vivify_scope = parameters.scope;
-  s->kernel.vivify_reuse = parameters.reuse;
   s->kernel.vivify_flush = parameters.flush;
   s->kernel.vivify_irredundant_sort_ratio =
       parameters.irredundant_sort_ratio;
@@ -3140,7 +3129,6 @@ uint64_t tactix_config(tactix_solver *s, int cfg_id) {
     return k.backbone_parameters.initial_rounds;
   case TACTIX_CFG_BACKBONE_MAXIMUM_ROUNDS:
     return k.backbone_parameters.maximum_rounds;
-  case TACTIX_CFG_VIVIFY_REUSE: return k.vivify_reuse ? 1 : 0;
   case TACTIX_CFG_VIVIFY_FLUSH: return k.vivify_flush ? 1 : 0;
   case TACTIX_CFG_VIVIFY_IRREDUNDANT_SORT_RATIO:
     return k.vivify_irredundant_sort_ratio;

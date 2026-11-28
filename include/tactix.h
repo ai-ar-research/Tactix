@@ -294,8 +294,8 @@ void tactix_set_work_budget(tactix *, uint64_t budget);
 void tactix_set_vivify_scope(tactix *, unsigned scope);
 /* Complete Vivify pose. Returns -1 for an unknown scope or zero population
  * ratio and leaves the prior pose untouched. */
-int tactix_set_vivify_parameters(tactix *, unsigned scope, int reuse,
-                                 int flush, uint32_t irredundant_sort_ratio);
+int tactix_set_vivify_parameters(tactix *, unsigned scope, int flush,
+                                 uint32_t irredundant_sort_ratio);
 
 /* Canonical C1/C2 discovery costs, never explicit-action preconditions.
  * UINT32_MAX removes a cap. Explicit clause instances bypass these values. */
@@ -340,20 +340,19 @@ void tactix_set_backbone_round_limits(tactix *, uint32_t initial_rounds,
 #define TACTIX_CFG_CONGRUENCE_AND_ARITY 12
 #define TACTIX_CFG_CONGRUENCE_GATE_COUNT 13
 #define TACTIX_CFG_CONGRUENCE_XOR_ARITY 14
-#define TACTIX_CFG_INSTANTIATE_MINIMUM_CLAUSE_SIZE 16
-#define TACTIX_CFG_INSTANTIATE_OCCURRENCE_LIMIT 17
-#define TACTIX_CFG_INSTANTIATE_MINIMUM_UNASSIGNED 18
-#define TACTIX_CFG_INSTANTIATE_INCLUDE_REDUNDANT 19
-#define TACTIX_CFG_BACKBONE_INITIAL_ROUNDS 20
-#define TACTIX_CFG_BACKBONE_MAXIMUM_ROUNDS 21
-#define TACTIX_CFG_VIVIFY_REUSE 22
-#define TACTIX_CFG_VIVIFY_FLUSH 23
-#define TACTIX_CFG_VIVIFY_IRREDUNDANT_SORT_RATIO 24
-#define TACTIX_CFG_INSTANTIATE_NEW_MATERIAL_THRESHOLD 25
-#define TACTIX_CFG_CONGRUENCE_WATCH_ORDER 26
-#define TACTIX_CFG_GUIDANCE_PUBLICATION 27
-#define TACTIX_CFG_TOUCH_FILTER 28
-#define TACTIX_CFG_LIKELY_KEPT_REDUNDANT 29
+#define TACTIX_CFG_INSTANTIATE_MINIMUM_CLAUSE_SIZE 15
+#define TACTIX_CFG_INSTANTIATE_OCCURRENCE_LIMIT 16
+#define TACTIX_CFG_INSTANTIATE_MINIMUM_UNASSIGNED 17
+#define TACTIX_CFG_INSTANTIATE_INCLUDE_REDUNDANT 18
+#define TACTIX_CFG_BACKBONE_INITIAL_ROUNDS 19
+#define TACTIX_CFG_BACKBONE_MAXIMUM_ROUNDS 20
+#define TACTIX_CFG_VIVIFY_FLUSH 21
+#define TACTIX_CFG_VIVIFY_IRREDUNDANT_SORT_RATIO 22
+#define TACTIX_CFG_INSTANTIATE_NEW_MATERIAL_THRESHOLD 23
+#define TACTIX_CFG_CONGRUENCE_WATCH_ORDER 24
+#define TACTIX_CFG_GUIDANCE_PUBLICATION 25
+#define TACTIX_CFG_TOUCH_FILTER 26
+#define TACTIX_CFG_LIKELY_KEPT_REDUNDANT 27
 uint64_t tactix_config(tactix *, int cfg_id);
 
 /* Guidance publication (additive). Rule applications publish events that
@@ -752,46 +751,45 @@ int tactix_read_retier_schedule(tactix *, tactix_retier_schedule *out);
 #define TACTIX_ONLINE_PARAMETERS_TERNARY 11
 #define TACTIX_ONLINE_PARAMETERS_FACTOR 12
 /* Extended Factor profile; the original Factor payload remains unchanged. */
-#define TACTIX_ONLINE_PARAMETERS_FACTOR_FX 46
+#define TACTIX_ONLINE_PARAMETERS_FACTOR_FX 44
 #define TACTIX_FX_XOR 1
 #define TACTIX_FX_ITE 2
 #define TACTIX_FX_IRREDUNDANT 0
 #define TACTIX_FX_REDUNDANT 1
 #define TACTIX_FX_ALL 2
-#define TACTIX_ONLINE_PARAMETERS_TRANSITIVE 13
-#define TACTIX_ONLINE_PARAMETERS_SUBSTITUTE 14
-#define TACTIX_ONLINE_PARAMETERS_REDUCE 15
-#define TACTIX_ONLINE_PARAMETERS_WALK 16
-#define TACTIX_ONLINE_PARAMETERS_REORDER 17
-#define TACTIX_ONLINE_PARAMETERS_PARITY_MODEL 18
-#define TACTIX_ONLINE_PARAMETERS_ONEHOT_MODEL 19
-#define TACTIX_ONLINE_PARAMETERS_SUBSTITUTION_REDUNDANCY 20
+#define TACTIX_ONLINE_PARAMETERS_SUBSTITUTE 13
+#define TACTIX_ONLINE_PARAMETERS_REDUCE 14
+#define TACTIX_ONLINE_PARAMETERS_WALK 15
+#define TACTIX_ONLINE_PARAMETERS_REORDER 16
+#define TACTIX_ONLINE_PARAMETERS_PARITY_MODEL 17
+#define TACTIX_ONLINE_PARAMETERS_ONEHOT_MODEL 18
+#define TACTIX_ONLINE_PARAMETERS_SUBSTITUTION_REDUNDANCY 19
 /* Wire tags remain stable across constructor retirement and restoration.
  * They must not be reused for a different action or Boolean replacement. */
-#define TACTIX_ONLINE_PARAMETERS_AFFINE_MODEL 21
-#define TACTIX_ONLINE_PARAMETERS_BALANCED_SIGNATURE_MODEL 22
-#define TACTIX_ONLINE_PARAMETERS_FERMAT_MODEL 23
-#define TACTIX_ONLINE_PARAMETERS_LOOKUP_CIRCUIT_MODEL 24
-#define TACTIX_ONLINE_PARAMETERS_SIMON_MODEL 25
-#define TACTIX_ONLINE_PARAMETERS_STCONN_PROOF 26
-#define TACTIX_ONLINE_PARAMETERS_SIGNED_CARDINALITY_PROOF 27
-#define TACTIX_ONLINE_PARAMETERS_EXACT_COVER_MODEL 28
-#define TACTIX_ONLINE_PARAMETERS_INDEPENDENT_SET_MODEL 29
-#define TACTIX_ONLINE_PARAMETERS_GRAPH_LABELING 30
-#define TACTIX_ONLINE_PARAMETERS_PARITY_CONSEQUENCE 31
-#define TACTIX_ONLINE_PARAMETERS_RAMSEY_STARTUP 32
-#define TACTIX_ONLINE_PARAMETERS_AFFINE_CONSEQUENCE 33
-#define TACTIX_ONLINE_PARAMETERS_EXACT_COVER_EXTENSION 34
-#define TACTIX_ONLINE_PARAMETERS_INDEPENDENT_SET_COVER 35
-#define TACTIX_ONLINE_PARAMETERS_SEMANTIC_VARIABLE_ADVICE 36
-#define TACTIX_ONLINE_PARAMETERS_GF3_AFFINE_CONSEQUENCE 37
-#define TACTIX_ONLINE_PARAMETERS_DIRECT_CSP_SUPPORT 38
-#define TACTIX_ONLINE_PARAMETERS_DIRECT_PHP_REFUTATION 39
-#define TACTIX_ONLINE_PARAMETERS_GF3_GAUSSIAN_CONSEQUENCE 40
-#define TACTIX_ONLINE_PARAMETERS_TSEITIN_CYCLE_BREAKING 41
-#define TACTIX_ONLINE_PARAMETERS_NARY_CSP_EQUALITY 43
-#define TACTIX_ONLINE_PARAMETERS_GF3_GENERAL_ROW_CONSEQUENCE 44
-#define TACTIX_ONLINE_PARAMETERS_NARY_CSP_EQUALITY_AMO 45
+#define TACTIX_ONLINE_PARAMETERS_AFFINE_MODEL 20
+#define TACTIX_ONLINE_PARAMETERS_BALANCED_SIGNATURE_MODEL 21
+#define TACTIX_ONLINE_PARAMETERS_FERMAT_MODEL 22
+#define TACTIX_ONLINE_PARAMETERS_LOOKUP_CIRCUIT_MODEL 23
+#define TACTIX_ONLINE_PARAMETERS_SIMON_MODEL 24
+#define TACTIX_ONLINE_PARAMETERS_STCONN_PROOF 25
+#define TACTIX_ONLINE_PARAMETERS_SIGNED_CARDINALITY_PROOF 26
+#define TACTIX_ONLINE_PARAMETERS_EXACT_COVER_MODEL 27
+#define TACTIX_ONLINE_PARAMETERS_INDEPENDENT_SET_MODEL 28
+#define TACTIX_ONLINE_PARAMETERS_GRAPH_LABELING 29
+#define TACTIX_ONLINE_PARAMETERS_PARITY_CONSEQUENCE 30
+#define TACTIX_ONLINE_PARAMETERS_RAMSEY_STARTUP 31
+#define TACTIX_ONLINE_PARAMETERS_AFFINE_CONSEQUENCE 32
+#define TACTIX_ONLINE_PARAMETERS_EXACT_COVER_EXTENSION 33
+#define TACTIX_ONLINE_PARAMETERS_INDEPENDENT_SET_COVER 34
+#define TACTIX_ONLINE_PARAMETERS_SEMANTIC_VARIABLE_ADVICE 35
+#define TACTIX_ONLINE_PARAMETERS_GF3_AFFINE_CONSEQUENCE 36
+#define TACTIX_ONLINE_PARAMETERS_DIRECT_CSP_SUPPORT 37
+#define TACTIX_ONLINE_PARAMETERS_DIRECT_PHP_REFUTATION 38
+#define TACTIX_ONLINE_PARAMETERS_GF3_GAUSSIAN_CONSEQUENCE 39
+#define TACTIX_ONLINE_PARAMETERS_TSEITIN_CYCLE_BREAKING 40
+#define TACTIX_ONLINE_PARAMETERS_NARY_CSP_EQUALITY 41
+#define TACTIX_ONLINE_PARAMETERS_GF3_GENERAL_ROW_CONSEQUENCE 42
+#define TACTIX_ONLINE_PARAMETERS_NARY_CSP_EQUALITY_AMO 43
 #define TACTIX_ONLINE_AFFINE_CONSEQUENCE_SELECTED_V1 1
 #define TACTIX_ONLINE_AFFINE_CONSEQUENCE_CERTIFIED_BASIS_V2 2
 #define TACTIX_ONLINE_BVE_TRAVERSAL_ELIMINATE 0
@@ -1102,7 +1100,7 @@ typedef struct {
 } tactix_online_sweep_parameters;
 typedef struct {
   uint32_t scope, irredundant_sort_ratio;
-  int reuse, flush;
+  int flush;
   /* Zero = off: one band of a cumulative dose ledger. The
    * application is bounded by band_budget probing ticks measured from a dose
    * start band_offset ticks earlier. Online applications only. */
@@ -1121,7 +1119,7 @@ typedef struct {
 } tactix_online_ternary_parameters;
 typedef struct {
   uint32_t maximum_clause_size, growth_bound, candidate_rounds;
-  int composite, demote_fresh;
+  int composite;
 } tactix_online_factor_parameters;
 typedef struct {
   tactix_online_factor_parameters factor;
@@ -1130,10 +1128,6 @@ typedef struct {
   uint32_t maximum_clause_size, minimum_reduction, gates, scope;
 } tactix_online_factor_fx_parameters;
 typedef struct {
-  int early_exit, live_meter, checked_budget_meter;
-} tactix_online_transitive_parameters;
-typedef struct {
-  int demote_substituted;
   /* Zero = one canonical round: a batch of up to max_rounds rounds
    * in one watch session, continuing only after a round that retired a
    * variable; a nonzero round_effort_ceiling also stops after a round whose
@@ -1490,7 +1484,6 @@ typedef struct {
     tactix_online_ternary_parameters ternary;
     tactix_online_factor_parameters factor;
     tactix_online_factor_fx_parameters factor_fx;
-    tactix_online_transitive_parameters transitive;
     tactix_online_substitute_parameters substitute;
     tactix_online_reduce_parameters reduce;
     tactix_online_walk_parameters walk;

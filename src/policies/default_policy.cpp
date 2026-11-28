@@ -1174,7 +1174,7 @@ bool DefaultStrategyConfig::valid(std::string *error) const {
       !ip.vivify_parameters.valid() || !ip.bce_parameters.valid() ||
       !ip.ternary_parameters.valid() || !ip.factor_parameters.valid() ||
       ip.factor_fx_effort_floor > PERMILLE_SCALE ||
-      !ip.transitive_parameters.valid() || !ip.substitute_parameters.valid() ||
+      !ip.substitute_parameters.valid() ||
       !ip.sweep_parameters.valid())
     return reject("inprocessing rule parameters are invalid");
   strategy::BveParameters bve;
@@ -1507,7 +1507,6 @@ void DefaultStrategyConfig::visit_settings(Sink &sink) const {
       ("backbone_initial_rounds", ip.backbone_parameters.initial_rounds)
       ("backbone_maximum_rounds", ip.backbone_parameters.maximum_rounds)
       ("vivify_scope", unsigned(ip.vivify_parameters.scope))
-      ("vivify_reuse", ip.vivify_parameters.reuse)
       ("vivify_flush", ip.vivify_parameters.flush)
       ("vivify_irredundant_sort_ratio",
        ip.vivify_parameters.irredundant_sort_ratio)
@@ -1518,12 +1517,6 @@ void DefaultStrategyConfig::visit_settings(Sink &sink) const {
       ("factor_growth_bound", ip.factor_parameters.growth_bound)
       ("factor_candidate_rounds", ip.factor_parameters.candidate_rounds)
       ("factor_composite", ip.factor_parameters.composite)
-      ("factor_demote_fresh", ip.factor_parameters.demote_fresh)
-      ("transitive_early_exit", ip.transitive_parameters.early_exit)
-      ("transitive_live_meter", ip.transitive_parameters.live_meter)
-      ("transitive_checked_budget_meter",
-       ip.transitive_parameters.checked_budget_meter)
-      ("substitute_demote", ip.substitute_parameters.demote_substituted)
       ("touch_filter", ip.touch_filter)
       ("likely_kept_redundant", ip.likely_kept_redundant)
       ("structured_root_before_lucky", ip.structured_root_before_lucky)
@@ -1975,10 +1968,7 @@ uint64_t meter_bve(const Kernel &k) { return k.stats.bve_resolutions; }
 uint64_t meter_forward_pair(const Kernel &k) {
   return k.stats.strengthen_visits + k.stats.forward_visits;
 }
-uint64_t meter_transitive(const Kernel &k) {
-  return k.transitive_budget_checked ? k.stats.transitive_checked
-                                     : k.stats.transitive_ticks;
-}
+uint64_t meter_transitive(const Kernel &k) { return k.stats.transitive_ticks; }
 uint64_t meter_factor(const Kernel &k) { return k.stats.factor_ticks; }
 uint64_t meter_ternary(const Kernel &k) { return k.stats.ternary_ticks; }
 uint64_t meter_hbr(const Kernel &k) { return k.stats.hbr_ticks; }
@@ -2989,7 +2979,6 @@ void DefaultPolicy::configure_from_env(const Kernel &) {
   setting_u64("TACTIX_WALK_PERMILLE", config_.rephase.walk_permille);
   auto &ip = config_.inprocess;
   auto &factor = ip.factor_parameters;
-  auto &transitive = ip.transitive_parameters;
   auto &sweep = ip.sweep_parameters;
   setting_u32("TACTIX_BVE_RAMP_MAX", ip.bve_default_ceiling);
   setting_u64("TACTIX_BVE_DEF_TICKS", ip.bve_definition_budget);
@@ -3006,17 +2995,9 @@ void DefaultPolicy::configure_from_env(const Kernel &) {
               ip.ternary_parameters.maximum_add_percent);
   setting_u32("TACTIX_FACTOR_SIZE", factor.maximum_clause_size);
   setting_u32("TACTIX_FACTOR_BOUND", factor.growth_bound);
-  setting_flag("TACTIX_FACTOR_DEMOTE", factor.demote_fresh);
   setting_u32("TACTIX_FACTOR_CAND_ROUNDS", factor.candidate_rounds);
   configure_factor_and_startup_options(config_);
-  setting_flag("TACTIX_V4_EARLY_EXIT", transitive.early_exit);
-  setting_flag("TACTIX_TRANSITIVE_LIVE_METER", transitive.live_meter);
-  if (const char *value = strategy_setting("TACTIX_V4_METER"))
-    transitive.checked_budget_meter = !std::strcmp(value, "checked");
-  setting_flag("TACTIX_VIVIFY_REUSE", ip.vivify_parameters.reuse);
   setting_flag("TACTIX_VIVIFY_FLUSH", ip.vivify_parameters.flush);
-  setting_present("TACTIX_SUBST_DEMOTE",
-                  ip.substitute_parameters.demote_substituted, true);
   setting_present("TACTIX_NO_BVE", ip.bve_enabled, false);
   setting_present("TACTIX_NO_FACTOR", ip.factor_enabled, false);
   setting_present("TACTIX_NO_SWEEP", ip.sweep_enabled, false);
@@ -3208,8 +3189,6 @@ void DefaultInprocessScheduler::install_parameters(Kernel &k, PolicyCompletion *
   factor_parameters.fx = factor_parameters.fx && k.stats.factor_fx_publications != 0;
   port::execute_action(k, execution::ParameterInstallationRequest{
                                    factor_parameters}, completion, "Factor");
-  port::execute_action(k, execution::ParameterInstallationRequest{
-                                   config().transitive_parameters}, completion, "TransitiveReduce");
   port::execute_action(k, execution::ParameterInstallationRequest{
                                    config().substitute_parameters}, completion, "Substitute");
   port::execute_action(k, execution::ParameterInstallationRequest{

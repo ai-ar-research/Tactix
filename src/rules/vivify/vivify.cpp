@@ -102,7 +102,6 @@ static void vivify_journal_emit_candidate(
   record.candidate = candidate;
   record.trigger = "vivify-schedule-pop";
   record.context = "scope=" + std::to_string(k.vivify_scope) +
-                   ";reuse=" + std::to_string(k.vivify_reuse) +
                    ";level-before=0";
   record.formula_epoch = formula_epoch;
   record.root_epoch = root_epoch;
@@ -431,7 +430,7 @@ static void vivify_schedule(const Kernel &k, std::vector<Ref> &out,
   cands.clear();
   keys.clear();
   uint64_t prioritized = 0;
-  const bool compact = commit && k.vivify_reuse && !k.vivify_flush &&
+  const bool compact = commit && !k.vivify_flush &&
                        k.vivify_scope >= 1 && k.vivify_scope <= 5;
 
   const auto append_candidate = [&](Ref ref, bool priority) {
@@ -513,14 +512,13 @@ static void vivify_schedule(const Kernel &k, std::vector<Ref> &out,
 
   // The count_clause call precedes tier and priority filters, so this is the
   // complete live database after pass zero, not merely the active band.
-  if (k.vivify_reuse)
-    for (const auto [ref, c] : arena_records(k.arena)) {
-      if (!c->garbage())
-        for (const Lit l : *c) {
-          if (ord.counts[l]++ == 0)
-            ord.touched.push_back(l);
-        }
-    }
+  for (const auto [ref, c] : arena_records(k.arena)) {
+    if (!c->garbage())
+      for (const Lit l : *c) {
+        if (ord.counts[l]++ == 0)
+          ord.touched.push_back(l);
+      }
+  }
 
   if (commit)
     simplify_priority(true);
@@ -552,7 +550,7 @@ static void vivify_schedule(const Kernel &k, std::vector<Ref> &out,
 
   // Sort snapshots only when Kissat sorts; the large-irredundant regime skips
   // global sorting and vivify_one sorts each reached probe stack.
-  if (k.vivify_reuse && !radix_reverse_irredundant)
+  if (!radix_reverse_irredundant)
     for (const Cand &cand : cands) {
       const auto begin = keys.begin() + cand.key_off;
       const auto end = begin + cand.key_len;
@@ -586,7 +584,7 @@ static void vivify_schedule(const Kernel &k, std::vector<Ref> &out,
   // kissat's precise redundant-band sorter writes the count order into each
   // clause before `watch_large_clauses`. Clauses with root-false literals are
   // left to vivify_one; full-size ones are permuted here.
-  if (commit && k.vivify_reuse) {
+  if (commit) {
     Arena &arena = const_cast<Arena &>(k.arena);
     for (const Cand &cand : cands) {
       Clause *clause = clause_at(arena, cand.ref);
@@ -662,20 +660,12 @@ static void vivify_schedule(const Kernel &k, std::vector<Ref> &out,
     std::reverse(cands.begin(), cands.end());
   } else {
     // Cache the first comparison key; refill on every call.
-    if (k.vivify_reuse)
-      for (Cand &cand : cands)
-        cand.first_count = ord.counts[kb[cand.key_off]];
+    for (Cand &cand : cands)
+      cand.first_count = ord.counts[kb[cand.key_off]];
     std::sort(cands.begin(), cands.end(),
               [&](const Cand &a, const Cand &b) {
               if (a.prioritized != b.prioritized)
                 return a.prioritized > b.prioritized; // leftovers first
-              if (!k.vivify_reuse) {
-                if (a.redundant != b.redundant)
-                  return a.redundant < b.redundant; // irredundant first
-                if (a.size != b.size)
-                  return a.size < b.size;
-                return a.arena_order < b.arena_order;
-              }
               if (!a.redundant && !b.redundant) {
                 // Large irredundant population: no sorting (vivify.c:1443);
                 // popped from the back.
@@ -1385,7 +1375,7 @@ ApplyResult vivify_apply(Kernel &k) {
   k.stats.vivify_reprioritized += sched.rearmed;
   k.stats.vivify_flushed += sched.flushed;
   uint64_t changed = sched.flushed + sched.root_changed;
-  const bool reuse = k.vivify_reuse;
+  const bool reuse = true;
   // k.work_budget is the cumulative Vivify ceiling in propagation ticks.
   // Zero is unbounded only when work_budget_bounded is false.
   uint64_t ordinal = 0;

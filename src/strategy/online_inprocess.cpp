@@ -1679,7 +1679,7 @@ InvocationResult OnlineStrategyExecutor::advance(
           AnalyzeParameters, SubsumeForwardParameters, StrengthenParameters,
           CongruenceParameters, InstantiateParameters, BackboneParameters,
           VivifyParameters, BceParameters, TernaryParameters, FactorParameters,
-          TransitiveReduceParameters, SubstituteParameters, ReduceParameters,
+          SubstituteParameters, ReduceParameters,
           WalkParameters, ReorderParameters, ParityModelParameters,
           OnehotModelParameters, BalancedSignatureModelParameters,
           FermatModelParameters, LookupCircuitModelParameters,

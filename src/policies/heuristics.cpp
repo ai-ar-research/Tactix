@@ -33,22 +33,13 @@ void heuristics_consume_rule_advice(Kernel &k) {
     k.substituted_events.clear();
     return;
   }
-  if (k.factor_demote_fresh)
-    for (const Kernel::FreshVars &event : k.fresh_var_events) {
-      const uint32_t demoted = heuristics_demote_fresh_vars(k, event.first, event.end);
-      if (demoted)
-        k.stats.factor_demotions++;
-      k.stats.factor_demoted_vars += demoted;
-    }
-  k.fresh_var_events.clear();
-
-  if (k.subst_demote && !k.substituted_events.empty()) {
-    std::vector<uint8_t> mark(k.nvars, 0);
-    for (const Var v : k.substituted_events)
-      if (v < k.nvars)
-        mark[v] = 1;
-    heuristics_demote_marked_vars(k, mark);
+  for (const Kernel::FreshVars &event : k.fresh_var_events) {
+    const uint32_t demoted = heuristics_demote_fresh_vars(k, event.first, event.end);
+    if (demoted)
+      k.stats.factor_demotions++;
+    k.stats.factor_demoted_vars += demoted;
   }
+  k.fresh_var_events.clear();
   k.substituted_events.clear();
   k.substituted_events.shrink_to_fit();
 }
@@ -634,29 +625,6 @@ void heuristics_consume_root_assignments(Kernel &k, size_t trail_begin) {
     if (k.assigned[v].level == 0 && heuristics_var_active(k, v))
       heuristics_deactivate_var(k, v);
   }
-}
-
-void heuristics_demote_marked_vars(Kernel &k, const std::vector<uint8_t> &mark) {
-  if (!k.h || mark.empty())
-    return;
-  const Var n = std::min<Var>(k.h->nvars, static_cast<Var>(mark.size()));
-  // Dequeue, then re-insert at the front in reverse to keep order.
-  std::vector<Var> active;
-  active.reserve(n);
-  for (Var v = 0; v < n; v++)
-    if (mark[v] && heuristics_queue_contains(k, v)) {
-      queue_dequeue(k, v);
-      active.push_back(v);
-    }
-  if (active.empty())
-    return;
-  for (auto it = active.rbegin(); it != active.rend(); ++it)
-    queue_prepend(k, *it);
-  queue_restamp(k); // renumber in queue order + reset the search cache
-  // Floor stable scores too: a substituted variable's score is stale.
-  for (const Var v : active)
-    if (k.h->scores.score[v] != 0.0)
-      heuristics_score_set(k, v, 0.0);
 }
 
 void heuristics_queue_bump(Kernel &k, Var v) {

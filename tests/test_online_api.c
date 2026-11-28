@@ -1098,7 +1098,6 @@ static void strengthen_program_revisions(void) {
   step.rule_id = rule("Vivify");
   step.parameters.kind = TACTIX_ONLINE_PARAMETERS_VIVIFY;
   step.parameters.value.vivify.scope = 2;
-  step.parameters.value.vivify.reuse = 1;
   step.parameters.value.vivify.flush = 0;
   step.parameters.value.vivify.irredundant_sort_ratio = 0;
   assert(configure(solver, &step, 10) == -1);

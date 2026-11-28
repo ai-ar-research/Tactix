@@ -16,7 +16,7 @@ AnalyzeParameters AnalyzeParameters::from_kernel(const Kernel &k) {
           k.jump_reasons_bigbig, k.shrink_glue_promote, !k.no_ext_reason_bump};
 }
 VivifyParameters VivifyParameters::from_kernel(const Kernel &kernel) {
-  return {kernel.vivify_scope, kernel.vivify_reuse, kernel.vivify_flush,
+  return {kernel.vivify_scope, kernel.vivify_flush,
           kernel.vivify_irredundant_sort_ratio};
 }
 BceParameters BceParameters::from_kernel(const Kernel &k) {
@@ -27,16 +27,11 @@ TernaryParameters TernaryParameters::from_kernel(const Kernel &k) {
 }
 FactorParameters FactorParameters::from_kernel(const Kernel &k) {
   return {k.factor_size, k.factor_bound, k.factor_cand_rounds,
-          k.factor_composite, k.factor_demote_fresh, k.factor_fx,
+          k.factor_composite, k.factor_fx,
           k.factor_fx_options};
 }
-TransitiveReduceParameters
-TransitiveReduceParameters::from_kernel(const Kernel &k) {
-  return {k.transitive_early_exit, k.transitive_live_meter,
-          k.transitive_budget_checked};
-}
-SubstituteParameters SubstituteParameters::from_kernel(const Kernel &k) {
-  return {k.subst_demote};
+SubstituteParameters SubstituteParameters::from_kernel(const Kernel &) {
+  return {};
 }
 ReduceParameters ReduceParameters::from_kernel(const Kernel &k) {
   return {k.tier1, k.tier2, k.reduce_victim_numerator,
@@ -188,7 +183,6 @@ void install_rule_parameters(Kernel &k, const AnalyzeParameters &p) {
 
 void install_rule_parameters(Kernel &k, const VivifyParameters &parameters) {
   k.vivify_scope = parameters.scope;
-  k.vivify_reuse = parameters.reuse;
   k.vivify_flush = parameters.flush;
   k.vivify_irredundant_sort_ratio = parameters.irredundant_sort_ratio;
 }
@@ -208,7 +202,6 @@ void install_rule_parameters(Kernel &k, const FactorParameters &p) {
   k.factor_bound = p.growth_bound;
   k.factor_cand_rounds = p.candidate_rounds;
   k.factor_composite = p.composite;
-  k.factor_demote_fresh = p.demote_fresh;
   if (p.fx && (!k.factor_fx ||
       k.factor_fx_options.maximum_clause_size != p.fx_options.maximum_clause_size ||
       k.factor_fx_options.minimum_reduction != p.fx_options.minimum_reduction ||
@@ -222,16 +215,7 @@ void install_rule_parameters(Kernel &k, const FactorParameters &p) {
   k.factor_fx_options = p.fx_options;
 }
 
-void install_rule_parameters(Kernel &k,
-                             const TransitiveReduceParameters &p) {
-  k.transitive_early_exit = p.early_exit;
-  k.transitive_live_meter = p.live_meter;
-  k.transitive_budget_checked = p.checked_budget_meter;
-}
-
-void install_rule_parameters(Kernel &k, const SubstituteParameters &p) {
-  k.subst_demote = p.demote_substituted;
-}
+void install_rule_parameters(Kernel &, const SubstituteParameters &) {}
 
 void install_rule_parameters(Kernel &k, const ReduceParameters &p) {
   k.tier1 = p.tier1;

@@ -49,7 +49,7 @@ using ActionParameters =
                  CongruenceParameters, InstantiateParameters,
                  BackboneParameters, SweepParameters, VivifyParameters,
                  BceParameters, TernaryParameters, FactorParameters,
-                 TransitiveReduceParameters, SubstituteParameters,
+                 SubstituteParameters,
                  ReduceParameters, WalkParameters, ReorderParameters,
                  ParityModelParameters, OnehotModelParameters,
                  BalancedSignatureModelParameters, FermatModelParameters,
@@ -156,7 +156,6 @@ ActionParameterMetadata action_parameter_metadata(
   SEPARATE(BceParameters, rule == "BCE", "BCE", "rule");
   SEPARATE(TernaryParameters, rule == "HyperTernaryRes", "ternary", "rule");
   SEPARATE(FactorParameters, rule == "Factor", "Factor", "rule");
-  SEPARATE(TransitiveReduceParameters, rule == "TransitiveReduce", "transitive", "rule");
   SEPARATE(SubstituteParameters, rule == "Substitute", "Substitute", "rule");
   SEPARATE(ReduceParameters, rule == "Reduce", "Reduce", "rule");
   SEPARATE(WalkParameters, rule == "Walk", "Walk", "action");
