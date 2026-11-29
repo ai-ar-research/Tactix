@@ -63,7 +63,9 @@ is an error.
 
 In a plain C client, a fixed DSR attachment has the same obligation to
 produce a certificate before returning UNSAT. The follow-on uses the library
-default strategy and the session's default-option overrides. It does not
-rerun the client's rule schedule. The process exits with status 1 if the
-follow-on cannot supply a refutation. See the
+default strategy, with process environment settings and the session's
+default-option overrides. The library builds a fresh solver for that run.
+Report the custom opening and default-strategy follow-on together if you
+measure the command as a certified strategy. Failure to supply a refutation
+exits the host process with status 1. See the
 [C proof-format contract](../../include/tactix.h#L51-L63).

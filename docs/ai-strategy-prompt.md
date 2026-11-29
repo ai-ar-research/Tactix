@@ -21,6 +21,7 @@ seeds and input hashes. Use ablations to test each proposed improvement.
 
 Deliver the strategy, a short explanation and reproducible commands. Report
 solved counts, timeouts, PAR-2, per-instance times and speedups on jointly
-solved instances for each split. Report solving, proof generation and proof
-checking times separately.
+solved instances for each split. Label timings as solve-only, complete
+certificate-producing runs, or independent checking. Include the proof route
+and the cost of any follow-on solve in your certificate-producing results.
 ```
