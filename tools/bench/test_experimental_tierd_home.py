@@ -235,6 +235,15 @@ class HomeScratchRuntime(unittest.TestCase):
             self.assertTrue(result['scratch_resources']['removed'])
             self.assertTrue(result['artifact_deleted'])
             self.assertEqual(list((campaign / 'scratch').iterdir()), [])
+            # The killed solver can take a moment to be reaped, so wait for
+            # it to disappear rather than checking once.
+            deadline = time.monotonic() + 10
+            while time.monotonic() < deadline:
+                try:
+                    os.kill(solver_pid, 0)
+                except ProcessLookupError:
+                    break
+                time.sleep(0.05)
             with self.assertRaises(ProcessLookupError):
                 os.kill(solver_pid, 0)
 
