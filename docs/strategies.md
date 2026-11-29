@@ -127,11 +127,22 @@ For a separate project, use the [installed C package](c-api.md). Check your
 strategy's answers against the original CNF with the
 [model](cli.md#check-a-model) and [proof](cli.md#check-a-proof) checkers.
 
-A rule's applicability guard tests whether it can run in the current state.
-The rule can still decline a particular request or make no progress. For an
-ordinary C session, Tactix reconstructs the original-variable assignment on
-SAT. Use the independent model checker to validate that assignment. A proof
-attached before reasoning records supported proof-producing steps, and the
-checker establishes that the resulting certificate refutes the input. Some
-rules have additional guards or certificate requirements. Check the rule's
-entry in [`tactix.h`](../include/tactix.h) when you use a specialized action.
+### Check a custom strategy's results
+
+The API checks the current state before applying a rule. For example, a
+root-only simplification can decline at a positive decision level. Your
+schedule is responsible for progress. A sequence of legal rules can keep
+restarting and never produce an answer.
+
+The solver records how to reconstruct values that simplification removed.
+A SAT verdict makes those values available for the original input variables.
+Fresh helper variables stay out of the CLI model. Check the reconstructed
+assignment against every original clause with the independent model checker.
+
+For UNSAT, attach a proof before reasoning and check the resulting
+certificate. Specialized actions may require a certain mode. For example,
+the [wide startup parity action](../include/tactix.h#L618-L621) needs the
+pseudo-Boolean path. Check the action's state and proof requirements before
+selecting it. A rejected attachment returns an error, and a later proof I/O
+failure can terminate a plain C run. Treat a checker failure as a failed
+verification.

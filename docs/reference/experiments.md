@@ -27,10 +27,12 @@ Name the actual executable or library entry point in your experiment.
 
 The shipped default branching configuration uses seed 0. The CLI has no
 general seed flag. Record any seeds used by your own strategy separately.
-Set `TACTIX_STRATEGY_CONFIG=1` on a non-quiet CLI run to print the strategy
-configuration as a `c strategy-config` line. For an artifact, record the
-observed verdicts and hash the proof files you actually use. Timing output
-and interrupted runs depend on the execution environment.
+Set `TACTIX_STRATEGY_CONFIG=1` on a non-quiet CLI run to print the default policy's configuration as a `c strategy-config` line. Keep
+this alongside the actual command and environment. Those also describe the
+frontend, proof mode and limits. Based on its proof contents, the oracle
+reports the route actually checked. Hash the proof files you archive.
+Timing output and the point where a run is interrupted depend on the
+execution environment.
 
 ## Time limits
 
@@ -41,6 +43,7 @@ timeout 60s build/release/tactix formula.cnf > solver.out
 ```
 
 On timeout, the wrapper normally exits 124. Record that separately from the
-solver's exit codes. Tactix handles SIGTERM and can report `s UNKNOWN` after
-an interrupted solve. A client implementing its own search schedule can also
+solver's exit codes. Treat frontend and proof I/O errors as errors and keep
+stderr. Tactix handles SIGTERM and can report `s UNKNOWN` after an interrupted
+solve. A client implementing its own search schedule can also
 bound a [CDCL episode](../c-api.md#run-built-in-search-in-episodes) in conflicts.

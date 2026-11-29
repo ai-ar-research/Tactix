@@ -60,15 +60,21 @@ Look for `s UNSATISFIABLE` and `c proof-route pbp` in the output.
 
 ## Check a proof
 
-Set up the external checkers once on Linux x86-64. If you solve on another
-platform, copy the original CNF and proof to the machine running the checkers.
+The complete checker setup targets Linux x86-64. A fresh setup needs
+network access, Git, a C compiler, Make, and Lean's `lake` to build
+Trestle. It downloads pinned sources and a prebuilt VeriPB executable, then
+runs checker self-tests. You can solve and generate a proof on another
+platform and copy the CNF and proof to the checker machine. Model checking
+uses Python and needs no external checker setup.
 
 ```sh
 tools/checkers/setup.sh
 python3 tools/bench/proof_oracle.py check "$cnf/tseitin-40.cnf" tseitin.proof
 ```
 
-A checked proof prints `s VERIFIED UNSAT` and exits 0.
+A checked proof prints `s VERIFIED UNSAT` and exits 0. Give both model and
+proof checkers the uncompressed DIMACS input, even if the solver read a
+compressed copy.
 
 ## Proof format reference
 
