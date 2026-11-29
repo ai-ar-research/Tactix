@@ -11,11 +11,11 @@ redundancy (LSR) adds hints the checker can follow. DRAT and LRAT are related
 clausal formats, with LRAT supplying explicit hints. Pseudo-Boolean proofs
 reason with integer inequalities over Boolean variables.
 
-| Proof contents | Elaboration | Final checker |
-| --- | --- | --- |
-| DSR without substitution witnesses | Translate to DRAT and use drat-trim to produce LRAT | CakeLPR |
-| DSR with substitution witnesses | Use dsr-trim to produce LSR and expand binary LSR to text when needed | Trestle (`srcheck`) |
-| Pseudo-Boolean proof (PBP) | Use VeriPB to produce a kernel proof | CakePB |
+| Solver's `c proof-route` | Oracle's `c route` | Elaboration | Final checker |
+| --- | --- | --- | --- |
+| `dsr-cake_lpr` | `drat` | Translate DSR without witnesses to DRAT, then use drat-trim to produce LRAT | CakeLPR |
+| `dsr-trestle` | `dsr` | Use dsr-trim to produce LSR and expand binary LSR to text when needed | Trestle (`srcheck`) |
+| `pbp` | `pbp` | Use VeriPB to produce a kernel proof | CakePB |
 
 `s VERIFIED UNSAT` means the selected pipeline accepted a refutation of
 the clauses in your original CNF. It checks a reformatted copy of those
@@ -47,15 +47,17 @@ reached the DSR parity budget (10 MB by default), or an event that has no
 DSR spelling can switch the output to PBP for the rest of the run.
 
 Counting refutations include matching counts and count-preservation checks.
-The startup affine quotient can take the same certificate path. Ordinary
-startup parity, as in `tseitin-40.cnf`, has a native DSR proof for supported
-widths and can finish in the first solve.
+The startup affine quotient can take the same certificate path. With the shipped defaults, `tseitin-40.cnf` uses PBP in automatic mode.
+With `--dsr` it produces a witness-free DSR proof of the same parity
+contradiction in one solve. The `pigeonhole-9-8.cnf` fixture uses witnessed
+DSR with `--dsr`.
 If you require `--dsr`, the CLI runs the original formula again using the
 same strategy settings with startup counting disabled. Other settings such
 as extended resolution and XOR/ITE factoring carry over. This second
 solve supplies the DSR certificate. The CLI reports UNSAT once the second
-solve completes the proof. The `c follow-on` lines record its work and time.
-Report total wall time across both solves when comparing with automatic mode.
+solve completes the proof. A non-quiet run prints `c follow-on` lines with
+the second solve's work and time. Measure total wall time around the
+command when comparing with automatic mode, with or without those lines.
 An interrupted follow-on yields `s UNKNOWN`. An unexpected follow-on failure
 is an error.
 

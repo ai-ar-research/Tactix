@@ -12,16 +12,33 @@ cnf=build/release/examples/cnf
 
 ## Solve a SAT and an UNSAT formula
 
-```sh
-build/release/tactix "$cnf/random3sat-sat.cnf" > sat.out
-echo "$?"                             # 10
-sed -n '/^[sv] /p' sat.out             # s SATISFIABLE, followed by v lines
+The build generated the fixtures below. To write your own DIMACS CNF,
+start with `p cnf VARIABLES CLAUSES`. Each clause is a disjunction of
+signed literals, ending in `0`. The formula is the conjunction of the
+clauses. Here is `(x1 ∨ x2) ∧ ¬x1`.
 
-build/release/tactix "$cnf/tseitin-40.cnf"
-echo "$?"                             # 20
+```dimacs
+p cnf 2 2
+1 2 0
+-1 0
 ```
 
-Tactix reads DIMACS CNF and accepts `.gz` and `.xz` inputs. The `s` line gives
+Capture the solver's exit status explicitly. This also works in a shell
+running with `set -e`, because the SAT and UNSAT codes are nonzero.
+
+```sh
+status=0
+build/release/tactix "$cnf/random3sat-sat.cnf" > sat.out || status=$?
+test "$status" -eq 10
+sed -n '/^[sv] /p' sat.out
+
+status=0
+build/release/tactix "$cnf/tseitin-40.cnf" || status=$?
+test "$status" -eq 20
+```
+
+Tactix reads DIMACS CNF. For `.gz` or `.xz` input it uses the corresponding
+`gzip` or `xz` command. The `s` line gives
 the status. On SAT, the `v` lines list signed DIMACS literals, ending with
 `0`. A positive literal sets its variable true and a negative one sets it
 false. Use `-q` to hide most of the `c` comment lines.
@@ -33,7 +50,10 @@ false. Use `-q` to hide most of the `c` comment lines.
 | `s UNKNOWN` | 0 | The run stopped without an answer. |
 
 A frontend error, such as an invalid input file, can also print `s UNKNOWN`
-and exit with code 1. Look at stderr for the cause. See
+and exit with code 1. Look at stderr for the cause. In a batch, dispatch on
+the exact solver exit code. A result without an UNSAT verdict can leave
+a partial proof file. Use the verdict and independent check to decide
+whether to count a certificate. See
 [reproducing a run](reference/experiments.md#time-limits) for wall-clock limits.
 
 ## Check a model
@@ -44,16 +64,20 @@ Pass the original CNF and the saved solver output to the [model checker](../tool
 python3 tools/fuzz/checkmodel "$cnf/random3sat-sat.cnf" sat.out
 ```
 
-A valid assignment prints a line beginning with `checkmodel: OK` and exits 0.
+The checker reads the `v` lines and tests the clauses in the supplied CNF.
+A valid assignment prints `checkmodel: OK` and exits 0. Use the uncompressed
+CNF from the same run. An assignment can satisfy more than one formula, so
+keep the input and output paired.
 
 ## Generate a proof
 
-Give the solver a second path to save a proof on UNSAT. This fixture takes
-the pseudo-Boolean proof route.
+Give the solver a second path to save a proof on UNSAT. With the shipped
+defaults this fixture takes the pseudo-Boolean proof route.
 
 ```sh
-build/release/tactix "$cnf/tseitin-40.cnf" tseitin.proof
-echo "$?"                             # 20
+status=0
+build/release/tactix "$cnf/tseitin-40.cnf" tseitin.proof || status=$?
+test "$status" -eq 20
 ```
 
 Look for `s UNSATISFIABLE` and `c proof-route pbp` in the output.
@@ -61,9 +85,11 @@ Look for `s UNSATISFIABLE` and `c proof-route pbp` in the output.
 ## Check a proof
 
 The complete checker setup targets Linux x86-64. A fresh setup needs
-network access, Git, a C compiler, Make, and Lean's `lake` to build
-Trestle. It downloads pinned sources and a prebuilt VeriPB executable, then
-runs checker self-tests. You can solve and generate a proof on another
+network access, Git, a C toolchain, Make, Python 3, and Lean's `lake` to build
+Trestle. It fetches the pinned checker sources and the Lean build cache.
+If the VeriPB executable and its archive are both absent, the
+[competition-archive fetcher](../tools/solvers/fetch-winners.sh) also needs
+`curl`, `xz`, and `tar`. It retrieves VeriPB from the LymphoSAT package. You can solve and generate a proof on another
 platform and copy the CNF and proof to the checker machine. Model checking
 uses Python and needs no external checker setup.
 
@@ -72,9 +98,16 @@ tools/checkers/setup.sh
 python3 tools/bench/proof_oracle.py check "$cnf/tseitin-40.cnf" tseitin.proof
 ```
 
-A checked proof prints `s VERIFIED UNSAT` and exits 0. Give both model and
-proof checkers the uncompressed DIMACS input, even if the solver read a
-compressed copy.
+A successful setup includes `RAT self-test OK`, `PBP self-test OK`, and
+`DSR self-test OK`. The separate Kissat integration self-test may be
+skipped if Kissat is absent. The proof command prints `s VERIFIED UNSAT`
+and exits 0 when the proof checks.
+
+Use plain DIMACS with one correct header, literal numbers within the
+declared range, and a zero after every clause. The solver tolerates some
+deviations, such as an inaccurate clause count or a missing final zero.
+A `FAIL: cnf` checker message indicates the input could not be prepared
+for checking. Fix the input and regenerate the certificate for that file.
 
 ## Proof format reference
 
