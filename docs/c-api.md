@@ -57,26 +57,37 @@ state requirements. To add clauses or change assumptions between solves, use
 
 ## Find and apply rules
 
-Rule IDs are assigned by the build. Look up names with `tactix_rule_count`
-and `tactix_rule_name`, then use `tactix_rules_applicable` to see which IDs
-are legal in the current state. This fragment lists the applicable rules
-and the first few choices for each. Run it after adding all input.
+Rule IDs are assigned by the build. To find a rule by name, scan the IDs
+from zero to `tactix_rule_count() - 1` with `tactix_rule_name`. After adding
+all input, use `tactix_rules_applicable` to list the rules you can run in
+the current state.
 
 ```c
 int capacity = tactix_rule_count();
 int ids[capacity];
 int count = tactix_rules_applicable(solver, ids, capacity);
-for (int i = 0; i < count; ++i) {
-    uint64_t instances[8];
-    int n = tactix_rule_instances(solver, ids[i], instances, 8);
-    if (n > 0)
-        printf("%s (ID %d): %d choices shown\n", tactix_rule_name(ids[i]), ids[i], n);
-}
+for (int i = 0; i < count; ++i)
+    printf("%d %s\n", ids[i], tactix_rule_name(ids[i]));
 ```
 
-Use `tactix_apply` for a rule's standard choice or `tactix_apply_instance`
-for an enumerated choice such as `instances[0]` above. Apply a payload before
-changing the solver state.
+Use `tactix_apply` to let the solver choose how to apply a rule. For explicit
+control, `tactix_rule_instances` fills a buffer with choices encoded as
+`uint64_t` values. The encoding depends on the rule. For `Decide`, each
+value encodes a signed DIMACS literal. For example, `TACTIX_LIT_INSTANCE(-2)`
+means to branch by setting `x2` false. For `Restart`, the value is the
+decision level to keep.
+
+With the ID of `Decide` in `decide_id`, this fragment asks for up to eight
+branch choices and applies the first one returned.
+
+```c
+uint64_t branch_choices[8];
+int num_choices = tactix_rule_instances(solver, decide_id, branch_choices, 8);
+if (num_choices > 0)
+    return tactix_apply_instance(solver, decide_id, branch_choices[0]);
+```
+
+Use the returned value with the same rule before changing the solver state.
 A rule call returns `0` for progress, `1` for no change, `2` for a conflict,
 `10` for SAT, `20` for UNSAT or `-1` for a declined request. See the
 [rule and instance contracts](../include/tactix.h#L411-L446) and the

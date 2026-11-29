@@ -1,23 +1,89 @@
 # Write a strategy
 
-Start with a few rules at the root (decision level 0), then call
-`tactix_solve` to finish with the built-in strategy. The
-[cruxmiter program](../src/strategy/presets/cruxmiter.c) propagates units,
-alternates `Congruence` and `Substitute` to merge equivalent circuit signals,
-then tries `Backbone` to find forced literals. Its
-[command-line client](../examples/cruxmiter_policy.c) handles input and uses
-this handoff:
+A Tactix strategy decides which rules to run and when. You can control the
+solver at several levels.
+
+- [Customize the opening](#customize-the-opening) by running your own rules
+  at the root (decision level 0), then using `tactix_solve` to finish.
+- [Interleave inprocessing with CDCL](#interleave-inprocessing-with-cdcl) by
+  running built-in conflict-driven clause learning in episodes and doing
+  your own simplification between them.
+- [Drive search rule by rule](#schedule-search-and-root-work) to choose
+  decisions, propagation, conflict analysis, restarts and root work yourself.
+
+## Customize the opening
+
+Use the [C API](c-api.md#find-and-apply-rules) to find and run rules at the
+root. Propagate new units as you go, return any verdict the opening finds,
+and call `tactix_solve` if the formula is still undecided. Use
+`tactix_set_default_option` to configure the built-in strategy before the
+handoff.
+
+For multiplier miters, cruxmiter uses `Congruence` and `Substitute` to merge
+equivalent signals, then tries `Backbone` to find forced literals. The
+handoff looks like this in the [cruxmiter client](../examples/cruxmiter_policy.c).
 
 ```c
 result = cruxmiter_run(&program, solver, NULL, NULL, stdout);
 if (result == CRUXMITER_HANDOFF) result = tactix_solve(solver);
 ```
 
-For your own opening, find rules by name with the [C API](c-api.md#find-and-apply-rules).
-Use `tactix_apply` at the root, propagate any new units, and pass a terminal
-answer back to the caller. Call `tactix_solve` when the opening is done and
-the formula is still undecided. Use `tactix_set_default_option` to configure
-the built-in strategy before handing over.
+For a different opening, the [pigeonhole strategy](../examples/php_er_policy.cpp)
+uses [extension variables and local queries](extended-resolution.md) before
+handing off.
+
+## Interleave inprocessing with CDCL
+
+Use `tactix_cdcl_run` when you want built-in search with your own
+inprocessing schedule. A return of `0` leaves the solver at a propagated
+root. Choose which simplification rules to run there, then start the next
+episode. Learned clauses and search schedules carry over.
+
+This example tries `Vivify` between episodes of up to 100 conflicts.
+`vivify_id` is the rule ID looked up by name. The session starts at level 0.
+
+```c
+int solve_with_vivify(tactix *solver, int vivify_id) {
+    tactix_cdcl *search = tactix_cdcl_create(solver);
+    if (!search)
+        return -1;
+
+    int status;
+    while ((status = tactix_cdcl_run(solver, search, 100)) == 0) {
+        int result = tactix_apply(solver, vivify_id);
+        if (result == 10 || result == 20) {
+            status = result;
+            break;
+        }
+    }
+    tactix_cdcl_release(search);
+    return status;
+}
+```
+
+The [complete episode client](../tests/test_cdcl_search.c) runs both `Probe`
+and `Vivify` between episodes and shows how to vary the restart policy.
+See the [episode API](c-api.md#run-built-in-search-in-episodes) for stopping
+conditions and settings.
+
+## Schedule search and root work
+
+Drive the solver one rule at a time when your strategy needs to choose
+branching literals, manage learned clauses or set its own restart schedule.
+Use `tactix_rules_applicable` to find legal rules for the current state and
+choose what to run next.
+
+- If a conflict is pending, run `ConflictAnalysis` to learn a clause and
+  backjump, or to conclude UNSAT at the root.
+- If there is no pending conflict, run `Propagate` to a fixpoint before
+  using `Decide` again. Propagation can record the next conflict.
+- A full `Restart` keeps level 0. A partial `Restart` instance keeps the
+  trail through a positive decision level so search can continue there.
+  See the [restart payload contract](../include/tactix.h#L11-L18).
+- Run root-only simplification and `Walk` at level 0. After a full restart,
+  propagate pending units and check rule applicability before doing root
+  work. Startup refutations have tighter preconditions and need the
+  original input. See [startup refutations](extended-resolution.md#startup-refutations).
 
 ## Run the teaching examples
 
@@ -30,7 +96,7 @@ cmake --build --preset release --target demo1_dpll
 build/release/examples/demo1_dpll      # demo1_dpll OK
 ```
 
-Read the examples in this order as you take over more of the search.
+Read the examples in this order to see how the search loop grows.
 
 1. [DPLL](../examples/demo1_dpll.c) branches, propagates, handles conflicts,
    and tries to discard learned clauses after each conflict. The
@@ -45,26 +111,6 @@ Read the examples in this order as you take over more of the search.
    adds the root work and search schedule of the built-in strategy using the
    public API. Its [CLI wrapper](../examples/default_strategy/main.c)
    builds as `tactix-default`.
-
-## Schedule search and root work
-
-- If a conflict is pending, run `ConflictAnalysis` to learn a clause and
-  backjump, or to conclude UNSAT at the root.
-- If there is no pending conflict, run `Propagate` to a fixpoint before
-  using `Decide` again. Propagation can record the next conflict.
-- A full `Restart` keeps level 0. A partial `Restart` instance keeps the
-  trail through a positive decision level so search can continue there.
-  See the [restart payload contract](../include/tactix.h#L11-L18).
-- Run root-only simplification and `Walk` at level 0. After a full restart,
-  propagate pending units and check rule applicability before doing root
-  work. Startup refutations have tighter preconditions and need the
-  original input. See [startup refutations](extended-resolution.md#startup-refutations).
-
-To alternate custom root work with built-in CDCL, use
-[search episodes](c-api.md#run-built-in-search-in-episodes). For an opening
-that defines useful variables, see the
-[pigeonhole strategy](../examples/php_er_policy.cpp) and
-[extension-variable guide](extended-resolution.md).
 
 ## Build your own strategy
 
