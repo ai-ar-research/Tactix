@@ -50,16 +50,26 @@ LD_LIBRARY_PATH="$PWD/build/ipasir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" ./queri
 ```
 
 The program prints one UNSAT line and one SAT line. `ipasir_solve` returns
-`20` for UNSAT, `10` for SAT and `0` when it returns no answer. Read failed
-assumptions after UNSAT and model values after SAT, before changing the input
-or solving again. Assumptions are consumed by each solve, so the second query
-adds `-1` again. Clauses remain in the session. In the first query, removing
-either assumption makes the formula satisfiable, so both are in the core.
-A core is a subset of the assumptions that still makes the permanent clauses
-UNSAT. It can contain assumptions that a smaller core would omit. The default
-extraction budget is zero, which returns the full set of distinct original
-assumptions. A positive `tactix_ipasir_set_core_budget` enables an attempt to
-extract a smaller certified subset.
+`20` for UNSAT, `10` for SAT and `0` when it returns no answer. A started
+query consumes its assumptions, even if interrupted. The second query
+therefore adds `-1` again. Permanent clauses remain in the session.
+
+Read `ipasir_val` after SAT and `ipasir_failed` after UNSAT. Read them before
+the next successful `ipasir_add` or `ipasir_assume`, or before another solve.
+Use the exact signed assumption in `ipasir_failed`, such as `-2`. Both
+getters return zero without a result of the corresponding kind. An
+interrupted query leaves no current result.
+
+## Interpret the failed assumptions
+
+A core is a subset of the assumptions that, together with the permanent
+clauses, is unsatisfiable. The default extraction budget is zero. At that
+budget Tactix reports the full set of signed assumptions, even if the clauses
+already contradict each other. Repeated copies of one literal count once.
+Opposite signs count as two assumptions. In this example both assumptions
+happen to be necessary, but the default `ipasir_failed` answers do not
+establish necessity. A positive `tactix_ipasir_set_core_budget` allows Tactix
+to try to extract a smaller subset and produce a proof for it.
 
 ## Tactix extensions
 
@@ -73,6 +83,21 @@ operations. The client examples show how each operation fits into a session.
 | Choose a strategy for a query | Select a built-in name with `tactix_ipasir_set_strategy_name` or install a callback with `tactix_ipasir_set_strategy`. For manual control, use `tactix_ipasir_begin`, `tactix_ipasir_next` and `tactix_ipasir_finish` with the borrowed rule API view. [Contract](../include/tactix_ipasir.h#L74) · [Named strategy client](../tests/test_ipasir_cruxmiter.c) · [Programmable client](../tests/test_ipasir_programmable.c) |
 | Simplify under assumptions | Set `tactix_ipasir_set_backtrackable_inprocessing(solver, 1)` to try one reversible simplification after propagating the assumptions. Custom strategies can call `BacktrackableSubsume`, `BacktrackableStrengthen` or `BacktrackableEliminate`. Backtracking past the supporting assignments restores affected clauses. [Contract](../include/tactix_ipasir.h#L88-L92) · [Reversible inprocessing client](../tests/test_ipasir_programmable.c) |
 
+### Minimize a core later
+
+Acquire the UNSAT result before advancing the session if you want to keep
+it. You can minimize it after other queries on the same live session as
+long as the permanent clauses have not changed and there is no pending input
+or assumption. Once the session is released, the result remains available
+for inspection and checking.
+
+Minimization tries dropping one assumption at a time and uses the session's
+selected strategy for each probe. A conclusive UNSAT probe licenses the
+deletion. An interrupted probe or an exhausted budget keeps the last
+certified subset and may leave minimization incomplete. A subset-minimal
+core has no single assumption you can drop while retaining UNSAT and
+holding the specified context fixed.
+
 ### Check a saved query
 
 Let `prefix` be the path returned by `tactix_ipasir_result_bundle` on an owned
@@ -81,10 +106,12 @@ and all its assumptions as unit clauses. Check a SAT result with
 `tools/fuzz/checkmodel` and `prefix.model`. For UNSAT, give the CNF and
 `prefix.proof` to the [proof checker](cli.md#check-a-proof).
 
-When Tactix publishes a smaller core with its own evidence, check
-`prefix-core.cnf` against `prefix-core.proof`. That CNF contains the
-permanent clauses and only the certified core assumptions as units.
-The full query proof suffices when the core is the full assumption set.
+Every published extracted core smaller than the full assumption set has
+a `prefix-core.cnf` and `prefix-core.proof` pair. The manifest labels it
+`licensed-subset`. Check that pair to verify the smaller core. Its CNF
+contains the permanent clauses and only the core assumptions as units.
+For a full-set core, check the original query pair. Tactix produces the
+certificates, and you run the external checker to verify them.
 Core minimization can hold some assumptions fixed. An empty minimized core
 then proves the permanent clauses together with those fixed assumptions UNSAT.
 The JSON manifest records member hashes and a separate hash of the exact
