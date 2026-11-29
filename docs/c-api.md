@@ -134,14 +134,22 @@ the [extension guide](extended-resolution.md) for defining new variables.
 
 Create a handle with `tactix_cdcl_create`. Each `tactix_cdcl_run` starts
 at level 0 and runs built-in CDCL up to a verdict, a conflict limit, a
-scheduled restart or an inprocessing boundary. A return of `0` leaves a
-propagated root where you can do your own work before the next episode.
-Search schedules carry across episodes.
+scheduled restart or a point where built-in inprocessing would run. A
+return of `0` leaves a propagated root. The episode API returns the same
+code for these boundaries and gives no separate stop reason. A due
+inprocessing pass is skipped and its schedule advances, so you can resume
+even if you do no work there.
+
+Search schedules carry across episodes. Start the next episode at level 0.
+The episode can propagate pending units at entry, but it rejects a recorded
+unresolved conflict. If your rule returned `2`, handle the conflict before
+resuming. The API also rejects incremental sessions and handles from another
+solver.
 
 Use `tactix_cdcl_set` for options such as `restart.policy` with value `"2"`
 for Luby restarts. Release the handle with `tactix_cdcl_release` when done.
-See the [episode contract](../include/tactix.h#L388-L406) for settings and
-state requirements.
+See [how to find and set configuration keys](reference/configuration.md)
+and the [episode contract](../include/tactix.h#L388-L406).
 
 ## Set per-rule parameters
 
@@ -150,4 +158,6 @@ budget, size limit or other typed settings, configure an online program with
 `tactix_online_configure` and run it with `tactix_online_advance`. Each
 `tactix_online_step` names a rule and can select parameters and instances.
 See the [step fields](../include/tactix.h#L1759-L1820) and
-[online program calls](../include/tactix.h#L1870-L1876).
+[online program calls](../include/tactix.h#L1870-L1876). The [BVE examples](reference/inprocessing.md)
+show the canonical choice, a selected variable, and an application with its
+own limits.

@@ -17,7 +17,8 @@ Use the [C API](c-api.md#find-and-apply-rules) to find and run rules at the
 root. Propagate new units as you go, return any verdict the opening finds,
 and call `tactix_solve` if the formula is still undecided. Use
 `tactix_set_default_option` to configure the built-in strategy before the
-handoff.
+handoff. See the [configuration reference](reference/configuration.md) for
+names, values and how to confirm what the solver used.
 
 For multiplier miters, cruxmiter uses `Congruence` and `Substitute` to merge
 equivalent signals, then tries `Backbone` to find forced literals. The
@@ -39,10 +40,13 @@ inprocessing schedule. A return of `0` leaves the solver at a propagated
 root. Choose which simplification rules to run there, then start the next
 episode. Learned clauses and search schedules carry over.
 
-This example tries `Vivify` between episodes of up to 100 conflicts.
-`vivify_id` is the rule ID looked up by name. The session starts at level 0.
-`Vivify` can be skipped if its guard fails or there is nothing to simplify.
-A refutation found by `Vivify` at the root returns `20`.
+This example tries `Vivify` at each return to the root, including when the
+episode reaches the 100-conflict cap. A restart or due inprocessing pass
+can end the episode sooner. Look up `vivify_id` by name and start with a
+plain session at level 0. This loop can continue if `Vivify` is inapplicable
+or has nothing to simplify. The rule reports a root refutation as `20`.
+If you substitute a rule that returns `2`, resolve its recorded conflict
+before restarting search.
 
 ```c
 int solve_with_vivify(tactix *solver, int vivify_id) {
