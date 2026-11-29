@@ -32,7 +32,7 @@ Python's default incremental session uses that IPASIR frontend. For
 a CLI baseline, run `tactix` directly. The
 [`tactix-default` example](../../examples/default_strategy/main.c) is a C
 implementation of the policy with CLI-style setup. Its `--reference`
-option calls `tactix_solve` instead of running the C policy. Name the
+option calls the built-in `tactix_solve`. Name the
 actual entry point in your results. For a library ablation, compare two
 clients with matching setup and change the specific policy you want to test.
 
@@ -57,9 +57,8 @@ Time independent checking separately, from preparing the checker input
 through elaboration and the final check. Report the route with each time,
 or break down summaries by route. Use the [route mapping](proofs.md) to
 compare the solver and checker labels. A mismatch after applying that
-mapping warrants investigation before scoring a run. Describe the checker
-pipeline you actually used rather than attributing its entire time or
-trusted boundary to the final checker.
+mapping warrants investigation before scoring a run. Describe the whole checker
+pipeline and identify its final checker.
 
 PAR-2 is the mean per-instance cost. Use the measured time for a solved
 instance and twice the cutoff for an unsolved one. Specify whether a solve

@@ -120,8 +120,9 @@ regenerate the certificate for that file.
   The [proof oracle](../tools/bench/proof_oracle.py) detects the proof format
   and uses VeriPB and CakePB for PBP, or drat-trim and CakeLPR or dsr-trim
   and Trestle for DSR.
-- A startup counting refutation can require PBP. With `--dsr`, a second
-  solve produces the DSR certificate. See the [checking pipeline and
+- Automatic mode can change format within one solve. Fixed `--dsr` skips
+  wide startup parity refutations and can require a second solve to
+  certify a startup counting refutation. See the [checking pipeline and
   follow-on behavior](reference/proofs.md).
 - Try a native DSR proof and its checker with the
   [pigeonhole fixture](../examples/cnf/README.md#try-them).

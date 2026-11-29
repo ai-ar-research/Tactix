@@ -35,10 +35,13 @@ result = cruxmiter_run(&program, solver, NULL, NULL, stdout);
 if (result == CRUXMITER_HANDOFF) result = tactix_solve(solver);
 ```
 
-The handoff continues with the current formula and the default strategy's
-remaining eligible work. Original-input refutations have their own window.
-An ordinary rule application such as `Congruence` closes that window, so do
-original-input checks first when they are part of your experiment.
+The handoff continues from the formula your opening leaves behind and can
+still run ordinary preprocessing and later inprocessing. Startup
+refutations have a narrower window. They check the original input before
+the rule schedule begins. On an undecided formula, inspecting status or
+applicability leaves that window open. Applying an ordinary rule, including
+`Propagate` when it applies, closes it. Run the original-input checks first
+if you want them in both arms of an opening experiment.
 
 Cruxmiter enables `TACTIX_GUIDANCE_NATIVE` before running its opening. This
 updates the built-in branching queue and scores as public rules fix, retire
@@ -181,7 +184,10 @@ assignment against every original clause with the independent model checker.
 For UNSAT, attach a proof before reasoning and check the resulting
 certificate. Specialized actions may require a certain mode. For example,
 the [wide startup parity action](../include/tactix.h#L618-L621) needs the
-pseudo-Boolean path. Check the action's state and proof requirements before
-selecting it. A rejected attachment returns an error, and a later proof I/O
-failure can terminate a plain C run. Treat a checker failure as a failed
-verification.
+pseudo-Boolean path. If fixed DSR needs a
+[counting follow-on](reference/proofs.md#fixed-dsr-and-startup-counting),
+the checked proof certifies the original formula via that second solve.
+Use automatic or PBP output to capture the custom startup counting
+refutation itself. A rejected attachment returns an error, and a later
+proof I/O failure can terminate a plain C run. Treat a checker failure as
+a failed verification.

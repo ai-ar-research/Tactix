@@ -69,7 +69,9 @@ already contradict each other. Repeated copies of one literal count once.
 Opposite signs count as two assumptions. In this example both assumptions
 happen to be necessary, but the default `ipasir_failed` answers do not
 establish necessity. A positive `tactix_ipasir_set_core_budget` allows Tactix
-to try to extract a smaller subset and produce a proof for it.
+to try to extract a smaller subset and produce a proof for it. That
+setting limits internal extraction work in ticks. Core minimization has
+a separate budget in whole solver queries.
 
 ## Tactix extensions
 
@@ -99,6 +101,14 @@ core has no single assumption you can drop while retaining UNSAT and
 holding the specified context fixed.
 
 ### Check a saved query
+
+The experimental IPASIR frontend writes a bundle as part of every completed
+SAT or UNSAT query, with automatic proof-format selection for refutations.
+It creates a session directory under `TMPDIR`, or under `/tmp` when that
+variable is unset. Include bundle I/O and temporary storage in measurements.
+The session retains its published files until release, and an owned result
+keeps its own files alive after that. A failure to publish the bundle
+can make the query return `0`.
 
 Let `prefix` be the path returned by `tactix_ipasir_result_bundle` on an owned
 result. The file `prefix.cnf` contains the permanent clauses at that query
