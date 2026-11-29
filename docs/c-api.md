@@ -140,12 +140,6 @@ a short **online program** with `tactix_online_configure` and run it with
 a rule, its typed parameters, optionally the instances to apply it to, and how
 often and how far to run it. `include/tactix.h` documents the fields.
 
-## Incremental solving
-
-Incremental solving through IPASIR, including certified results, core
-minimization and custom strategies per query, has its own guide:
-[incremental.md](incremental.md).
-
 ## Proofs and models
 
 The solver refuses (with -1) any rule that would be unsound in the current
