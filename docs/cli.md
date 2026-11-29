@@ -106,8 +106,10 @@ and exits 0 when the proof checks.
 Use plain DIMACS with one correct header, literal numbers within the
 declared range, and a zero after every clause. The solver tolerates some
 deviations, such as an inaccurate clause count or a missing final zero.
-A `FAIL: cnf` checker message indicates the input could not be prepared
-for checking. Fix the input and regenerate the certificate for that file.
+If the oracle reports a missing header, mismatched count, or other DIMACS
+error, it could not prepare the input. Depending on the proof route, the
+message can start with `FAIL: cnf` or `FAIL: route`. Correct the input and
+regenerate the certificate for that file.
 
 ## Proof format reference
 

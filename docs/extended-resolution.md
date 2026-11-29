@@ -39,15 +39,25 @@ variables. See the [extension contract](../include/tactix.h#L460-L478) and
 
 If learned clauses `h1 ∨ T` and `h2 ∨ T` share a tail `T`, define
 `z ↔ (¬h1 ∨ ¬h2)` and replace the pair with `¬z ∨ T`. Reusing the same
-definition across several tails can save clauses.
+definition across several tails can save clauses. With a fresh definition,
+the first pair saves one clause and costs three defining clauses, a net
+increase of two clauses before other simplification.
 
 The CLI uses `--er=auto` by default. Try `--er` for eager definitions or
 `--er=off` to disable them. Library clients can set `TACTIX_CONFLICT_ER` to
 `"auto"`, `"eager"` or `"off"` with `tactix_set_default_option`.
-A custom strategy can factor a pair at a propagated root with
-`tactix_factor_learned_pair`, or register an extension and reuse it with
-`tactix_factor_learned_pair_with_extension`.
-See the [learned-pair contracts](../include/tactix.h#L480-L501).
+At a propagated sparse root, `tactix_factor_learned_pair` takes two live
+learned clauses of at least three literals each. Supply the two heads and
+their shared tail of at least two literals. The source literals must all
+be unassigned. The explicit call checks that the rewrite is valid.
+Your strategy decides whether its cost is worthwhile.
+
+Use `tactix_define_conflict_extension` if you also want conflict analysis
+to use the new definition. To rewrite a pair with an existing definition,
+pass its variable to `tactix_factor_learned_pair_with_extension`. That call
+looks for all three live defining clauses, including when they came from
+an ordinary OR definition. See the
+[learned-pair contracts](../include/tactix.h#L480-L501).
 
 ## Factor XOR and if-then-else gates
 
@@ -56,7 +66,8 @@ For example, `(a ∨ b ∨ R)` and `(¬a ∨ ¬b ∨ R)` become `(z ∨ R)` with
 `z ↔ (a ⊕ b)`. Sharing that definition across several pairs can repay
 the four defining clauses.
 
-FX is enabled in the CLI. Set `TACTIX_FACTOR_FX=0` to disable it, or set
+FX is enabled in the CLI. Prefix the command with `TACTIX_FACTOR_FX=0`
+to disable it, or set
 `TACTIX_FACTOR_FX` to `"1"` with `tactix_set_default_option` or
 `tactix_ipasir_set_default_option` to enable it in a library client.
 
@@ -70,18 +81,33 @@ FX is enabled in the CLI. Set `TACTIX_FACTOR_FX=0` to disable it, or set
 
 Use [`TACTIX_ONLINE_PARAMETERS_FACTOR_FX`](../include/tactix.h#L754)
 to set [per-rule parameters](c-api.md#set-per-rule-parameters) for individual
-`Factor` steps, or call
-[`tactix_factor_fx`](../include/tactix.h#L510-L516) for one attempt.
+`Factor` steps. For a single attempt, call
+[`tactix_factor_fx`](../include/tactix.h#L510-L516) with `TACTIX_FX_XOR` or
+`TACTIX_FX_ITE`. Pass the DIMACS number of an existing unassigned variable
+to guide which gate to look for, and a positive work allowance. The call
+allocates the new variable if factoring succeeds and returns `-1` if it
+cannot publish a candidate.
 
 ## Ask a local query
 
 Call `tactix_regions_begin` before defining variables to capture their
 defining clauses. Register a set of variables with `tactix_region_add`, then
 use `tactix_region_apply` to query it now or `tactix_region_queue` to run the
-query at the next solve. `Probe` uses unit propagation over live clauses.
-`Sweep` uses bounded CDCL over captured definitions. Refuting a literal adds
-its negation as a root unit. See the
-[region contracts](../include/tactix.h#L518-L546).
+query at the next solve. Both look for a contradiction after assuming the
+chosen literal, using root facts already known outside the region.
+
+- Regional `Probe` uses unit propagation on live clauses whose unfixed
+  variables lie in the region. Pass `0` as its work argument.
+- Regional `Sweep` can use CDCL on the captured defining clauses whose
+  unfixed variables lie in the region. To limit that search, pass a
+  positive work allowance.
+
+A contradiction can establish the negated literal as a new root unit.
+An inconclusive or budget-limited query leaves the unit unproved. For
+example, with `(¬x1 ∨ x2) ∧ (¬x1 ∨ ¬x2)` loaded, a regional `Probe`
+of `x1` in `{x1, x2}` derives `¬x1`. See the
+[region contracts](../include/tactix.h#L518-L546) and the
+[Probe and Sweep comparison](../tests/test_region_program.cpp#L16-L30).
 
 ## Startup refutations
 
@@ -90,11 +116,26 @@ emit a pseudo-Boolean proof. Try the [Tseitin fixture](cli.md#generate-a-proof)
 for a parity refutation. Custom strategies can use the corresponding
 [`Lucky` instances](../include/tactix.h#L607-L616) at startup.
 
-| Method | When it helps | Setting |
+| Method | When it helps | Option and `Lucky` instance |
 | --- | --- | --- |
-| Matching counts | More disjoint demands than at-most-one pools that can meet them | `TACTIX_STARTUP_MATCHING_COUNT` |
-| Parity | Complete XOR encodings whose sum is inconsistent | `TACTIX_PARITY_REFUTATION_MAXIMUM_ARITY` accepts 2–16, with CLI default 8 and library default 4. Above 8, use uniform-width clauses and either PBP or no proof output. |
-| Affine quotient | Groups of variables with two distinct residual formulas, yielding a smaller parity system | `TACTIX_STARTUP_AFFINE_QUOTIENT` |
+| Matching counts | More independent demands than pools that can each supply one true literal | `TACTIX_STARTUP_MATCHING_COUNT`, `TACTIX_LUCKY_STARTUP_MATCHING_COUNT` |
+| Parity | Complete XOR encodings whose sum is inconsistent | `TACTIX_PARITY_REFUTATION_MAXIMUM_ARITY`, `TACTIX_LUCKY_STARTUP_PARITY` |
+| Affine quotient | Groups of variables with two distinct residual formulas, yielding a smaller parity system | `TACTIX_STARTUP_AFFINE_QUOTIENT`, `TACTIX_LUCKY_STARTUP_AFFINE_QUOTIENT` |
+
+A matching demand is a clause that needs at least one true literal. In the
+[caller-selected matching check](../include/tactix.h#L623-L638), the remaining
+demands use distinct variables after removing root-false literals. The
+pools partition their literals. Each pair in a pool must conflict by unit
+propagation on the original unit and binary clauses.
+
+Parity arity counts variables in one XOR equation. Automatic recognition
+accepts maximum arities from 2 to 16, with CLI default 8 and library default
+4. For discovery above 8, all non-unit input clauses must have the same
+width and the run needs a PBP-capable route or no proof output. Fixed DSR
+continues without the wide startup refutation. The
+[caller-selected parity action](../include/tactix.h#L640-L650) can validate
+explicit equation variable sets of up to 24 variables. It is a separate
+way to supply the candidates.
 
 Matching counts and affine quotient are enabled in the CLI and disabled by
 default in the library. Set the corresponding option to `0` to disable it
