@@ -72,9 +72,7 @@ each one:
   programs (`tactix_online_<rule>_parameters`, selected by
   `TACTIX_ONLINE_PARAMETERS_*`).
 - [`src/rules/registry.cpp`](../src/rules/registry.cpp) fixes the order of the
-rule ids.
-- [`include/tactix_ipasir.h`](../include/tactix_ipasir.h) has the incremental
-  session, its query views and the switch for backtrackable inprocessing.
+  rule ids.
 
 | Group | Rules |
 |---|---|
@@ -144,20 +142,9 @@ often and how far to run it. `include/tactix.h` documents the fields.
 
 ## Incremental solving
 
-[`tactix_ipasir.h`](../include/tactix_ipasir.h) extends the standard IPASIR
-interface ([`ipasir.h`](../include/ipasir.h)) with programmable sessions. A
-session keeps one solver across queries with new clauses and assumptions, and a
-custom strategy can drive each query with the same rule calls as above. The
-[Python API](../python/README.md) wraps these sessions.
-
-Normally, simplification under assumptions is unsafe, because the next query
-may drop them. `tactix_ipasir_set_backtrackable_inprocessing(session, 1)` lets
-the solver simplify anyway, in a form it can undo. After propagating a query's
-assumptions, it tries one subsumption, strengthening or elimination step at
-that level, and puts the affected clauses back when it later backtracks below
-the assignments they relied on. Custom strategies can request the same steps as
-`BacktrackableSubsume`, `BacktrackableStrengthen` and `BacktrackableEliminate`.
-Passing 0 turns the automatic attempt off.
+Incremental solving through IPASIR, including certified results, core
+minimization and custom strategies per query, has its own guide:
+[incremental.md](incremental.md).
 
 ## Proofs and models
 
