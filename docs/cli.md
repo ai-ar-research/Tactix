@@ -38,8 +38,8 @@ test "$status" -eq 20
 ```
 
 Tactix reads DIMACS CNF. For `.gz` or `.xz` input it uses the corresponding
-`gzip` or `xz` command. The `s` line gives
-the status. On SAT, the `v` lines list signed DIMACS literals, ending with
+`gzip` or `xz` command. The `s` line gives the status. On SAT, the
+`v` lines list signed DIMACS literals, ending with
 `0`. A positive literal sets its variable true and a negative one sets it
 false. Use `-q` to hide most of the `c` comment lines.
 
@@ -54,7 +54,7 @@ and exit with code 1. Look at stderr for the cause. In a batch, dispatch on
 the exact solver exit code. A result without an UNSAT verdict can leave
 a partial proof file. Use the verdict and independent check to decide
 whether to count a certificate. See
-[reproducing a run](reference/experiments.md#time-limits) for wall-clock limits.
+[time limits](#time-limits) for wall-clock limits.
 
 ## Check a model
 
@@ -89,9 +89,10 @@ network access, Git, a C toolchain, Make, Python 3, and Lean's `lake` to build
 Trestle. It fetches the pinned checker sources and the Lean build cache.
 If the VeriPB executable and its archive are both absent, the
 [competition-archive fetcher](../tools/solvers/fetch-winners.sh) also needs
-`curl`, `xz`, and `tar`. It retrieves VeriPB from the LymphoSAT package. You can solve and generate a proof on another
-platform and copy the CNF and proof to the checker machine. Model checking
-uses Python and needs no external checker setup.
+`curl`, `xz`, and `tar`. It retrieves VeriPB from the LymphoSAT package.
+You can solve and generate a proof on another platform and copy the CNF
+and proof to the checker machine. Model checking uses Python and needs
+no external checker setup.
 
 ```sh
 tools/checkers/setup.sh
@@ -111,22 +112,161 @@ error, it could not prepare the input. Depending on the proof route, the
 message can start with `FAIL: cnf` or `FAIL: route`. Correct the input and
 regenerate the certificate for that file.
 
+### What the proof checker verifies
+
+The [proof oracle](../tools/bench/proof_oracle.py) selects a checker from the
+proof file's contents. The solver and oracle use different names for the
+clausal routes.
+
+Deletion substitution redundancy (DSR) records clause additions and deletions.
+A substitution witness tells the checker how an assignment can be mapped to
+satisfy an added clause while preserving satisfiability. Linear substitution
+redundancy (LSR) adds hints the checker can follow. DRAT and LRAT are related
+clausal formats, with LRAT supplying explicit hints. Pseudo-Boolean proofs
+reason with integer inequalities over Boolean variables.
+
+| Solver's `c proof-route` | Oracle's `c route` | Elaboration | Final checker |
+| --- | --- | --- | --- |
+| `dsr-cake_lpr` | `drat` | Translate DSR without witnesses to DRAT, then use drat-trim to produce LRAT | CakeLPR |
+| `dsr-trestle` | `dsr` | Use dsr-trim to produce LSR and expand binary LSR to text when needed | Trestle (`srcheck`) |
+| `pbp` | `pbp` | Use VeriPB to produce a kernel proof | CakePB |
+
+`s VERIFIED UNSAT` means the selected pipeline accepted a refutation of
+the clauses in your original CNF. It checks a reformatted copy of those
+clauses. For example, it can remove comments or declare one unused variable
+when the header declares zero. It preserves each clause and literal in order.
+
+The final checker is the logical acceptance step. For example, the wrapper
+can adjust LRAT hints for repeated input literals, and CakeLPR checks the
+adjusted proof. When identifying the trusted components for an artifact,
+include the final checker's executable and input readers, the wrapper's
+reformatting of the original CNF, and its interpretation of the checker's
+verdict. The elaborator supplies the evidence the final checker consumes.
+In the PBP route, VeriPB runs in CNF mode and CakePB reads the CNF and the
+elaborated proof. The wrapper supplies DIMACS to both tools.
+
+For an artifact, record the checker revisions and patches as well as the
+CNF and proof hashes. The [checker setup](../tools/checkers/setup.sh) pins
+a Trestle build with a [binary parser patch](../tools/checkers/patches/trestle-03ac9418-binary-lsr.patch)
+that delegates proof steps to Trestle's line checker. The ordinary witnessed
+route sends text LSR to that checker even when the solver writes binary DSR.
+
 ## Proof format reference
 
-- Automatic mode starts with binary DSR and switches to pseudo-Boolean proof
-  (PBP) when needed. `--dsr` and `--pbp` fix the format. Add `--no-binary`
-  for text DSR.
-- The [setup script](../tools/checkers/setup.sh) installs pinned checkers.
-  The [proof oracle](../tools/bench/proof_oracle.py) detects the proof format
-  and uses VeriPB and CakePB for PBP, or drat-trim and CakeLPR or dsr-trim
-  and Trestle for DSR.
-- Automatic mode can change format within one solve. Fixed `--dsr` skips
-  wide startup parity refutations and can require a second solve to
-  certify a startup counting refutation. See the [checking pipeline and
-  follow-on behavior](reference/proofs.md).
-- Try a native DSR proof and its checker with the
-  [pigeonhole fixture](../examples/cnf/README.md#try-them).
+Automatic mode starts with binary DSR when the destination supports it.
+Use `--dsr` or `--pbp` to fix the format. Add `--no-binary` for text DSR.
+A startup refutation written directly in PBP, a parity proof that has
+reached the DSR parity budget (10 MB by default), or an event that has no
+DSR spelling can switch the output to PBP for the rest of the run.
 
-Run `build/release/tactix --help` for options. See
-[advanced techniques](extended-resolution.md) for the ER and XOR/ITE
-factoring switches.
+### Fixed DSR and startup counting
+
+Fixed DSR skips startup parity refutations above the supported clausal
+width. The narrower `tseitin-40.cnf` fixture takes one solve in either
+mode. Automatic mode writes PBP and `--dsr` writes witness-free DSR.
+To try witnessed DSR, use the
+[pigeonhole fixture](../examples/cnf/README.md#try-them) with `--dsr`.
+
+Startup matching counts, count-preservation checks, and the affine
+quotient can find refutations that need PBP. If you require `--dsr` when
+this happens, the CLI solves the original formula again with the same
+strategy settings and startup counting disabled. Other settings such
+as extended resolution and XOR/ITE factoring carry over. This second
+solve supplies the DSR certificate. The CLI reports UNSAT once the second
+solve completes the proof. A non-quiet run prints `c follow-on` lines with
+the second solve's work and time. Measure total wall time around the
+command when comparing with automatic mode, with or without those lines.
+An interrupted follow-on yields `s UNKNOWN`. An unexpected follow-on failure
+is an error.
+
+If you attach proofs in a library client, see the
+[C API guide](c-api.md#attach-a-proof) for its follow-on settings.
+
+Run `build/release/tactix --help` for flags. The
+[CLI option parser](../src/main.cpp#L281) lists their accepted values, and
+the [advanced guide](extended-resolution.md) covers ER and XOR/ITE factoring.
+
+## Reproduce a solver run
+
+Record the Tactix revision and build, executable, input hash, arguments,
+`TACTIX_*` settings, and the resource limits used by your experiment. Record
+the proof mode and the checker versions when you collect certificates. Use
+the same hardware and wall-clock and memory limits across solvers. Keep
+solver output, verifier output, and failures with the timing data.
+
+### Settings and seeds
+
+`tactix` and the C library use the same default-policy engine. Their entry
+points choose different initial settings. The CLI enables XOR/ITE factoring,
+automatic extended resolution on learned clauses, startup matching counts,
+and the startup affine quotient. It considers startup parity equations of
+arity up to 8. The plain C library starts with those optional features
+disabled and a parity arity limit of 4. It also starts with all gate families
+available for bounded variable elimination. The CLI uses
+`TACTIX_BVE_GATES_DEFAULT`, which leaves out XOR recognition in that
+particular rule. The CLI defers some solver-state allocation until it is
+needed and sends structural provenance events to a discard sink. Pass
+`--structural-provenance=FILE` to retain them. See the
+[frontend setup](../src/main.cpp) and [feature guide](extended-resolution.md).
+
+Prefix a CLI command with a setting such as `TACTIX_FACTOR_FX=0` to
+disable XOR/ITE factoring for that run. A library client's
+`tactix_set_default_option` takes precedence over the environment for a
+supported setting. Pass `NULL` to remove the override. IPASIR's built-in
+strategy starts from library settings and uses
+`tactix_ipasir_set_default_option`. See the
+[C API guide](c-api.md#configure-the-built-in-strategy) for names and values.
+
+Python's default incremental session uses that IPASIR frontend. For a CLI
+baseline, run `tactix` directly. The
+[`tactix-default` example](../examples/default_strategy/main.c) is a C
+implementation of the policy with CLI-style setup. Its `--reference`
+option calls the built-in `tactix_solve`. Name the actual entry point in your
+results. For a library ablation, compare two
+clients with matching setup and change the specific policy you want to test.
+
+The built-in branching seed is 0. The CLI offers no option for that
+seed. Set `branching.random_seed` on the handle when you
+[configure CDCL episodes](c-api.md#configure-search-episodes). Always record any seeds controlled by your own code.
+Use `TACTIX_STRATEGY_CONFIG=1` on a non-quiet CLI run to print the default
+policy's configuration. Keep the `c strategy-config` line with the command
+and environment. Check repeatability on the exact build and mode you plan
+to report. Archive hashes of the proof files actually checked.
+
+### Measure solving and checking
+
+Run a **solver-only** comparison without certificate output, or a
+**certificate-producing** comparison with proof output enabled throughout.
+In the second comparison, time the complete solver command, including
+writing the proof and any [DSR follow-on](#fixed-dsr-and-startup-counting).
+Some proof modes also change which startup actions are available. A
+difference between the two wall times can include a different search.
+
+Time independent checking separately, from preparing the checker input
+through elaboration and the final check. Report the route with each time,
+or break down summaries by route. Use the
+[route mapping](#what-the-proof-checker-verifies) to compare the solver and
+checker labels. Investigate any mismatch before scoring the run. Describe
+the whole checker pipeline and identify its final checker.
+
+PAR-2 is the mean per-instance cost. Use the measured time for a solved
+instance and twice the cutoff for an unsolved one. Specify whether a solve
+requires successful verification. Keep timeouts and verification failures
+visible in the results. In a certificate-producing comparison, count the
+complete command against the solver cutoff. The follow-on timing in the
+solver log is useful for diagnosing that command's total cost. See the
+[benchmark tools](../tools/bench/README.md) for the repository runner.
+
+### Time limits
+
+Set a wall-clock limit outside the CLI. For example, with GNU `timeout`:
+
+```sh
+timeout 60s build/release/tactix formula.cnf > solver.out
+```
+
+On timeout, the wrapper normally exits 124. Record that separately from the
+solver's exit codes. Treat frontend and proof I/O errors as errors and keep
+stderr. Tactix handles SIGTERM and can report `s UNKNOWN` after an interrupted
+solve. A client implementing its own search schedule can also
+bound a [CDCL episode](c-api.md#run-built-in-search-in-episodes) in conflicts.

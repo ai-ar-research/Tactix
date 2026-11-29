@@ -1,15 +1,13 @@
 # Tactix documentation
 
-- [Run the solver](cli.md) on DIMACS files and check models or proofs.
-- [Embed Tactix in C or C++](c-api.md) and explore the public rules.
-- [Write a strategy](strategies.md) that chooses which rules to run.
-- [Reuse a solver across queries with IPASIR](incremental.md).
-
-## Go further
-
-- [Extension variables, factoring, local queries and startup refutations](extended-resolution.md)
-- [Prompt template for designing and evaluating a strategy with AI](ai-strategy-prompt.md)
-- [Configure Tactix](reference/configuration.md) and [apply an inprocessing rule](reference/inprocessing.md)
-- [Proof checking and reproduction](reference/proofs.md) and [experiment settings](reference/experiments.md)
-- [Python API](../python/README.md)
-- [Example strategies](../examples/README.md) and [small DIMACS formulas](../examples/cnf/README.md)
+| Document | Description |
+| --- | --- |
+| [cli.md](cli.md) | Build and run Tactix on DIMACS files, check models and proofs, and reproduce experiments |
+| [c-api.md](c-api.md) | Embed Tactix in C or C++, select rule instances, apply inprocessing, and find configuration settings |
+| [strategies.md](strategies.md) | Write a custom opening, interleave inprocessing with search, or drive the solver rule by rule |
+| [incremental.md](incremental.md) | Reuse a solver through IPASIR, keep query results, and check failed-assumption cores |
+| [extended-resolution.md](extended-resolution.md) | Define extension variables, factor clauses, run local queries, and try startup refutations |
+| [ai-strategy-prompt.md](ai-strategy-prompt.md) | Use a prompt template to design and evaluate a strategy with an AI assistant |
+| [python/README.md](../python/README.md) | Use the Python bindings for solving, incremental queries, and programmable strategies |
+| [examples/README.md](../examples/README.md) | Find complete example strategies |
+| [examples/cnf/README.md](../examples/cnf/README.md) | Generate and run small DIMACS fixtures |

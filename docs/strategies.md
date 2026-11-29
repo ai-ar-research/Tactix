@@ -23,8 +23,8 @@ Use the [C API](c-api.md#find-and-apply-rules) to find and run rules at the
 root. Propagate new units as you go, return any verdict the opening finds,
 and call `tactix_solve` if the formula is still undecided. Use
 `tactix_set_default_option` to configure the built-in strategy before the
-handoff. See the [configuration reference](reference/configuration.md) for
-names, values and how to confirm what the solver used.
+handoff. The [C API guide](c-api.md#configure-the-built-in-strategy)
+lists option names and shows how to check what the solver used.
 
 For multiplier miters, cruxmiter uses `Congruence` and `Substitute` to merge
 equivalent signals, then tries `Backbone` to find forced literals. The
@@ -185,7 +185,7 @@ For UNSAT, attach a proof before reasoning and check the resulting
 certificate. Specialized actions may require a certain mode. For example,
 the [wide startup parity action](../include/tactix.h#L618-L621) needs the
 pseudo-Boolean path. If fixed DSR needs a
-[counting follow-on](reference/proofs.md#fixed-dsr-and-startup-counting),
+[counting follow-on](cli.md#fixed-dsr-and-startup-counting),
 the checked proof certifies the original formula via that second solve.
 Use automatic or PBP output to capture the custom startup counting
 refutation itself. A rejected attachment returns an error, and a later
