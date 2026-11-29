@@ -21,7 +21,7 @@
 
 namespace tactix {
 
-// Frozen source alias; the owned type lives with other strategy parameters.
+// Sweep's limits are its strategy parameters.
 using SweepLimits = strategy::SweepParameters;
 
 // Policy-priced effort: embedded plus representation work. The live semantic

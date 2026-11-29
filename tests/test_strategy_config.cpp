@@ -500,10 +500,8 @@ int main() {
     typed.inprocess.bve_on_the_fly_strengthening = false;
     typed.inprocess.bce_parameters.occurrence_limit = 11;
     typed.inprocess.ternary_parameters = {12, 13};
-    typed.inprocess.factor_parameters = {4, 5, 6, true, false};
-    typed.inprocess.transitive_parameters = {false, false, true};
-    typed.inprocess.substitute_parameters = {true};
-    typed.inprocess.vivify_parameters = {3, false, true, 14};
+    typed.inprocess.factor_parameters = {4, 5, 6, true};
+    typed.inprocess.vivify_parameters = {3, true, 14};
     Kernel posed = kernel_with_vars(1);
     DefaultPolicy typed_policy(typed);
     typed_policy.inprocess().build(posed);
@@ -512,12 +510,9 @@ int main() {
     assert(posed.ternary_occ_limit == 12 &&
            posed.ternary_max_add_percent == 13);
     assert(posed.factor_size == 4 && posed.factor_bound == 5 &&
-           posed.factor_cand_rounds == 6 && posed.factor_composite &&
-           !posed.factor_demote_fresh);
-    assert(!posed.transitive_early_exit && !posed.transitive_live_meter &&
-           posed.transitive_budget_checked && posed.subst_demote);
-    assert(posed.vivify_scope == 3 && !posed.vivify_reuse &&
-           posed.vivify_flush && posed.vivify_irredundant_sort_ratio == 14);
+           posed.factor_cand_rounds == 6 && posed.factor_composite);
+    assert(posed.vivify_scope == 3 && posed.vivify_flush &&
+           posed.vivify_irredundant_sort_ratio == 14);
   }
 
   DefaultPolicy classifier;

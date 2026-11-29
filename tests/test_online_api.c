@@ -17,31 +17,6 @@ static int configure(tactix *solver, const tactix_online_step *step,
                                  TACTIX_ONLINE_RECONFIGURE_RESET);
 }
 
-static int configure_version(tactix *solver, int version,
-                             const tactix_online_step *step,
-                             int bad_nested, uint64_t revision) {
-  if (version == 1)
-    return configure(solver, step, revision);
-  tactix_online_step_v2 step2;
-  memset(&step2, 0, sizeof step2);
-  step2.base = *step;
-  if (version == 2) {
-    step2.sr_instance_count = bad_nested ? -1 : 0;
-    const tactix_online_program_v2 v2 = {
-        &step2, 1, TACTIX_ONLINE_REPEAT_ONCE, 1};
-    return tactix_online_configure_v2(
-        solver, &v2, revision, TACTIX_ONLINE_RECONFIGURE_RESET);
-  }
-  tactix_online_step_v3 step3;
-  memset(&step3, 0, sizeof step3);
-  step3.base = step2;
-  step3.condition_instance_count = bad_nested ? -1 : 0;
-  const tactix_online_program_v3 v3 = {
-      &step3, 1, TACTIX_ONLINE_REPEAT_ONCE, 1};
-  return tactix_online_configure_v3(
-      solver, &v3, revision, TACTIX_ONLINE_RECONFIGURE_RESET);
-}
-
 /* A zeroed step for `rule_name` at `granularity`, applied once. */
 static void step_for(tactix_online_step *step, uint64_t id,
                      const char *rule_name, int granularity) {
@@ -67,63 +42,61 @@ static void bve_step(tactix_online_step *step, uint64_t id, int granularity,
 }
 
 static void rejected_configuration_keeps_input_open(void) {
-  for (int version = 1; version <= 3; ++version)
-    for (int proof_mode = 0; proof_mode <= 2; ++proof_mode) {
-      tactix *solver = tactix_init();
-      char path[128];
-      const char *proof_dir = getenv("TACTIX_ONLINE_CONFIG_PROOF_DIR");
-      if (proof_dir)
-        snprintf(path, sizeof path, "%s/config-%d-%d.dsr",
-                 proof_dir, version, proof_mode);
-      else
-        snprintf(path, sizeof path,
-                 "/tmp/tactix-online-config-%ld-%d-%d.dsr",
-                 (long)getpid(), version, proof_mode);
-      if (proof_mode == 1)
-        assert(tactix_proof(solver, path, TACTIX_PROOF_DSR_BINARY) == 0);
-      add_clause(solver, (const int[]){1, 0});
-      assert(tactix_add_checked(solver, 2) == 0); /* unfinished clause */
-      tactix_online_step step;
-      memset(&step, 0, sizeof step);
-      step.rule_id = -1; /* converter rejection */
-      step.step_id = 1;
-      step.granularity = TACTIX_ONLINE_GRANULARITY_CANONICAL;
-      step_once(&step);
-      assert(configure_version(solver, version, &step, 0, 1) == -1);
-      assert(tactix_online_complete(solver) == -1);
-      assert(tactix_add_checked(solver, 0) == 0);
-      if (proof_mode == 2)
-        assert(tactix_proof(solver, path, TACTIX_PROOF_DSR_BINARY) == 0);
+  for (int proof_mode = 0; proof_mode <= 2; ++proof_mode) {
+    tactix *solver = tactix_init();
+    char path[128];
+    const char *proof_dir = getenv("TACTIX_ONLINE_CONFIG_PROOF_DIR");
+    if (proof_dir)
+      snprintf(path, sizeof path, "%s/config-%d.dsr", proof_dir,
+               proof_mode);
+    else
+      snprintf(path, sizeof path,
+               "/tmp/tactix-online-config-%ld-%d.dsr",
+               (long)getpid(), proof_mode);
+    if (proof_mode == 1)
+      assert(tactix_proof(solver, path, TACTIX_PROOF_DSR_BINARY) == 0);
+    add_clause(solver, (const int[]){1, 0});
+    assert(tactix_add_checked(solver, 2) == 0); /* unfinished clause */
+    tactix_online_step step;
+    memset(&step, 0, sizeof step);
+    step.rule_id = -1; /* converter rejection */
+    step.step_id = 1;
+    step.granularity = TACTIX_ONLINE_GRANULARITY_CANONICAL;
+    step_once(&step);
+    assert(configure(solver, &step, 1) == -1);
+    assert(tactix_online_complete(solver) == -1);
+    assert(tactix_add_checked(solver, 0) == 0);
+    if (proof_mode == 2)
+      assert(tactix_proof(solver, path, TACTIX_PROOF_DSR_BINARY) == 0);
 
-      step.rule_id = rule("Propagate");
-      step.work_unit = TACTIX_ONLINE_WORK_PROPAGATIONS;
-      step.step_id = 0; /* executor rejection after successful conversion */
-      assert(configure_version(solver, version, &step, 0, 2) == -1);
-      assert(tactix_online_complete(solver) == -1);
-      add_clause(solver, (const int[]){3, 0});
+    step.rule_id = rule("Propagate");
+    step.work_unit = TACTIX_ONLINE_WORK_PROPAGATIONS;
+    step.step_id = 0; /* executor rejection after successful conversion */
+    assert(configure(solver, &step, 2) == -1);
+    assert(tactix_online_complete(solver) == -1);
+    add_clause(solver, (const int[]){3, 0});
 
-      step.step_id = 1;
-      if (version != 1) {
-        assert(configure_version(solver, version, &step, 1, 3) == -1);
-        assert(tactix_online_complete(solver) == -1);
-        add_clause(solver, (const int[]){4, 0});
-      }
-      if (proof_mode)
-        add_clause(solver, (const int[]){-1, 0});
-      assert(configure_version(solver, version, &step, 0, 4) == 0);
-      assert(tactix_add_checked(solver, 5) == -1);
-      assert(tactix_solve(solver) == (proof_mode ? 20 : 10));
-      if (!proof_mode)
-        for (int variable = 1; variable <= (version == 1 ? 3 : 4);
-             ++variable)
-          assert(tactix_value(solver, variable) == variable);
-      tactix_release(solver);
-      if (proof_mode && !proof_dir)
-        assert(unlink(path) == 0);
-    }
+    step.step_id = 1;
+    step.condition_instance_count = -1; /* invalid nested payload */
+    assert(configure(solver, &step, 3) == -1);
+    step.condition_instance_count = 0;
+    assert(tactix_online_complete(solver) == -1);
+    add_clause(solver, (const int[]){4, 0});
+    if (proof_mode)
+      add_clause(solver, (const int[]){-1, 0});
+    assert(configure(solver, &step, 4) == 0);
+    assert(tactix_add_checked(solver, 5) == -1);
+    assert(tactix_solve(solver) == (proof_mode ? 20 : 10));
+    if (!proof_mode)
+      for (int variable = 1; variable <= 4; ++variable)
+        assert(tactix_value(solver, variable) == variable);
+    tactix_release(solver);
+    if (proof_mode && !proof_dir)
+      assert(unlink(path) == 0);
+  }
 }
 
-static void condition_cube_v3_is_atomic_and_copied(void) {
+static void condition_cube_is_atomic_and_copied(void) {
   tactix *solver = tactix_init();
   add_clause(solver, (const int[]){1, 2, 0});
   add_clause(solver, (const int[]){1, 2, 0});
@@ -133,17 +106,17 @@ static void condition_cube_v3_is_atomic_and_copied(void) {
   int witness[] = {1, 3, 4};
   tactix_online_condition_instance cubes[] = {
       {candidate, 2, witness, 3}, {candidate, 2, witness, 3}};
-  tactix_online_step_v3 step;
+  tactix_online_step step;
   memset(&step, 0, sizeof step);
-  step_for(&step.base.base, 375, "BCE", TACTIX_ONLINE_GRANULARITY_BATCH);
+  step_for(&step, 375, "BCE", TACTIX_ONLINE_GRANULARITY_BATCH);
   step.condition_instances = cubes;
   step.condition_instance_count = 2;
-  tactix_online_program_v3 program = {
+  tactix_online_program program = {
       &step, 1, TACTIX_ONLINE_REPEAT_ONCE, 1};
-  assert(tactix_online_configure_v3(solver, &program, 1,
+  assert(tactix_online_configure(solver, &program, 1,
                                     TACTIX_ONLINE_RECONFIGURE_RESET) == -1);
-  step.base.base.rule_id = rule("Condition");
-  assert(tactix_online_configure_v3(solver, &program, 2,
+  step.rule_id = rule("Condition");
+  assert(tactix_online_configure(solver, &program, 2,
                                     TACTIX_ONLINE_RECONFIGURE_RESET) == 0);
   /* The configured transaction owns both nested arrays after this call. */
   candidate[0] = candidate[1] = 0;
@@ -411,7 +384,7 @@ static void sr_square(tactix *solver) {
   add_clause(solver, (const int[]){-2, -4, 0});
 }
 
-static void exact_sr_instance_v2_is_copied_and_applied(void) {
+static void exact_sr_instance_is_copied_and_applied(void) {
   tactix *solver = tactix_init();
   sr_square(solver);
   int sr_clause[] = {-1};
@@ -419,20 +392,20 @@ static void exact_sr_instance_v2_is_copied_and_applied(void) {
   tactix_online_sr_mapping mapping[] = {{2, 4}, {4, 2}};
   tactix_online_sr_instance instance = {
       sr_clause, 1, witness, 2, mapping, 2};
-  tactix_online_step_v2 step;
+  tactix_online_step step;
   memset(&step, 0, sizeof step);
-  step_for(&step.base, 74, "SubstitutionRedundancy",
+  step_for(&step, 74, "SubstitutionRedundancy",
            TACTIX_ONLINE_GRANULARITY_ONE);
-  step.base.parameters.kind =
+  step.parameters.kind =
       TACTIX_ONLINE_PARAMETERS_SUBSTITUTION_REDUNDANCY;
-  step.base.parameters.value.substitution_redundancy.maximum_validation_ticks =
+  step.parameters.value.substitution_redundancy.maximum_validation_ticks =
       UINT64_MAX;
-  step.base.post_application = TACTIX_ONLINE_POST_PROPAGATE;
+  step.post_application = TACTIX_ONLINE_POST_PROPAGATE;
   step.sr_instances = &instance;
   step.sr_instance_count = 1;
-  const tactix_online_program_v2 program = {
+  const tactix_online_program program = {
       &step, 1, TACTIX_ONLINE_REPEAT_ONCE, 1};
-  assert(tactix_online_configure_v2(solver, &program, 17,
+  assert(tactix_online_configure(solver, &program, 17,
                                     TACTIX_ONLINE_RECONFIGURE_RESET) == 0);
 
   /* Every nested array is owned by the configured immutable snapshot. */
@@ -460,13 +433,13 @@ static tactix_online_sr_parameters *sr_step(tactix_online_step *step,
   return sr;
 }
 
-static void general_sr_producer_is_available_through_v1(void) {
+static void general_sr_producer_is_available(void) {
   tactix *solver = tactix_init();
   /* A live clause gives the producer a real variable domain. */
   add_clause(solver, (const int[]){1, 2, 0});
   tactix_online_step step;
   tactix_online_sr_parameters *sr = sr_step(&step, 76);
-  sr->general_producer = 1;
+  sr->producer = TACTIX_ONLINE_SR_GENERAL_COMPLETE;
   sr->maximum_general_candidates_per_advance = UINT64_MAX;
   step.budget_unlimited = 0;
   step.budget = 1;
@@ -512,7 +485,6 @@ static void invalid_graph_sr_settings_are_transactional(void) {
   assert(configure(solver, &step, 20) == 0);
   reject_value(solver, &step, &sr->producer, 99,
                TACTIX_ONLINE_SR_GRAPH_SYMMETRY);
-  reject_value(solver, &step, &sr->orbitopal_producer, 1, 1);
   tactix_online_result result;
   assert(tactix_online_advance(solver, &result) == 0);
   assert(result.configuration_revision == 20 &&
@@ -680,7 +652,6 @@ static void invalid_graph_sr_settings_are_transactional(void) {
   /* Dormant producer settings are normalized away and cannot narrow the
    * explicit surface. */
   sr->producer = TACTIX_ONLINE_SR_EXPLICIT_ONLY;
-  sr->orbitopal_producer = 0;
   int *const dormant[] = {
       &sr->symmetry_factor_support_components_mode,
       &sr->symmetry_preserve_detector_order_mode,
@@ -993,21 +964,20 @@ static void independent_online_continuations(void) {
   int clause[] = {1, 2}, witness[] = {1, 3, 4};
   tactix_online_condition_instance cubes[] = {{clause, 2, witness, 3},
                                               {clause, 2, witness, 3}};
-  tactix_online_step_v3 step = {0};
-  step_for(&step.base.base, 375, "Condition",
+  tactix_online_step step = {0};
+  step_for(&step, 375, "Condition",
            TACTIX_ONLINE_GRANULARITY_BATCH);
   step.condition_instances = cubes;
   step.condition_instance_count = 2;
-  tactix_online_program_v3 program = {&step, 1, TACTIX_ONLINE_REPEAT_ONCE, 1};
-  assert(tactix_online_executor_configure(foreign, e, 3, &program, 1, 0) == -1);
+  tactix_online_program program = {&step, 1, TACTIX_ONLINE_REPEAT_ONCE, 1};
+  assert(tactix_online_executor_configure(foreign, e, &program, 1, 0) == -1);
   assert(tactix_add_checked(foreign, 1) == 0 &&
          tactix_add_checked(foreign, 0) == 0);
-  assert(tactix_online_executor_configure(s, e, 18, &program, 1, 0) == -1);
   add_clause(s, (const int[]){1, 2, 0});
   add_clause(s, (const int[]){1, 2, 0});
   add_clause(s, (const int[]){-1, 3, 0});
   add_clause(s, (const int[]){-3, 4, 0});
-  assert(!tactix_online_executor_configure(s, e, 3, &program, 2, 0));
+  assert(!tactix_online_executor_configure(s, e, &program, 2, 0));
   memset(clause, 0, sizeof clause);
   memset(witness, 0, sizeof witness);
   tactix_online_discovery_budget pool = {17, 11, 0, 17, 2, 0};
@@ -1023,7 +993,7 @@ static void independent_online_continuations(void) {
   tactix_online_executor *copy = tactix_online_executor_clone(e);
   assert(copy && tactix_online_executor_consumed(copy, 375) == 1);
   program.step_count = -1;
-  assert(tactix_online_executor_configure(s, e, 3, &program, 9, 0) == -1);
+  assert(tactix_online_executor_configure(s, e, &program, 9, 0) == -1);
   assert(!tactix_online_executor_advance(s, e, NULL, &out));
   assert(out.base.status == TACTIX_ONLINE_STALE_REQUEST &&
          !out.base.applications);
@@ -1128,7 +1098,6 @@ static void strengthen_program_revisions(void) {
   step.rule_id = rule("Vivify");
   step.parameters.kind = TACTIX_ONLINE_PARAMETERS_VIVIFY;
   step.parameters.value.vivify.scope = 2;
-  step.parameters.value.vivify.reuse = 1;
   step.parameters.value.vivify.flush = 0;
   step.parameters.value.vivify.irredundant_sort_ratio = 0;
   assert(configure(solver, &step, 10) == -1);
@@ -1142,7 +1111,7 @@ int main(void) {
   independent_online_continuations();
   model_instances_are_public_and_validated();
   rejected_configuration_keeps_input_open();
-  condition_cube_v3_is_atomic_and_copied();
+  condition_cube_is_atomic_and_copied();
   late_proof_root_refutation_is_terminal();
   canonical_bve_reaches_a_real_fixpoint();
   bve_otf_strengthening_is_public_and_observable();
@@ -1152,8 +1121,8 @@ int main(void) {
   pure_bve_scope_is_public_and_validated();
   exact_factor_grid_is_copied_and_applied();
   complete_factor_grid_is_discovered_and_applied();
-  exact_sr_instance_v2_is_copied_and_applied();
-  general_sr_producer_is_available_through_v1();
+  exact_sr_instance_is_copied_and_applied();
+  general_sr_producer_is_available();
   invalid_graph_sr_settings_are_transactional();
   walk_scoring_is_validated_and_copied();
   strengthen_program_revisions();

@@ -75,7 +75,6 @@ inline NativeFeedbackSpec native_rule_feedback(
   else if (name == "BCE") inv.parameters = BceParameters::from_kernel(k);
   else if (name == "HyperTernaryRes") inv.parameters = TernaryParameters::from_kernel(k);
   else if (name == "Factor") inv.parameters = FactorParameters::from_kernel(k);
-  else if (name == "TransitiveReduce") inv.parameters = TransitiveReduceParameters::from_kernel(k);
   else if (name == "Substitute") inv.parameters = SubstituteParameters::from_kernel(k);
   else if (name == "Reduce") inv.parameters = ReduceParameters::from_kernel(k);
   else if (name == "Walk") inv.parameters = WalkParameters::from_kernel(k);

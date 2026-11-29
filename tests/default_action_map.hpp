@@ -60,7 +60,7 @@ enum class Replay {
   Marker,           // no state transition of its own
   Install,          // tactix_install_parameters / tactix_install_material_settings
   Support,          // tactix_support(entry support, record argument)
-  Online,           // tactix_online_configure_v2 + tactix_online_advance
+  Online,           // tactix_online_configure + tactix_online_advance
   Analysis,         // install the record's analysis payload, then
                     // tactix_apply_semantic_instance(ANALYZE_TARGET_CHRONO)
   None              // no public request yet: the replay stops here

@@ -5,7 +5,7 @@
 
 /* Shared boundary protocol; each fixture retains its branching policy. */
 static inline tactix_ipasir_query_state next_query(void *s) {
-  tactix_ipasir_query_state q={0};q.version=TACTIX_IPASIR_SESSION_VERSION;q.size=sizeof q;
+  tactix_ipasir_query_state q={0};
   assert(tactix_ipasir_next(s,&q)==0);return q;
 }
 static inline int drive_query(void *session,tactix *view,unsigned *steps,

@@ -12,7 +12,7 @@ static void input(void *s,const int *clause) {
   do {ipasir_add(s,*clause);}while(*clause++);
 }
 static tactix_ipasir_strategy_counters counters(void *s) {
-  tactix_ipasir_strategy_counters c={0};c.version=1;c.size=sizeof c;
+  tactix_ipasir_strategy_counters c={0};
   assert(!tactix_ipasir_get_strategy_counters(s,&c));return c;
 }
 static int delegate(void *state,void *session,tactix *view,unsigned cause) {
@@ -27,7 +27,7 @@ typedef struct {void *session;unsigned calls;int paused;} hook_state;
 static int boundary(void *state) {
   hook_state *h=state;++h->calls;
   if(h->calls==3&&!h->paused) {h->paused=1;return 1;}
-  tactix_ipasir_query_state q={0};q.version=1;q.size=sizeof q;
+  tactix_ipasir_query_state q={0};
   assert(!tactix_ipasir_next(h->session,&q));
   return q.action==TACTIX_QUERY_RESTORE||q.action==TACTIX_QUERY_INTERRUPTED;
 }
@@ -38,7 +38,7 @@ static void continuation(void) {
   assert(!cruxmiter_run(&p,view,boundary,&h,NULL)&&h.paused);
   const unsigned stage=p.stage;const uint64_t requests=p.requests;assert(requests==1);
   assert(tactix_apply_instance(view,rule("BVE"),1)>=0);
-  tactix_ipasir_query_state q={0};q.version=1;q.size=sizeof q;assert(!tactix_ipasir_next(s,&q)&&q.action==TACTIX_QUERY_RESTORE);
+  tactix_ipasir_query_state q={0};assert(!tactix_ipasir_next(s,&q)&&q.action==TACTIX_QUERY_RESTORE);
   assert(tactix_ipasir_repair(s,&view)==1&&p.stage==stage&&p.requests==requests);
   assert(!tactix_set_guidance_publication(view,TACTIX_GUIDANCE_NATIVE));
   int result=cruxmiter_run(&p,view,boundary,&h,NULL);
@@ -50,7 +50,7 @@ typedef struct {void *session;chvatal_program *program;int paused;} twin_hook;
 static int twin_boundary(void *state) {
   twin_hook *h=state;
   if(!h->paused&&h->program->revision>1) {h->paused=1;return 1;}
-  tactix_ipasir_query_state q={0};q.version=1;q.size=sizeof q;
+  tactix_ipasir_query_state q={0};
   assert(!tactix_ipasir_next(h->session,&q));
   return q.action==TACTIX_QUERY_RESTORE||q.action==TACTIX_QUERY_INTERRUPTED;
 }
@@ -69,7 +69,7 @@ static void chvatal_continuation(void) {
   assert(!chvatal_run(&p,view,twin_boundary,&h,NULL)&&h.paused&&p.revision==2&&p.index==1&&p.round_accepted==1);
   const chvatal_program before=p;
   assert(tactix_apply_instance(view,rule("BVE"),1)>=0);
-  tactix_ipasir_query_state q={0};q.version=1;q.size=sizeof q;
+  tactix_ipasir_query_state q={0};
   assert(!tactix_ipasir_next(s,&q)&&q.action==TACTIX_QUERY_RESTORE);
   assert(tactix_ipasir_repair(s,&view)==1&&!memcmp(&p,&before,sizeof p));
   assert(!tactix_set_guidance_publication(view,TACTIX_GUIDANCE_NATIVE));
@@ -89,7 +89,7 @@ static int demo_boundary(void *state) {
     h->paused=1;return 0;
   }
   for(;;) {
-    tactix_ipasir_query_state q={0};q.version=1;q.size=sizeof q;
+    tactix_ipasir_query_state q={0};
     assert(!tactix_ipasir_next(h->session,&q));
     if(q.action==TACTIX_QUERY_ASSUME)assert(!tactix_ipasir_assume_next(h->session));
     else if(q.action==TACTIX_QUERY_BACKTRACK)assert(tactix_apply_instance(h->view,rule("Restart"),0)>=0);
@@ -118,7 +118,7 @@ static void demo_continuation(int kind) {
   assert((kind==3||steps)&&purge==(kind==TACTIX_DEMO_DPLL));
   const tactix_scripted_default before=scripted;
   assert(tactix_apply_instance(view,rule("BVE"),3)>=0);
-  tactix_ipasir_query_state q={0};q.version=1;q.size=sizeof q;
+  tactix_ipasir_query_state q={0};
   assert(!tactix_ipasir_next(s,&q)&&q.action==TACTIX_QUERY_RESTORE);
   assert(tactix_ipasir_repair(s,&view)==1&&p.steps==steps&&p.pending_purge==purge);
   assert(!memcmp(&before,&scripted,sizeof scripted));

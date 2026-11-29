@@ -124,13 +124,9 @@ PROFILE_FAMILIES = [
     ("config().factor_parameters", RULE_PARAMETERS, {
         "factor_size": "maximum_clause_size", "factor_bound": "growth_bound",
         "factor_cand_rounds": "candidate_rounds", "factor_composite": "composite",
-        "factor_demote_fresh": "demote_fresh", "factor_fx": "fx"}),
-    ("config().transitive_parameters", RULE_PARAMETERS, {
-        "transitive_early_exit": "early_exit", "transitive_live_meter": "live_meter",
-        "transitive_budget_checked": "checked_budget_meter"}),
-    ("config().substitute_parameters", RULE_PARAMETERS, {"subst_demote": "demote_substituted"}),
+        "factor_fx": "fx"}),
     ("config().vivify_parameters", RULE_PARAMETERS, {
-        "vivify_scope": "scope", "vivify_reuse": "reuse", "vivify_flush": "flush",
+        "vivify_scope": "scope", "vivify_flush": "flush",
         "vivify_irredundant_sort_ratio": "irredundant_sort_ratio"}),
 ]
 for profile, installer, fields in PROFILE_FAMILIES:
@@ -395,9 +391,6 @@ TABLE = {
                                            "per-invocation bounded rule-work pose"),
     "factor_size":             ("POLICY", "typed Factor clause-size limit"),
     "factor_fx":               ("POLICY", "typed Factor opt-in XOR/ITE factoring"),
-    "transitive_early_exit":   ("POLICY", "typed TransitiveReduce stop setting"),
-    "transitive_live_meter":   ("POLICY", "typed TransitiveReduce meter setting"),
-    "transitive_budget_checked": ("POLICY", "typed TransitiveReduce budget currency"),
     # R10: the per-attempt sub-solver ceiling for definition extraction. NOT
     # POLICY — kissat treats `definitionticks` as a fixed option and moves
     # nothing per phase, so a writer in default_policy.* would be the fake
@@ -415,22 +408,15 @@ TABLE = {
     # CaDiCaL's likely-kept redundant tier band ships on; =0 is the narrow arm.
     "touch_redundant":         ("POLICY", "typed likely-kept redundant band; "
                                           "TACTIX_TOUCH_REDUNDANT is a frontend adapter"),
-    # Same shape as touch_filter. The probe/candidate order and the trail
-    # retention are one mechanism inside the rule's round.
-    "vivify_reuse":            ("POLICY", "typed Vivify trail-reuse setting"),
     "vivify_flush":            ("POLICY", "typed Vivify schedule-flush setting"),
     "sweep_tail_next":         ("RULE", "Sweep canonical schedule state"),
     "sweep_tail_indexed": ("RULE", "Sweep canonical schedule state"),
     "sweep_live": ("RULE", "Sweep canonical schedule state"),
     "sweep_passes_completed":  ("RULE", "Sweep completed-pass limit growth"),
-    # Ships on via the kernel.hpp default, matching both references (kissat
-    # unconditionally, cadical `factorunbump`=1), with an `=0` revert hatch.
-    "factor_demote_fresh":     ("POLICY", "typed Factor fresh-variable ranking advice"),
     "factor_cand_rounds":      ("POLICY", "typed Factor candidate-pruning rounds"),
     "no_ext_reason_bump":      ("POLICY", "typed Analyze behavior; the inverse "
                                            "bump_extension_reasons setting"),
-    "subst_demote":            ("POLICY", "typed Substitute ranking advice"),
-    # Same shape as retire_enabled / factor_demote_fresh: ships on at kissat's
+    # Same shape as retire_enabled: ships on at kissat's
     # own default (`eagersubsume`=4), `=0` reverts. Both references treat it as
     # a fixed option, so no reference schedule moves it per phase.
     "eager_subsume":           ("POLICY", "typed Analyze eager register size; "

@@ -19,8 +19,8 @@ def main():
         path = pathlib.Path(directory) / "records.jsonl"
         subprocess.run([sys.argv[1], str(path)], check=True, timeout=30,
                        stdout=subprocess.DEVNULL)
-        v2_original = path.read_text()
-        v2_rows = [json.loads(line) for line in v2_original.splitlines()]
+        raw = path.read_text()
+        rows = [json.loads(line) for line in raw.splitlines()]
         summary = inspector.inspect(path)
         assert summary["terminal"] == {"verdict": 20, "stop": "unsat"}
         assert summary["actions"]["ConflictAnalysis"]["records"] > 0
@@ -44,38 +44,17 @@ def main():
         def encode(changed):
             return "".join(json.dumps(row) + "\n" for row in changed)
 
-        def legacy_rows(encoded_rows):
-            """Expand canonical v2 deltas into an equivalent v1 inspector fixture."""
-            expanded = json.loads(json.dumps(encoded_rows))
-            assert expanded[0]["version"] == 2
-            expanded[0]["version"] = 1
-            current = expanded[1]["observation"]
-            for row in expanded[2:]:
-                if row["type"] in ("action", "interval"):
-                    before = inspector.observation_delta(current, row.pop("before_delta"))
-                    after = inspector.observation_delta(before, row.pop("after_delta"))
-                    row["before"], row["after"] = before, after
-                    row["version"] = 1
-                    current = after
-                elif row["type"] == "session_end":
-                    current = inspector.observation_delta(
-                        current, row.pop("observation_delta"))
-                    row["observation"] = current
-            return expanded
-
-        rows = legacy_rows(v2_rows)
         original = encode(rows)
         path.write_text(original)
 
-        v2_action = next(i for i, row in enumerate(v2_rows)
-                         if row["type"] == "action")
-        changed = json.loads(json.dumps(v2_rows))
-        changed[v2_action]["after_delta"]["set"]["unknown"] = 1
+        action = next(i for i, row in enumerate(rows) if row["type"] == "action")
+        changed = json.loads(json.dumps(rows))
+        changed[action]["after_delta"]["set"]["unknown"] = 1
         rejected(encode(changed), "unknown observation delta replacement")
-        changed = json.loads(json.dumps(v2_rows))
-        changed[v2_action]["after_delta"]["clear"] = ["last_action"]
+        changed = json.loads(json.dumps(rows))
+        changed[action]["after_delta"]["clear"] = ["last_action"]
         rejected(encode(changed), "invalid observation delta clear list")
-        arrays = changed = json.loads(json.dumps(v2_rows))
+        arrays = changed = json.loads(json.dumps(rows))
         array_action = next(i for i, row in enumerate(arrays)
                             if row.get("after_delta", {}).get("native_arrays"))
         field = next(iter(changed[array_action]["after_delta"]["native_arrays"]))
@@ -88,22 +67,8 @@ def main():
         assert compressed.read_bytes().startswith(b"\x1f\x8b")
         assert inspector.inspect(compressed)["version"] == 2
 
-        # Action-space v6--v8 changed request/action semantics while retaining
-        # the observation field shape understood by this inspector.
-        for version in (6, 7, 8):
-            changed = json.loads(json.dumps(rows))
-            for row in changed:
-                if row["type"] in ("session_begin", "session_end"):
-                    row["observation"]["version"] = version
-                elif row["type"] in ("action", "interval"):
-                    row["before"]["version"] = version
-                    row["after"]["version"] = version
-            path.write_text(encode(changed))
-            inspector.inspect(path)
-
         rejected(encode(rows[:-1]), "incomplete")
         rejected(original + "{}\n", "after session end")
-        action = next(i for i, row in enumerate(rows) if row["type"] == "action")
         changed = json.loads(json.dumps(rows))
         changed[action]["sequence"] += 1
         rejected(encode(changed), "sequence gap")
@@ -114,24 +79,24 @@ def main():
         changed[action + 1]["value"] = -1
         rejected(encode(changed), "elapsed nanos")
         changed = json.loads(json.dumps(rows))
-        del changed[action]["before"]["local_search_candidates"]
+        del changed[1]["observation"]["local_search_candidates"]
         rejected(encode(changed), "missing candidate observation")
         changed = json.loads(json.dumps(rows))
-        changed[action]["before"]["local_search_candidates"] = [{
+        changed[1]["observation"]["local_search_candidates"] = [{
             "id": 0, "formula_touch_epoch": 0, "formula_root_assignments": 0,
             "external_variables": 2, "objective": 0, "objective_exact": True,
             "effort": 1, "effort_unit": 0}]
         rejected(encode(changed), "candidate identity")
         changed = json.loads(json.dumps(rows))
-        changed[action]["before"]["semantic_variable_candidates"] = [{
+        changed[1]["observation"]["semantic_variable_candidates"] = [{
             "id": 0, "action_id": 1, "arena_generation": 0,
             "touch_epoch": 0, "strategy_epoch": 0, "producer": 0,
             "existing_variables": 1, "introduced_variables": 0}]
         rejected(encode(changed), "semantic variable candidate identity")
         changed = json.loads(json.dumps(rows))
-        changed[action]["before"]["native"]["solve_nanos"] = 1
+        changed[1]["observation"]["native"]["solve_nanos"] = 1
         rejected(encode(changed), "native timing")
-        rejected(v2_original.replace('"type":"header"',
+        rejected(raw.replace('"type":"header"',
                                      '"type":"header","type":"header"', 1),
                  "duplicate JSON field")
         changed = rows[:action + 1] + rows[action + 2:]
@@ -148,10 +113,10 @@ def main():
         changed[action]["sequence"] = True
         rejected(encode(changed), "action sequence")
         changed = json.loads(json.dumps(rows))
-        changed[action]["before"]["fast_glue"] = float("inf")
+        changed[1]["observation"]["fast_glue"] = float("inf")
         rejected(encode(changed).replace("Infinity", "1e999"), "fast_glue")
         changed = json.loads(json.dumps(rows))
-        changed[action]["before"]["version"] = 9
+        changed[1]["observation"]["version"] = 9
         rejected(encode(changed), "unsupported observation version")
         subprocess.run([sys.argv[1], str(path), "invalid"], check=True, timeout=30,
                        stdout=subprocess.DEVNULL)
@@ -173,7 +138,7 @@ def main():
             default_summary = inspector.inspect(default_path)
             assert default_summary["terminal"]["verdict"] in (10, 20)
         with inspector.open_records(default_records[-1]) as source:
-            default_rows = legacy_rows([json.loads(line) for line in source])
+            default_rows = [json.loads(line) for line in source]
         native_action = next(i for i, row in enumerate(default_rows)
                              if row["type"] == "action" and "native_request" in row)
         changed = json.loads(json.dumps(default_rows))
@@ -182,8 +147,8 @@ def main():
         changed = json.loads(json.dumps(default_rows))
         changed[native_action]["native_request"]["unlimited"] = 1
         rejected(encode(changed), "native unlimited")
-        version2 = json.loads(json.dumps(default_rows))
-        description = version2[native_action]["native_request"]
+        native_rows = json.loads(json.dumps(default_rows))
+        description = native_rows[native_action]["native_request"]
         description["version"] = 2
         description["affine_matrix"] = {
             "status": 1, "event": "", "synchronization_work": description["work"],
@@ -191,23 +156,23 @@ def main():
             "revalidation_work": 0, "proof_additions": 0, "proof_deletions": 0,
             "helper_extent": 0, "journal_bytes": 0, "bcp_pending": False,
         }
-        path.write_text(encode(version2))
+        path.write_text(encode(native_rows))
         inspector.inspect(path)
-        changed = json.loads(json.dumps(version2))
+        changed = json.loads(json.dumps(native_rows))
         changed[native_action]["native_request"]["affine_matrix"]["status"] = 10
         rejected(encode(changed), "affine matrix status")
-        changed = json.loads(json.dumps(version2))
+        changed = json.loads(json.dumps(native_rows))
         changed[native_action]["native_request"]["affine_matrix"]["bcp_pending"] = 1
         rejected(encode(changed), "affine matrix bcp pending")
-        changed = json.loads(json.dumps(version2))
+        changed = json.loads(json.dumps(native_rows))
         changed[native_action]["native_request"]["affine_matrix"]["synchronization_work"] = \
             changed[native_action]["native_request"]["work"] + 1
         rejected(encode(changed), "affine matrix synchronization work exceeds native work")
-        changed = json.loads(json.dumps(version2))
+        changed = json.loads(json.dumps(native_rows))
         changed[native_action]["native_request"]["version"] = 3
         rejected(encode(changed), "unsupported native request version")
         changed = json.loads(json.dumps(default_rows))
-        changed[native_action]["before"]["native_policy_state"] = 7
+        changed[1]["observation"]["native_policy_state"] = 7
         rejected(encode(changed), "native policy state")
     print("native feedback inspection and corruption controls passed")
 

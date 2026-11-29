@@ -1,4 +1,5 @@
 #include "unit_test.hpp"
+#include "rules/registry.hpp"
 #include "online_invocation_fixture.hpp"
 #include "tactix_c_api.hpp"
 #include "gf3_formula_support.hpp"
@@ -130,7 +131,7 @@ TEST(replay_atomic_apply_and_search_implication) {
   assert(apply_search_implication(b.kernel, b.session));
 }
 
-TEST(c_v11_deep_copies_typed_selection) {
+TEST(c_api_deep_copies_typed_selection) {
   Bound source;
   const auto first = first_selection(source.kernel);
   std::string identity = first.identity;
@@ -144,10 +145,10 @@ TEST(c_v11_deep_copies_typed_selection) {
     tactix_add(solver, 0);
   }
   const Gf3GeneralRowConsequenceParameters p;
-  tactix_online_step_v11 cstep{};
-  auto &base = cstep.base.base.base.base.base.base.base.base.base.base;
+  tactix_online_step cstep{};
+  auto &base = cstep;
   base.step_id = 32;
-  base.rule_id = 43;
+  base.rule_id = tactix_rule_id("Gf3GeneralRowConsequence");
   base.parameters.kind =
       TACTIX_ONLINE_PARAMETERS_GF3_GENERAL_ROW_CONSEQUENCE;
   auto &c = base.parameters.value.gf3_general_row_consequence;
@@ -158,14 +159,14 @@ TEST(c_v11_deep_copies_typed_selection) {
       first.outcome, first.tuple, identity.c_str()};
   cstep.gf3_general_row_instances = &selected;
   cstep.gf3_general_row_instance_count = 1;
-  const tactix_online_program_v11 program{
+  const tactix_online_program program{
       &cstep, 1, TACTIX_ONLINE_REPEAT_ONCE, 1};
-  assert(tactix_online_configure_v11(
+  assert(tactix_online_configure(
              solver, &program, 1, TACTIX_ONLINE_RECONFIGURE_RESET) == 0);
   identity.assign(identity.size(), '0');
   tactix_online_result result{};
   assert(tactix_online_advance(solver, &result) == 0);
-  assert(result.rule_id == 43 && result.status == TACTIX_ONLINE_COMPLETED);
+  assert(result.rule_id == tactix_rule_id("Gf3GeneralRowConsequence") && result.status == TACTIX_ONLINE_COMPLETED);
   tactix_release(solver);
   std::fclose(records);
 }
@@ -225,7 +226,6 @@ void emit_public_fixture(const std::string &cnf_path,
 } // namespace
 
 int main(int argc, char **argv) {
-  assert(std::string(tactix_rules()[43].name) == "Gf3GeneralRowConsequence");
   const auto reference = reference_inprocess_program();
   const auto step = std::find_if(reference.begin(), reference.end(),
                                  [](const auto &candidate) {

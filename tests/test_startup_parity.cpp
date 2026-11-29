@@ -16,7 +16,7 @@ static constexpr uint64_t ACTIVE_LUCKY_INSTANCES[] = {
     LUCKY_STARTUP_MATCHING_COUNT, LUCKY_STARTUP_AFFINE_QUOTIENT};
 static_assert(sizeof(ACTIVE_LUCKY_INSTANCES) /
                   sizeof(*ACTIVE_LUCKY_INSTANCES) ==
-              LUCKY_ACTIVE_INSTANCE_COUNT);
+              LUCKY_INSTANCE_COUNT);
 
 static std::string graph_formula(unsigned vertices, bool odd, bool renamed) {
   std::vector<std::vector<int>> incident(vertices), clauses;
@@ -157,12 +157,12 @@ int main(int argc, char **argv) {
     const int strict_count =
         tactix_rule_instances(strict, lucky_id, strict_instances,
                               LUCKY_INSTANCE_COUNT);
-    assert(no_proof_count == int(LUCKY_ACTIVE_INSTANCE_COUNT) &&
+    assert(no_proof_count == int(LUCKY_INSTANCE_COUNT) &&
            strict_count == no_proof_count);
     for (int i = 0; i < strict_count; ++i)
       assert(no_proof_instances[i] == strict_instances[i] &&
              strict_instances[i] == ACTIVE_LUCKY_INSTANCES[i] &&
-             !lucky_retired_constructor_instance(strict_instances[i]));
+             !lucky_unknown_instance(strict_instances[i]));
     assert(tactix_apply_instance(strict, lucky_id, LUCKY_STARTUP_PARITY) == 1);
     assert(tactix_apply_instance(strict, lucky_id, LUCKY_STARTUP_COUNT) == 1);
     assert(tactix_apply_instance(strict, lucky_id, LUCKY_STARTUP_MATCHING_COUNT) == 1);
@@ -186,8 +186,8 @@ int main(int argc, char **argv) {
   clausal.close_startup_certificate();
   for (Kernel *state : {&closed, &clausal}) {
     assert(lucky.instances(*state, available, LUCKY_INSTANCE_COUNT) ==
-           LUCKY_ACTIVE_INSTANCE_COUNT);
-    for (uint64_t index = 0; index < LUCKY_ACTIVE_INSTANCE_COUNT; ++index)
+           LUCKY_INSTANCE_COUNT);
+    for (uint64_t index = 0; index < LUCKY_INSTANCE_COUNT; ++index)
       assert(available[index] == ACTIVE_LUCKY_INSTANCES[index]);
     assert(lucky.instances(*state, available, 8) == 8);
     assert(apply_rule_instance(lucky, *state, LUCKY_STARTUP_PARITY) ==

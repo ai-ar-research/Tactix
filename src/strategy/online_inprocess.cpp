@@ -478,8 +478,6 @@ bool validate_online_strategy_program(const OnlineStrategyProgram &program,
     const OnlineInvocation &step = program.sequence[i];
     if (!step.id)
       return reject("StepId zero is reserved");
-    if (step.rule == "NaryCspPrefix" || step.rule == "Retired39")
-      return reject("action is retired");
     if (step.rule.empty())
       return reject("rule name is empty");
     for (size_t j = 0; j < i; ++j)
@@ -823,18 +821,15 @@ bool validate_online_strategy_program(const OnlineStrategyProgram &program,
       return reject("different structured selection kinds cannot be mixed");
     if (step.rule == "Lucky" &&
         std::any_of(step.instances.begin(), step.instances.end(),
-                    lucky_retired_constructor_instance))
-      return reject("Lucky constructor instance is retired");
+                    lucky_unknown_instance))
+      return reject("Lucky instance is unknown");
     if (step.rule == "LocalSearchGuidance" &&
         std::any_of(step.instances.begin(), step.instances.end(),
                     [](uint64_t instance) {
-                      const strategy::LocalSearchKind kind =
-                          instance < strategy::LOCAL_SEARCH_KIND_COUNT
-                              ? static_cast<strategy::LocalSearchKind>(instance)
-                              : strategy::local_search_candidate_kind(instance);
-                      return !strategy::valid_local_search_kind(kind);
+                      return instance != INSTANCE_CANONICAL &&
+                             !strategy::valid_local_search_candidate(instance);
                     }))
-      return reject("LocalSearchGuidance kind is retired");
+      return reject("LocalSearchGuidance instance is not a candidate");
     const auto structured_theory_action = [&] {
       return !step.affine_basis_instances.empty() ||
              step.rule == "Gf3AffineConsequence" ||
@@ -1684,7 +1679,7 @@ InvocationResult OnlineStrategyExecutor::advance(
           AnalyzeParameters, SubsumeForwardParameters, StrengthenParameters,
           CongruenceParameters, InstantiateParameters, BackboneParameters,
           VivifyParameters, BceParameters, TernaryParameters, FactorParameters,
-          TransitiveReduceParameters, SubstituteParameters, ReduceParameters,
+          SubstituteParameters, ReduceParameters,
           WalkParameters, ReorderParameters, ParityModelParameters,
           OnehotModelParameters, BalancedSignatureModelParameters,
           FermatModelParameters, LookupCircuitModelParameters,

@@ -1,6 +1,6 @@
-// C API implementation; changes are additive only. The public `tactix` alias
-// is renamed while parsing the header so it does not collide with the internal
-// namespace; `struct tactix_solver` and the C symbols are unchanged.
+// C API implementation. The public `tactix` alias is renamed while parsing the
+// header so it does not collide with the internal namespace; `struct
+// tactix_solver` and the C symbols are unchanged.
 #define tactix tactix_c_handle
 #include "tactix.h"
 #undef tactix
@@ -50,6 +50,7 @@
 #include <array>
 #include <cstdlib>
 #include <cstring>
+#include <functional>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -83,6 +84,8 @@ struct tactix_solver {
   session::QueryKernel *query_owner=nullptr;
   session::KernelTicket query_ticket;
   DefaultPolicy *query_policy=nullptr;
+  // The search schedules every tactix_cdcl_run continues (tactix_cdcl_*).
+  std::unique_ptr<DefaultPolicy> search_episodes;
   volatile sig_atomic_t *query_stop=nullptr;
   volatile sig_atomic_t *saved_query_stop=nullptr;
   uint64_t *saved_tick_sink=nullptr;
@@ -791,7 +794,7 @@ bool online_parameters(const tactix_online_parameters &source,
     if (p.scope > UINT8_MAX)
       return false;
     target = strategy::VivifyParameters{
-        static_cast<uint8_t>(p.scope), p.reuse != 0, p.flush != 0,
+        static_cast<uint8_t>(p.scope), p.flush != 0,
         p.irredundant_sort_ratio, p.band != 0, p.band_budget, p.band_offset};
     return true;
   }
@@ -824,16 +827,8 @@ bool online_parameters(const tactix_online_parameters &source,
   case TACTIX_ONLINE_PARAMETERS_FACTOR:
     return accept_table<strategy::FactorParameters>(
         target, source.value.factor, TACTIX_DECODE_TABLE(TACTIX_FACTOR_FIELDS));
-  case TACTIX_ONLINE_PARAMETERS_TRANSITIVE: {
-    const tactix_online_transitive_parameters &p = source.value.transitive;
-    target = strategy::TransitiveReduceParameters{
-        p.early_exit != 0, p.live_meter != 0,
-        p.checked_budget_meter != 0};
-    return true;
-  }
   case TACTIX_ONLINE_PARAMETERS_SUBSTITUTE:
     target = strategy::SubstituteParameters{
-        source.value.substitute.demote_substituted != 0,
         source.value.substitute.max_rounds,
         source.value.substitute.round_effort_ceiling != 0};
     return true;
@@ -948,22 +943,12 @@ bool online_parameters(const tactix_online_parameters &source,
   case TACTIX_ONLINE_PARAMETERS_SUBSTITUTION_REDUNDANCY: {
     const tactix_online_sr_parameters &p =
         source.value.substitution_redundancy;
-    if ((p.orbitopal_producer && p.general_producer) ||
-        !within(p.producer, TACTIX_ONLINE_SR_EXPLICIT_ONLY,
+    if (!within(p.producer, TACTIX_ONLINE_SR_EXPLICIT_ONLY,
                 TACTIX_ONLINE_SR_GRAPH_SYMMETRY))
       return false;
     SubstitutionRedundancyParameters sr;
     sr.maximum_validation_ticks = p.maximum_validation_ticks;
     sr.producer = static_cast<SubstitutionRedundancyProducer>(p.producer);
-    if (p.orbitopal_producer || p.general_producer) {
-      const auto legacy = p.orbitopal_producer
-                              ? SubstitutionRedundancyProducer::Orbitopal
-                              : SubstitutionRedundancyProducer::GeneralComplete;
-      if (p.producer != TACTIX_ONLINE_SR_EXPLICIT_ONLY &&
-          sr.producer != legacy)
-        return false;
-      sr.producer = legacy;
-    }
     if (!setting_mode(p.complete_profile_mode))
       return false;
     const bool complete = p.complete_profile_mode == TACTIX_ONLINE_SETTING_ENABLE;
@@ -1034,12 +1019,11 @@ bool online_affine_matrix(
   return profile.valid();
 }
 
-// The v1 step: rule, typed profile, scheduling and factor grids.
-bool online_step(const tactix_online_step &in, const Kernel &kernel,
-                 strategy::OnlineInvocation &out) {
+// A step's common fields: rule, typed profile, scheduling and factor grids.
+bool convert_common(const tactix_online_step &in, const Kernel &kernel,
+                    strategy::OnlineInvocation &out) {
   const auto &rules = tactix_rules();
   if (in.rule_id < 0 || in.rule_id >= static_cast<int>(rules.size()) ||
-      rules[in.rule_id].retired ||
       !c_array(in.instances, in.instance_count) ||
       !c_array(in.factor_grids, in.factor_grid_count))
     return false;
@@ -1087,8 +1071,8 @@ bool online_step(const tactix_online_step &in, const Kernel &kernel,
   return true;
 }
 
-// Each `extend` converts the fields a step version adds to its base version.
-bool extend(const tactix_online_step_v2 &in, const Kernel &kernel,
+// Each convert_* converts one group of a step's payload fields.
+bool convert_sr(const tactix_online_step &in, const Kernel &kernel,
             strategy::OnlineInvocation &out) {
   if (!c_array(in.sr_instances, in.sr_instance_count))
     return false;
@@ -1121,7 +1105,7 @@ bool extend(const tactix_online_step_v2 &in, const Kernel &kernel,
   return true;
 }
 
-bool extend(const tactix_online_step_v3 &in, const Kernel &kernel,
+bool convert_condition(const tactix_online_step &in, const Kernel &kernel,
             strategy::OnlineInvocation &out) {
   if (!c_array(in.condition_instances, in.condition_instance_count))
     return false;
@@ -1156,7 +1140,7 @@ bool extend(const tactix_online_step_v3 &in, const Kernel &kernel,
   return true;
 }
 
-bool extend(const tactix_online_step_v4 &in, const Kernel &kernel,
+bool convert_independent_set_cover(const tactix_online_step &in, const Kernel &kernel,
             strategy::OnlineInvocation &out) {
   if (!c_array(in.independent_set_cover_instances,
                in.independent_set_cover_instance_count))
@@ -1262,7 +1246,7 @@ bool copy_identity_instances(const Instance *instances, int count,
   return true;
 }
 
-bool extend(const tactix_online_step_v5 &in, const Kernel &,
+bool convert_gf3_affine_and_csp_support(const tactix_online_step &in, const Kernel &,
             strategy::OnlineInvocation &out) {
   if (!c_array(in.gf3_affine_instances, in.gf3_affine_instance_count) ||
       !c_array(in.direct_csp_support_instances,
@@ -1290,14 +1274,14 @@ bool extend(const tactix_online_step_v5 &in, const Kernel &,
   return true;
 }
 
-bool extend(const tactix_online_step_v6 &in, const Kernel &,
+bool convert_gf3_gaussian(const tactix_online_step &in, const Kernel &,
             strategy::OnlineInvocation &out) {
   return copy_identity_instances<strategy::Gf3GaussianConsequenceParameters>(
       in.gf3_gaussian_instances, in.gf3_gaussian_instance_count,
       out.parameters, out.gf3_gaussian_instances);
 }
 
-bool extend(const tactix_online_step_v7 &in, const Kernel &,
+bool convert_tseitin_cycle(const tactix_online_step &in, const Kernel &,
             strategy::OnlineInvocation &out) {
   return in.tseitin_cycle_instance_count <= 1 &&
          copy_identity_instances<strategy::TseitinCycleBreakingParameters>(
@@ -1305,13 +1289,7 @@ bool extend(const tactix_online_step_v7 &in, const Kernel &,
              out.parameters, out.tseitin_cycle_instances);
 }
 
-// Validate the reserved ABI slots inherited by v8 and later.
-bool extend(const tactix_online_step_v8 &in, const Kernel &,
-            strategy::OnlineInvocation &) {
-  return in.reserved_count == 0 && in.reserved_pointer == nullptr;
-}
-
-bool extend(const tactix_online_step_v9 &in, const Kernel &,
+bool convert_affine_basis(const tactix_online_step &in, const Kernel &,
             strategy::OnlineInvocation &out) {
   const auto *parameters =
       std::get_if<strategy::AffineConsequenceParameters>(&out.parameters);
@@ -1415,7 +1393,7 @@ bool extend(const tactix_online_step_v9 &in, const Kernel &,
   return true;
 }
 
-bool extend(const tactix_online_step_v10 &in, const Kernel &,
+bool convert_nary_csp_equality(const tactix_online_step &in, const Kernel &,
             strategy::OnlineInvocation &out) {
   if (!c_array(in.nary_csp_equality_instances,
                in.nary_csp_equality_instance_count))
@@ -1436,7 +1414,7 @@ bool extend(const tactix_online_step_v10 &in, const Kernel &,
   return true;
 }
 
-bool extend(const tactix_online_step_v11 &in, const Kernel &,
+bool convert_gf3_general_row(const tactix_online_step &in, const Kernel &,
             strategy::OnlineInvocation &out) {
   if (!c_array(in.gf3_general_row_instances,
                in.gf3_general_row_instance_count))
@@ -1461,7 +1439,7 @@ bool extend(const tactix_online_step_v11 &in, const Kernel &,
   return true;
 }
 
-bool extend(const tactix_online_step_v12 &in, const Kernel &,
+bool convert_nary_csp_equality_amo(const tactix_online_step &in, const Kernel &,
             strategy::OnlineInvocation &out) {
   if (!c_array(in.nary_csp_equality_amo_instances,
                in.nary_csp_equality_amo_instance_count))
@@ -1478,7 +1456,7 @@ bool extend(const tactix_online_step_v12 &in, const Kernel &,
   return true;
 }
 
-bool extend(const tactix_online_step_v13 &in, const Kernel &,
+bool convert_walk_profile(const tactix_online_step &in, const Kernel &,
             strategy::OnlineInvocation &out) {
   const auto &profile = in.walk_profile;
   if (!profile.objective && !profile.admission && !profile.preparation_budget)
@@ -1493,7 +1471,7 @@ bool extend(const tactix_online_step_v13 &in, const Kernel &,
   return walk->valid();
 }
 
-bool extend(const tactix_online_step_v14 &in, const Kernel &,
+bool convert_guarded_cover(const tactix_online_step &in, const Kernel &,
             strategy::OnlineInvocation &out) {
   if (in.direct_csp_profile == TACTIX_DIRECT_CSP_PROFILE_LEGACY)
     return !in.guarded_cover_instance_count && !in.guarded_cover_instances &&
@@ -1558,7 +1536,7 @@ bool extend(const tactix_online_step_v14 &in, const Kernel &,
   return true;
 }
 
-bool extend(const tactix_online_step_v15 &in, const Kernel &,
+bool convert_equality_transitivity(const tactix_online_step &in, const Kernel &,
             strategy::OnlineInvocation &out) {
   const auto &srcp = in.equality_transitivity_parameters;
   if (in.equality_transitivity_profile ==
@@ -1619,7 +1597,7 @@ bool extend(const tactix_online_step_v15 &in, const Kernel &,
   return true;
 }
 
-bool extend(const tactix_online_step_v16 &in, const Kernel &,
+bool convert_affine_matrix(const tactix_online_step &in, const Kernel &,
             strategy::OnlineInvocation &out) {
   const auto &p = in.affine_matrix;
   if (in.affine_matrix_profile == TACTIX_AFFINE_MATRIX_PROFILE_LEGACY) {
@@ -1641,7 +1619,7 @@ bool extend(const tactix_online_step_v16 &in, const Kernel &,
   return true;
 }
 
-bool extend(const tactix_online_step_v17 &in, const Kernel &,
+bool convert_cardinality_search(const tactix_online_step &in, const Kernel &,
             strategy::OnlineInvocation &out) {
   const auto &p = in.cardinality_search;
   if (out.rule != "CardinalitySearch")
@@ -1695,19 +1673,29 @@ bool extend(const tactix_online_step_v17 &in, const Kernel &,
   return true;
 }
 
-// A vN step converts its base step first, so each extension reads the fields
-// the earlier versions wrote for the same step.
-template <class Step>
-bool online_step(const Step &in, const Kernel &kernel,
+// A step: its common fields, then each payload group in declaration order.
+bool online_step(const tactix_online_step &in, const Kernel &kernel,
                  strategy::OnlineInvocation &out) {
-  return online_step(in.base, kernel, out) && extend(in, kernel, out);
+  return convert_common(in, kernel, out) &&
+         convert_sr(in, kernel, out) &&
+         convert_condition(in, kernel, out) &&
+         convert_independent_set_cover(in, kernel, out) &&
+         convert_gf3_affine_and_csp_support(in, kernel, out) &&
+         convert_gf3_gaussian(in, kernel, out) &&
+         convert_tseitin_cycle(in, kernel, out) &&
+         convert_affine_basis(in, kernel, out) &&
+         convert_nary_csp_equality(in, kernel, out) &&
+         convert_gf3_general_row(in, kernel, out) &&
+         convert_nary_csp_equality_amo(in, kernel, out) &&
+         convert_walk_profile(in, kernel, out) &&
+         convert_guarded_cover(in, kernel, out) &&
+         convert_equality_transitivity(in, kernel, out) &&
+         convert_affine_matrix(in, kernel, out) &&
+         convert_cardinality_search(in, kernel, out);
 }
 
-// Converts a vN program. The v1 conversion never validates the converted
-// program; it ignores the validate flag.
-template <class Program>
-bool online_program(const Program &source, const Kernel &kernel,
-                    strategy::OnlineInprocessProgram &target, bool validate) {
+bool online_program(const tactix_online_program &source, const Kernel &kernel,
+                    strategy::OnlineInprocessProgram &target) {
   if (!c_array(source.steps, source.step_count) ||
       !online_repeat(source.repeat_mode, source.repeat_limit, target.repeat))
     return false;
@@ -1718,8 +1706,7 @@ bool online_program(const Program &source, const Kernel &kernel,
     if (!online_step(source.steps[i], kernel, out)) return false;
     target.sequence.push_back(std::move(out));
   }
-  return std::is_same_v<Program, tactix_online_program> || !validate ||
-         strategy::validate_online_strategy_program(target);
+  return strategy::validate_online_strategy_program(target);
 }
 
 void online_result(const strategy::InvocationResult &source,
@@ -1742,26 +1729,6 @@ void online_result(const strategy::InvocationResult &source,
   target.before_strategy_epoch = source.before.strategy_epoch;
   target.after_strategy_epoch = source.after.strategy_epoch;
   target.configuration_revision = source.configuration_revision;
-}
-
-#define TACTIX_ONLINE_VERSIONS(X)                                              \
-  X(2) X(3) X(4) X(5) X(6) X(7) X(8) X(9) X(10) X(11) X(12) X(13) X(14) X(15)  \
-  X(16) X(17)
-
-bool convert_online_version(unsigned version, const void *source,
-                            const Kernel &kernel,
-                            strategy::OnlineStrategyProgram &program) {
-  if (!source) return false;
-  switch (version) {
-  case 1: return online_program(*static_cast<const tactix_online_program *>(source),
-                               kernel, program, true);
-#define TACTIX_CONVERT_ONLINE_VERSION(N) \
-  case N: return online_program( \
-      *static_cast<const tactix_online_program_v##N *>(source), kernel, program, true);
-  TACTIX_ONLINE_VERSIONS(TACTIX_CONVERT_ONLINE_VERSION)
-#undef TACTIX_CONVERT_ONLINE_VERSION
-  default: return false;
-  }
 }
 
 template <class Executor>
@@ -1802,14 +1769,13 @@ bool online_reconfigure_mode(int mode, strategy::ReconfigureMode &out) {
   return true;
 }
 
-template <class Source>
-int configure_online_program(tactix_solver *solver, const Source *source,
+int configure_online_program(tactix_solver *solver, const tactix_online_program *source,
                              uint64_t revision, int reconfigure_mode) {
   strategy::ReconfigureMode mode;
   if (!solver || !source || !online_reconfigure_mode(reconfigure_mode, mode))
     return -1;
   strategy::OnlineInprocessProgram program;
-  if (!online_program(*source, solver->kernel, program, true))
+  if (!online_program(*source, solver->kernel, program))
     return -1;
   std::unique_ptr<strategy::OnlineInprocessExecutor> replacement;
   strategy::OnlineInprocessExecutor *executor = solver->online.get();
@@ -1836,7 +1802,7 @@ const RuleVTable *guarded_rule(tactix_solver *s, int rule_id,
   input_complete(s);
   const auto &rules = tactix_rules();
   if (rule_id < 0 || rule_id >= static_cast<int>(rules.size()) ||
-      rules[rule_id].retired || rejected)
+      rejected)
     return nullptr;
   const RuleVTable &r = rules[rule_id];
   return rule_guard(r, s->kernel) ? &r : nullptr;
@@ -1967,8 +1933,7 @@ static void input_complete(tactix_solver *s) {
 int tactix_proof(tactix_solver *s, const char *path, int format) {
   if (s->input_completed || s->pending_input_proof)
     return -1;
-  // Public values are append-only; see TACTIX_PROOF_* in tactix.h. Every format
-  // takes the same search, on the streaming-PBP writer (N2).
+  // See TACTIX_PROOF_* in tactix.h. Every format takes the same search, on the streaming-PBP writer (N2).
   bool opened;
   switch (format) {
   case 3:
@@ -2119,16 +2084,13 @@ void tactix_set_vivify_scope(tactix_solver *s, unsigned scope) {
   }
 }
 
-int tactix_set_vivify_parameters(tactix_solver *s, unsigned scope, int reuse,
-                                  int flush,
-                                  uint32_t irredundant_sort_ratio) {
-  strategy::VivifyParameters parameters{
-      static_cast<uint8_t>(scope), reuse != 0, flush != 0,
-      irredundant_sort_ratio};
+int tactix_set_vivify_parameters(tactix_solver *s, unsigned scope, int flush,
+                                 uint32_t irredundant_sort_ratio) {
+  strategy::VivifyParameters parameters{static_cast<uint8_t>(scope), flush != 0,
+                                        irredundant_sort_ratio};
   if (scope > 5 || !parameters.valid())
     return -1;
   s->kernel.vivify_scope = parameters.scope;
-  s->kernel.vivify_reuse = parameters.reuse;
   s->kernel.vivify_flush = parameters.flush;
   s->kernel.vivify_irredundant_sort_ratio =
       parameters.irredundant_sort_ratio;
@@ -2140,7 +2102,9 @@ namespace {
 int leave_phase(tactix_solver *s);
 }
 
-int tactix_solve(tactix_solver *s) {
+// tactix_solve's bracket around a DefaultPolicy run: input completion, exit
+// from an open inprocessing phase, the session's settings, then publication.
+static int run_default_policy(tactix_solver *s, const std::function<int()> &run) {
   input_complete(s);
   // Search runs outside the inprocessing phase bracket.
   if (s->phase.open()) {
@@ -2165,10 +2129,7 @@ int tactix_solve(tactix_solver *s) {
   int r;
   {
     ScopedStrategySettings settings(&s->default_options);
-    if(s->query_owner) {
-      const auto solved=s->query_policy->solve_query(*s->query_owner,s->query_stop,s->regions.get());
-      s->query_status=solved.status;r=solved.result;
-    } else r = default_solve(s->kernel, nullptr, s->regions.get());
+    r = run();
   }
   rule_journal_flush();
   external_state_change(s);
@@ -2181,6 +2142,16 @@ int tactix_solve(tactix_solver *s) {
   if (r == 20)
     certify_unsat(s);
   return r;
+}
+
+int tactix_solve(tactix_solver *s) {
+  return run_default_policy(s, [s] {
+    if (!s->query_owner) return default_solve(s->kernel, nullptr, s->regions.get());
+    const auto solved =
+        s->query_policy->solve_query(*s->query_owner, s->query_stop, s->regions.get());
+    s->query_status = solved.status;
+    return solved.result;
+  });
 }
 
 int tactix_value(tactix_solver *s, int elit) {
@@ -2220,13 +2191,12 @@ const char *tactix_rule_name(int rule_id) {
   const auto &rules = tactix_rules();
   if (rule_id < 0 || rule_id >= static_cast<int>(rules.size()))
     return nullptr;
-  return rules[rule_id].retired ? "Reserved" : rules[rule_id].name;
+  return rules[rule_id].name;
 }
 
 int tactix_action_kind(int rule_id) {
   const auto &rules = tactix_rules();
-  if (rule_id < 0 || rule_id >= static_cast<int>(rules.size()) ||
-      rules[rule_id].retired)
+  if (rule_id < 0 || rule_id >= static_cast<int>(rules.size()))
     return -1;
   return static_cast<int>(rules[rule_id].kind);
 }
@@ -2789,15 +2759,6 @@ int tactix_online_configure(tactix_solver *s,
   return configure_online_program(s, source, revision, reconfigure_mode);
 }
 
-#define TACTIX_DEFINE_ONLINE_CONFIGURE(version)                               \
-  int tactix_online_configure_v##version(                                    \
-      tactix_solver *s, const tactix_online_program_v##version *source,       \
-      uint64_t revision, int reconfigure_mode) {                             \
-    return configure_online_program(s, source, revision, reconfigure_mode);  \
-  }
-TACTIX_ONLINE_VERSIONS(TACTIX_DEFINE_ONLINE_CONFIGURE)
-#undef TACTIX_DEFINE_ONLINE_CONFIGURE
-#undef TACTIX_ONLINE_VERSIONS
 
 int tactix_online_advance(tactix_solver *s, tactix_online_result *result) {
   if (!s || !result || !s->online)
@@ -2821,11 +2782,11 @@ tactix_online_executor *tactix_online_executor_clone(const tactix_online_executo
 void tactix_online_executor_release(tactix_online_executor *e) { delete e; }
 
 int tactix_online_executor_configure(tactix_solver *s, tactix_online_executor *e,
-    unsigned version, const void *source, uint64_t revision, int mode) {
+    const tactix_online_program *source, uint64_t revision, int mode) {
   strategy::ReconfigureMode reconfigure;
   if (!e || !e->valid(s) || !online_reconfigure_mode(mode, reconfigure)) return -1;
   strategy::OnlineStrategyProgram program;
-  if (!convert_online_version(version, source, s->kernel, program) ||
+  if (!source || !online_program(*source, s->kernel, program) ||
       !e->executor.configure(program, revision, reconfigure)) return -1;
   input_complete(s);
   e->configured = true;
@@ -3168,7 +3129,6 @@ uint64_t tactix_config(tactix_solver *s, int cfg_id) {
     return k.backbone_parameters.initial_rounds;
   case TACTIX_CFG_BACKBONE_MAXIMUM_ROUNDS:
     return k.backbone_parameters.maximum_rounds;
-  case TACTIX_CFG_VIVIFY_REUSE: return k.vivify_reuse ? 1 : 0;
   case TACTIX_CFG_VIVIFY_FLUSH: return k.vivify_flush ? 1 : 0;
   case TACTIX_CFG_VIVIFY_IRREDUNDANT_SORT_RATIO:
     return k.vivify_irredundant_sort_ratio;
@@ -3194,8 +3154,7 @@ int tactix_install_parameters(tactix_solver *s, int rule_id,
                               const tactix_online_parameters *parameters) {
   const auto &rules = tactix_rules();
   if (!s || !parameters || rule_id < 0 ||
-      rule_id >= static_cast<int>(rules.size()) ||
-      rules[static_cast<size_t>(rule_id)].retired)
+      rule_id >= static_cast<int>(rules.size()))
     return -1;
   strategy::InprocessParameters converted;
   if (!online_parameters(*parameters, converted) ||
@@ -3819,8 +3778,8 @@ int tactix_decide(tactix_solver *s, int elit) {
   const Lit l = kernel_internalize(s->kernel, elit);
   if (l == INVALID_LIT)
     return -1;
-  // This legacy convenience call bypasses registry dispatch, but consumes the
-  // same original-input action boundary as the typed Decide rule.
+  // This call bypasses registry dispatch, but consumes the same
+  // original-input action boundary as the typed Decide rule.
   s->kernel.close_startup_certificate();
   if (s->kernel.proof && !s->kernel.proof->commit_clause_stream())
     return -1;
@@ -3878,3 +3837,16 @@ int tactix_status(tactix_solver *s) {
 }
 
 } // extern "C"
+
+namespace tactix::api_detail {
+int search_episode(void *opaque, const DefaultStrategyConfig &settings, uint64_t conflicts) {
+  auto *s = static_cast<tactix_solver *>(opaque);
+  if (s->query_owner || !s->kernel.h || s->kernel.level || s->kernel.conflict_valid)
+    return -1;
+  if (!s->search_episodes) s->search_episodes = std::make_unique<DefaultPolicy>();
+  s->search_episodes->set_search_settings(settings);
+  return run_default_policy(s, [&] {
+    return s->search_episodes->search_episode(s->kernel, conflicts);
+  });
+}
+} // namespace tactix::api_detail

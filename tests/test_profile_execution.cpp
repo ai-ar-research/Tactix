@@ -10,12 +10,11 @@ static DefaultStrategyConfig profile() {
   cfg.inprocess.structured_root_stages.clear();
   cfg.inprocess.structured_root_large_domain_stages.clear();
   cfg.inprocess.bce_parameters.occurrence_limit = 17;
-  cfg.inprocess.factor_parameters = {4, 3, 5, true, false};
-  cfg.inprocess.vivify_parameters = {3, false, true, 19};
+  cfg.inprocess.factor_parameters = {4, 3, 5, true};
+  cfg.inprocess.vivify_parameters = {3, true, 19};
   cfg.inprocess.bve_occurrence_limit = 23;
   cfg.inprocess.bve_clause_size_limit = 29;
   cfg.inprocess.bve_backward = true;
-  cfg.inprocess.substitute_parameters.demote_substituted = true;
   cfg.analysis.minimize_depth_limit = 31;
   cfg.analysis.conflict_reuse = false;
   cfg.analysis.bump_extension_reasons = false;
@@ -32,8 +31,8 @@ static DefaultStrategyConfig profile() {
 static void assert_inprocess_profile(const Kernel &k) {
   assert(k.bce_occ_limit == 17);
   assert(k.factor_size == 4 && k.factor_bound == 3 && k.factor_cand_rounds == 5);
-  assert(k.factor_composite && !k.factor_demote_fresh && k.subst_demote);
-  assert(k.vivify_scope == 3 && !k.vivify_reuse && k.vivify_flush);
+  assert(k.factor_composite);
+  assert(k.vivify_scope == 3 && k.vivify_flush);
   assert(k.vivify_irredundant_sort_ratio == 19);
   assert(k.bve_occurrence_limit == 23 && k.bve_clause_size_limit == 29);
   assert(k.bve_resolvent_count_limit == UINT32_MAX && k.bve_backward);
@@ -54,9 +53,9 @@ TEST(test_build_and_phase_installation) {
     assert_inprocess_profile(k);
     // An explicit caller override restores to the installed policy profile.
     {
-      ActionParameters p = FactorParameters{5, 7, 2, false, true};
+      ActionParameters p = FactorParameters{5, 7, 2, false};
       ParameterExecutionScope<FactorParameters> temporary(k, p);
-      assert(k.factor_bound == 7 && k.factor_demote_fresh);
+      assert(k.factor_bound == 7 && !k.factor_composite);
     }
     assert_inprocess_profile(k);
     // A phase reposes its configured family values, while unowned BVE state

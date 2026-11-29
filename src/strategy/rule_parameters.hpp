@@ -129,7 +129,6 @@ struct VivifyParameters {
   static constexpr uint32_t IRREDUNDANT_SORT_RATIO_DEFAULT = 10;
 
   uint8_t scope = 0;
-  bool reuse = true;
   bool flush = false;
   uint32_t irredundant_sort_ratio = IRREDUNDANT_SORT_RATIO_DEFAULT;
   // One band of a cumulative dose ledger (vivify.c: each tier's share joins
@@ -177,16 +176,7 @@ struct FactorParameters {
   static FactorParameters from_kernel(const Kernel &);
 };
 
-struct TransitiveReduceParameters {
-  bool early_exit = true;
-  bool live_meter = true;
-  bool checked_budget_meter = false;
-  constexpr bool valid() const { return true; }
-  static TransitiveReduceParameters from_kernel(const Kernel &);
-};
-
 struct SubstituteParameters {
-  bool demote_substituted = false;
   // Rounds within one watch session (0: one canonical round). Another round
   // runs only after one retired a variable and, with `round_effort_ceiling`,
   // only while its Substitute effort stayed within the rule work budget
@@ -629,7 +619,6 @@ void install_rule_parameters(Kernel &, const VivifyParameters &);
 void install_rule_parameters(Kernel &, const BceParameters &);
 void install_rule_parameters(Kernel &, const TernaryParameters &);
 void install_rule_parameters(Kernel &, const FactorParameters &);
-void install_rule_parameters(Kernel &, const TransitiveReduceParameters &);
 void install_rule_parameters(Kernel &, const SubstituteParameters &);
 void install_rule_parameters(Kernel &, const ReduceParameters &);
 void install_rule_parameters(Kernel &, const WalkParameters &);

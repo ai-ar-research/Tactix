@@ -227,19 +227,19 @@ static inline int chvatal_merge_one(chvatal_program *p,tactix *s) {
   tactix_online_sr_instance instance;memset(&instance,0,sizeof instance);
   instance.clause=storage;instance.clause_count=2;
   instance.witness=storage+2;instance.witness_count=1;
-  tactix_online_step_v2 step;memset(&step,0,sizeof step);
-  step.base.step_id=1;step.base.rule_id=p->sr;
-  step.base.parameters.kind=TACTIX_ONLINE_PARAMETERS_SUBSTITUTION_REDUNDANCY;
-  step.base.parameters.value.substitution_redundancy.maximum_validation_ticks=UINT64_C(1)<<22;
-  step.base.granularity=TACTIX_ONLINE_GRANULARITY_ONE;
-  step.base.repeat_mode=TACTIX_ONLINE_REPEAT_ONCE;step.base.repeat_limit=1;
-  step.base.work_unit=TACTIX_ONLINE_WORK_APPLICATIONS;step.base.budget_unlimited=1;
-  step.base.post_application=TACTIX_ONLINE_POST_NONE;
+  tactix_online_step step;memset(&step,0,sizeof step);
+  step.step_id=1;step.rule_id=p->sr;
+  step.parameters.kind=TACTIX_ONLINE_PARAMETERS_SUBSTITUTION_REDUNDANCY;
+  step.parameters.value.substitution_redundancy.maximum_validation_ticks=UINT64_C(1)<<22;
+  step.granularity=TACTIX_ONLINE_GRANULARITY_ONE;
+  step.repeat_mode=TACTIX_ONLINE_REPEAT_ONCE;step.repeat_limit=1;
+  step.work_unit=TACTIX_ONLINE_WORK_APPLICATIONS;step.budget_unlimited=1;
+  step.post_application=TACTIX_ONLINE_POST_NONE;
   step.sr_instances=&instance;step.sr_instance_count=1;
-  tactix_online_program_v2 program;memset(&program,0,sizeof program);program.steps=&step;program.step_count=1;
+  tactix_online_program program;memset(&program,0,sizeof program);program.steps=&step;program.step_count=1;
   program.repeat_mode=TACTIX_ONLINE_REPEAT_ONCE;program.repeat_limit=1;
   tactix_online_result result;memset(&result,0,sizeof result);++p->requests;
-  if(p->revision==UINT64_MAX||tactix_online_configure_v2(s,&program,++p->revision,
+  if(p->revision==UINT64_MAX||tactix_online_configure(s,&program,++p->revision,
         TACTIX_ONLINE_RECONFIGURE_RESET)||tactix_online_advance(s,&result))return -1;
   ++p->eligible;p->effective+=!!result.made_rule_progress;
   return !!result.made_rule_progress;

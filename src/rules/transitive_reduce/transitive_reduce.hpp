@@ -28,8 +28,7 @@ ApplyResult transitive_reduce_try(Kernel &, Lit src);
 
 // Canonical: the full round. Failed-source units are committed and propagated
 // before the next source (Kissat); duplicate copies are independent. The walk
-// charges stats.transitive_ticks and stops at dst;
-// `Kernel::transitive_early_exit` is a non-reference exhaustive arm.
+// charges stats.transitive_ticks and stops at dst.
 ApplyResult transitive_reduce_apply(Kernel &);
 
 } // namespace tactix

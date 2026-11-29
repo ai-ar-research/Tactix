@@ -72,7 +72,7 @@ TEST(test_conversion_and_rejections) {
   {
     const auto &step = api_detail::online_program_for_fixed_testing(s)->sequence.front();
     const auto &p = std::get<strategy::SubstituteParameters>(step.parameters);
-    assert(p.max_rounds == 2 && p.round_effort_ceiling && !p.demote_substituted);
+    assert(p.max_rounds == 2 && p.round_effort_ceiling);
   }
   // A per-round ceiling needs a round batch.
   assert(configure(s, substitute_step(0, 1, TACTIX_ONLINE_RULE_BUDGET_INHERIT, 0)) != 0);
@@ -80,7 +80,7 @@ TEST(test_conversion_and_rejections) {
   tactix_online_step vivify = unlimited_online_step(
       2, rule_id("Vivify"), TACTIX_ONLINE_GRANULARITY_CANONICAL);
   vivify.parameters.kind = TACTIX_ONLINE_PARAMETERS_VIVIFY;
-  vivify.parameters.value.vivify = {3, 10, 1, 0, 1, 500, 20};
+  vivify.parameters.value.vivify = {3, 10, 0, 1, 500, 20};
   assert(configure(s, vivify) == 0);
   {
     const auto &step = api_detail::online_program_for_fixed_testing(s)->sequence.front();
@@ -90,7 +90,7 @@ TEST(test_conversion_and_rejections) {
   vivify.parameters.value.vivify.band = 0;
   assert(configure(s, vivify) != 0);
   // The forward closure follows only Strengthen.
-  vivify.parameters.value.vivify = {3, 10, 1, 0, 0, 0, 0};
+  vivify.parameters.value.vivify = {3, 10, 0, 0, 0, 0};
   vivify.post_application = TACTIX_ONLINE_POST_FORWARD_CLOSURE;
   assert(configure(s, vivify) != 0);
   tactix_online_step strengthen = unlimited_online_step(
@@ -108,7 +108,7 @@ TEST(test_conversion_and_rejections) {
   assert(tactix_install_parameters(s, rule_id("Substitute"), &install) == 0);
   install = {};
   install.kind = TACTIX_ONLINE_PARAMETERS_VIVIFY;
-  install.value.vivify = {0, 10, 1, 0, 1, 5, 0};
+  install.value.vivify = {0, 10, 0, 1, 5, 0};
   assert(tactix_install_parameters(s, rule_id("Vivify"), &install) != 0);
   tactix_release(s);
 }
@@ -270,9 +270,9 @@ TEST(test_serialization) {
   OnlineInvocation substitute = online_invocation(1, "Substitute");
   substitute.parameters = SubstituteParameters{};
   program.sequence.push_back(substitute);
-  // Default fields keep the established text.
+  // Default fields serialize as zero rounds without an effort ceiling.
   const std::string plain = serialize_online_strategy_program(program);
-  assert(plain.find(":substitute(0)") != std::string::npos);
+  assert(plain.find(":substitute(0,0)") != std::string::npos);
   SubstituteParameters rounds;
   rounds.max_rounds = 3;
   rounds.round_effort_ceiling = true;

@@ -18,10 +18,9 @@ int main() {
     const RuleEligibility eligibility = rule.guard(k);
     assert(!eligibility.facts.empty());
   }
-  // The frozen registry has 41 proof-rule slots; policy operations are
-  // excluded.
-  assert(proof_rules == 41);
-  // Subrules may have more guard facts than the old fixed eight-entry buffer.
+  // The registry has 40 proof rules; policy operations are excluded.
+  assert(proof_rules == 40);
+  // Subrules may have more than eight guard facts.
   const RuleEligibility cardinality = signed_cardinality_proof_guard(k);
   assert(cardinality.facts.size() == 8);
   assert(std::string(cardinality.facts.back().name) ==

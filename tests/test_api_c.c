@@ -529,13 +529,12 @@ static void test_stats_and_config_surface(void) {
   tactix_set_backbone_round_limits(s, 13, 17);
   assert(tactix_config(s, TACTIX_CFG_BACKBONE_INITIAL_ROUNDS) == 13);
   assert(tactix_config(s, TACTIX_CFG_BACKBONE_MAXIMUM_ROUNDS) == 17);
-  assert(tactix_set_vivify_parameters(s, 4, 0, 1, 17) == 0);
+  assert(tactix_set_vivify_parameters(s, 4, 1, 17) == 0);
   assert(tactix_config(s, TACTIX_CFG_VIVIFY_SCOPE) == 4);
-  assert(tactix_config(s, TACTIX_CFG_VIVIFY_REUSE) == 0);
   assert(tactix_config(s, TACTIX_CFG_VIVIFY_FLUSH) == 1);
   assert(tactix_config(s, TACTIX_CFG_VIVIFY_IRREDUNDANT_SORT_RATIO) == 17);
-  assert(tactix_set_vivify_parameters(s, 6, 1, 0, 10) == -1);
-  assert(tactix_set_vivify_parameters(s, 0, 1, 0, 0) == -1);
+  assert(tactix_set_vivify_parameters(s, 6, 0, 10) == -1);
+  assert(tactix_set_vivify_parameters(s, 0, 0, 0) == -1);
   assert(tactix_config(s, TACTIX_CFG_VIVIFY_SCOPE) == 4);
   tactix_set_instantiate_material_threshold(s, 7);
   assert(tactix_config(s, TACTIX_CFG_INSTANTIATE_NEW_MATERIAL_THRESHOLD) == 7);
@@ -560,7 +559,7 @@ static void test_stats_and_config_surface(void) {
   tactix_set_factor_composite(s, 0);
   tactix_set_work_budget(s, 0);
   tactix_set_vivify_scope(s, 0);
-  assert(tactix_set_vivify_parameters(s, 0, 1, 0, 10) == 0);
+  assert(tactix_set_vivify_parameters(s, 0, 0, 10) == 0);
   assert(tactix_solve(s) == 20);
   /* Completeness: every documented id answers, in yield/effort pairs so
      the §5.6 learner can order outcomes by cost per unit output. Presence
@@ -588,7 +587,6 @@ static void test_permanent_installs(void) {
   p.value.bve.xor_arity_limit = 5;
   p.value.bve.definition_cores = 2;
   assert(tactix_install_parameters(s, factor, &p) == -1); /* family/rule */
-  assert(tactix_install_parameters(s, 39, &p) == -1);     /* retired id */
   assert(tactix_install_parameters(s, -1, &p) == -1);
   assert(tactix_install_parameters(s, bve, NULL) == -1);
   p.value.bve.definition_cores = 0;                       /* invalid */
@@ -609,7 +607,6 @@ static void test_permanent_installs(void) {
   p.kind = TACTIX_ONLINE_PARAMETERS_VIVIFY;
   p.value.vivify.scope = 3;
   p.value.vivify.irredundant_sort_ratio = 10;
-  p.value.vivify.reuse = 1;
   assert(tactix_install_parameters(s, vivify, &p) == 0);
   assert(tactix_config(s, TACTIX_CFG_VIVIFY_SCOPE) == 3);
   /* Walk installs its guidance only; the step budget belongs to a Walk. */
@@ -671,7 +668,7 @@ static void test_action_kind(void) {
       "SemanticVariableAdvice", "Gf3AffineConsequence",
       "DirectCspSupport", "DirectPhpRefutation",
       "Gf3GaussianConsequence", "TseitinCycleBreaking",
-      "Reserved", "GraphIntervalEquivalence",
+      "GraphIntervalEquivalence",
       "AffineMatrixInitialize", "NaryCspEquality",
       "Gf3GeneralRowConsequence", "NaryCspEqualityAmo", "NaryCspEqualityTransitivity",
       "CardinalitySearch", "ExtendedResolution", "BacktrackableSubsume",
@@ -681,8 +678,7 @@ static void test_action_kind(void) {
   for (int i = 0; i < n; i++)
     assert(!strcmp(tactix_rule_name(i), golden[i]));
 
-  /* Exactly these are policy operations; every other live id is a proof
-     rule and the retired id has no kind. */
+  /* Exactly these are policy operations; every other id is a proof rule. */
   static const char *const policy_ops[] = {
       "Rephase", "SwitchMode", "Walk", "Reorder", "LocalSearchGuidance",
       "AffineMatrixInitialize", "SemanticVariableAdvice"};
@@ -691,8 +687,7 @@ static void test_action_kind(void) {
     for (unsigned j = 0; j < sizeof policy_ops / sizeof *policy_ops; ++j)
       policy |= !strcmp(golden[i], policy_ops[j]);
     assert(tactix_action_kind(i) ==
-           (i == 39 ? -1
-                    : policy ? TACTIX_ACTION_POLICY_OP : TACTIX_ACTION_PROOF_RULE));
+           (policy ? TACTIX_ACTION_POLICY_OP : TACTIX_ACTION_PROOF_RULE));
   }
 
   /* out-of-range → -1 (same convention as tactix_rule_id) */

@@ -1,9 +1,10 @@
 #pragma once
 
-// A typed online step as a tactix_online_step_v2, the inverse of the C API's
-// step conversion (api.cpp online_program / online_program_v2). A step with a field or payload that has no
-// v2 form returns false; callers verify the round trip by configuring the
-// encoding and comparing the converted request with the original.
+// A typed online step as a tactix_online_step, the inverse of the C API's
+// step conversion (api.cpp online_program). A step with a field or payload
+// that has no C form returns false; callers verify the round trip by
+// configuring the encoding and comparing the converted request with the
+// original.
 
 #include "api/parameter_encoding.hpp"
 
@@ -15,7 +16,7 @@
 namespace public_encoding {
 
 struct EncodedStep {
-  tactix_online_step_v2 step{};
+  tactix_online_step step{};
   Encoded parameters;
   std::vector<uint64_t> instances;
   std::vector<std::vector<int>> sr_literals; // clause, witness per instance
@@ -39,8 +40,8 @@ inline bool encode_step(const Kernel &k, const strategy::OnlineInvocation &in,
       !in.gf3_general_row_instances.empty() ||
       !in.cardinality_search_instances.empty() ||
       !in.direct_csp_guarded_cover_instances.empty())
-    return false; // payloads of later step versions
-  tactix_online_step &c = out.step.base;
+    return false; // payloads this encoding does not cover
+  tactix_online_step &c = out.step;
   c.step_id = in.id;
   c.rule_id = rule_id;
   if (std::holds_alternative<std::monostate>(in.parameters))

@@ -70,7 +70,6 @@ inline bool parse_search_configuration(std::string_view text,
 // surfaces stay); the controller owns restart and search and installs choices
 // only in ResumeSearch.
 inline std::string_view root_exclusion(const RuleVTable &rule) {
-  if (rule.retired) return "retired-action";
   const std::string_view identity(rule.name);
   if (identity == "Decide" || identity == "ConflictAnalysis")
     return "search-service";

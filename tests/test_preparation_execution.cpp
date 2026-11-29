@@ -40,19 +40,19 @@ TEST(test_parameter_completion) {
     return strategy::controller::observe_kernel(kernel);
   };
   PolicyCompletion disabled(k, nullptr, observe, &reads);
-  FactorParameters first{5, 9, 2, false, true};
+  FactorParameters first{5, 9, 2, false};
   execute_action(k, ParameterInstallationRequest{first}, &disabled, "Factor");
-  assert(!reads && k.factor_bound == 9 && k.factor_demote_fresh);
+  assert(!reads && k.factor_bound == 9 && !k.factor_composite);
   k.work_budget = 83; k.walk_random_seed = 31;
   k.walk_even_break_base_milli = 2000;
   std::vector<WalkParameters::ScorePoint> curve{{0, 2100}, {3000, 2500}};
   PolicyCompletion completion(k, &receiver, observe, &reads);
   completion.begin();
-  FactorParameters selected{4, 7, 3, true, false};
+  FactorParameters selected{4, 7, 3, true};
   execute_action(k, ParameterInstallationRequest{selected}, &completion, "Factor");
-  assert(k.factor_bound == 7 && !k.factor_demote_fresh && receiver.actions.size() == 1);
+  assert(k.factor_bound == 7 && k.factor_composite && receiver.actions.size() == 1);
   const auto &recorded = std::get<FactorParameters>(receiver.actions[0].native_request->invocation->parameters);
-  assert(recorded.growth_bound == 7 && !recorded.demote_fresh && recorded.composite);
+  assert(recorded.growth_bound == 7 && recorded.composite);
   execute_action(k, WalkGuidanceInstallationRequest{2200, curve}, &completion);
   assert(k.work_budget == 83 && k.walk_random_seed == 31 && k.walk_even_break_base_milli == 2200);
   const auto &walk = std::get<WalkParameters>(receiver.actions[1].native_request->invocation->parameters);
@@ -140,20 +140,20 @@ TEST(test_parameter_lifetime) {
   for (int f : {1, 2})
     for (int r : {3, 4, 5})
       kernel_add_binary_clause(k, internalize(f), internalize(r));
-  k.factor_demote_fresh = false;
-  ActionParameters parameters = FactorParameters{5, 0, 2, false, true};
+  k.factor_composite = true;
+  ActionParameters parameters = FactorParameters{5, 0, 2, false};
   {
     ParameterExecutionScope<FactorParameters, VivifyParameters> outer(k, parameters);
-    assert(outer.active() && k.factor_demote_fresh);
+    assert(outer.active() && !k.factor_composite);
     {
       ActionParameters inherited = BceParameters{17};
       ParameterExecutionScope<FactorParameters, VivifyParameters> scope(k, inherited);
-      assert(!scope.active() && k.factor_demote_fresh);
-      ActionParameters inner_parameters = FactorParameters{4, 9, 3, true, false};
+      assert(!scope.active() && !k.factor_composite);
+      ActionParameters inner_parameters = FactorParameters{4, 9, 3, true};
       ParameterExecutionScope<FactorParameters> inner(k, inner_parameters);
-      assert(!k.factor_demote_fresh && k.factor_bound == 9);
+      assert(k.factor_composite && k.factor_bound == 9);
     }
-    assert(k.factor_demote_fresh && k.factor_bound == 0);
+    assert(!k.factor_composite && k.factor_bound == 0);
     FactorGrid grid;
     grid.factors = {internalize(1), internalize(2)};
     grid.remainders = {{internalize(3)}, {internalize(4)}, {internalize(5)}};
@@ -162,17 +162,17 @@ TEST(test_parameter_lifetime) {
     heuristics_consume_rule_advice(k);
     assert(k.stats.factor_demoted_vars == 1 && k.fresh_var_events.empty());
   }
-  assert(!k.factor_demote_fresh);
+  assert(k.factor_composite);
   k.vivify_scope = 2;
-  parameters = VivifyParameters{5, false, true, 23};
+  parameters = VivifyParameters{5, true, 23};
   {
     ParameterExecutionScope<VivifyParameters> outer(k, parameters);
-    assert(k.vivify_scope == 5 && !k.vivify_reuse && k.vivify_flush);
-    parameters = VivifyParameters{1, true, false, 7};
+    assert(k.vivify_scope == 5 && k.vivify_flush);
+    parameters = VivifyParameters{1, false, 7};
     { ParameterExecutionScope<VivifyParameters> inner(k, parameters); }
     assert(k.vivify_scope == 5 && k.vivify_irredundant_sort_ratio == 23);
   }
-  assert(k.vivify_scope == 2 && k.vivify_reuse && !k.vivify_flush);
+  assert(k.vivify_scope == 2 && !k.vivify_flush);
   kernel_check_invariants(k);
 }
 

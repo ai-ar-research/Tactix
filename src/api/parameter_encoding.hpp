@@ -129,7 +129,6 @@ inline bool encode_one(const strategy::VivifyParameters &p, Encoded &e) {
   e.parameters.kind = TACTIX_ONLINE_PARAMETERS_VIVIFY;
   c.scope = p.scope;
   c.irredundant_sort_ratio = p.irredundant_sort_ratio;
-  c.reuse = p.reuse;
   c.flush = p.flush;
   c.band = p.band;
   c.band_budget = p.band_budget;
@@ -163,16 +162,8 @@ inline bool encode_one(const strategy::TernaryParameters &p, Encoded &e) {
   return true;
 }
 
-inline bool encode_one(const strategy::TransitiveReduceParameters &p, Encoded &e) {
-  e.parameters.kind = TACTIX_ONLINE_PARAMETERS_TRANSITIVE;
-  e.parameters.value.transitive = {p.early_exit, p.live_meter,
-                                   p.checked_budget_meter};
-  return true;
-}
-
 inline bool encode_one(const strategy::SubstituteParameters &p, Encoded &e) {
   e.parameters.kind = TACTIX_ONLINE_PARAMETERS_SUBSTITUTE;
-  e.parameters.value.substitute.demote_substituted = p.demote_substituted;
   e.parameters.value.substitute.max_rounds = p.max_rounds;
   e.parameters.value.substitute.round_effort_ceiling = p.round_effort_ceiling;
   return true;

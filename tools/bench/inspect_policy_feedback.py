@@ -17,10 +17,9 @@ STOP_NAMES = (
 KIND_NAMES = ("rule", "resume-search", "search-service", "support")
 WORK_NAMES = ("applications", "bve-ticks", "propagations", "sr-discovery-ticks")
 UINT64_MAX = (1 << 64) - 1
-# Observation versions follow the public controller action-space version. The
-# v7 and v8 revisions changed request/action semantics without removing any
-# observation fields understood by this inspector.
-OBSERVATION_VERSIONS = (1, 2, 3, 4, 5, 6, 7, 8)
+# Records carry stream version 2; observations carry the controller
+# action-space version.
+STREAM_VERSION, OBSERVATION_VERSION = 2, 8
 OBSERVATION_FIELDS = (
     "version state sequence variables unassigned active_unassigned level trail "
     "root_population irredundant_clauses inconsistent conflict fixpoint searching "
@@ -35,7 +34,6 @@ PRODUCER_STATUS_MAXIMUM = {
     "AffineConsequence": 6,
     "Gf3AffineConsequence": 6,
     "DirectCspSupport": 6,
-    "NaryCspPrefix": 6,
     "Gf3GaussianConsequence": 9,
     "TseitinCycleBreaking": 8,
 }
@@ -112,15 +110,12 @@ def producer_effort(value):
 
 
 def native_request(value):
+    # Version 2 descriptions carry an affine-matrix event.
     version = integer(value.get("version"), "native request version")
-    base = "version description invocation currency unlimited amount work " \
-           "overshoot accounting_overflow"
-    if version == 1:
-        keys(value, base, "native request")
-    elif version == 2:
-        keys(value, base + " affine_matrix", "native request")
-    else:
-        raise ValueError("unsupported native request version")
+    require(version in (1, 2), "unsupported native request version")
+    keys(value, "version description invocation currency unlimited amount work "
+         "overshoot accounting_overflow" + (" affine_matrix" if version == 2 else ""),
+         "native request")
 
     for key in ("description", "currency"):
         require(type(value[key]) is str, f"invalid native {key}")
@@ -163,10 +158,9 @@ def observation(value, validate_native=True):
     keys(value, OBSERVATION_FIELDS, "observation", optional=OPTIONAL_OBSERVATION_FIELDS)
     if "native_policy_state" in value:
         require(type(value["native_policy_state"]) is str, "invalid native policy state")
-    require(integer(value["version"], "observation version") in OBSERVATION_VERSIONS,
+    require(integer(value["version"], "observation version") == OBSERVATION_VERSION,
             "unsupported observation version")
-    if value["version"] >= 2:
-        require("local_search_candidates" in value, "missing candidate observation")
+    require("local_search_candidates" in value, "missing candidate observation")
     if "local_search_candidates" in value:
         candidates = value["local_search_candidates"]
         require(type(candidates) is list, "invalid candidate observation")
@@ -350,7 +344,6 @@ def inspect(path):
     header = terminal = None
     interval_nanos = 0
     lines = 0
-    stream_version = None
     current_observation = None
     with open_records(path) as source:
         for lines, line in enumerate(source, 1):
@@ -373,8 +366,8 @@ def inspect(path):
                 if header is None:
                     keys(row, "type version metadata", "header")
                     require(kind == "header", "unsupported header")
-                    stream_version = integer(row["version"], "header version")
-                    require(stream_version in (1, 2), "unsupported header")
+                    require(integer(row["version"], "header version") == STREAM_VERSION,
+                            "unsupported header")
                     require(type(row["metadata"]) is str, "invalid provenance metadata")
                     header = row
                     continue
@@ -386,38 +379,26 @@ def inspect(path):
                     begun = True
                     continue
                 if kind == "session_end":
-                    expected = ("type verdict stop observation" if stream_version == 1 else
-                                "type verdict stop observation_delta")
-                    keys(row, expected, "session end")
+                    keys(row, "type verdict stop observation_delta", "session end")
                     require(type(row["verdict"]) is int and row["verdict"] in (-1, 0, 10, 20),
                             "invalid verdict")
                     integer(row["stop"], "stop reason", len(STOP_NAMES) - 1)
-                    if stream_version == 1:
-                        observation(row["observation"])
-                        current_observation = row["observation"]
-                    else:
-                        current_observation = observation_delta(
-                            current_observation, row["observation_delta"])
+                    current_observation = observation_delta(
+                        current_observation, row["observation_delta"])
                     terminal = {"verdict": row["verdict"], "stop": STOP_NAMES[row["stop"]]}
                     ended = True
                     continue
                 require(kind in ("action", "interval"), "unexpected record type")
-                require(integer(row.get("version"), "record version") == stream_version,
+                require(integer(row.get("version"), "record version") == STREAM_VERSION,
                         "unsupported record version")
-                if stream_version == 1:
-                    observation(row["before"])
-                    observation(row["after"])
-                else:
-                    before = observation_delta(current_observation, row["before_delta"])
-                    after = observation_delta(before, row["after_delta"])
-                    row["before"], row["after"] = before, after
-                    current_observation = after
+                before = observation_delta(current_observation, row["before_delta"])
+                after = observation_delta(before, row["after_delta"])
+                row["before"], row["after"] = before, after
+                current_observation = after
                 integer(row["stop"], "stop reason", len(STOP_NAMES) - 1)
                 if kind == "interval":
-                    expected = ("type version sequence preceding start stop before after"
-                                if stream_version == 1 else
-                                "type version sequence preceding start stop before_delta after_delta")
-                    keys(row, expected, "interval", optional="before after" if stream_version == 2 else "")
+                    keys(row, "type version sequence preceding start stop before_delta after_delta",
+                         "interval", optional="before after")
                     interval_sequence += 1
                     require(integer(row["sequence"], "interval sequence") == interval_sequence,
                             "interval sequence gap")
@@ -430,12 +411,9 @@ def inspect(path):
                                "native-continuation")[row["start"]]] += 1
                     pending = (kind, None)
                     continue
-                expected = ("type version sequence kind identity instance request allowance "
-                            "before after outcome stop" if stream_version == 1 else
-                            "type version sequence kind identity instance request allowance "
-                            "before_delta after_delta outcome stop")
-                keys(row, expected, "action",
-                     optional="native_request before after" if stream_version == 2 else "native_request")
+                keys(row, "type version sequence kind identity instance request allowance "
+                     "before_delta after_delta outcome stop", "action",
+                     optional="native_request before after")
                 action_sequence += 1
                 require(integer(row["sequence"], "action sequence") == action_sequence,
                         "action sequence gap")
@@ -446,8 +424,8 @@ def inspect(path):
                     req = row["request"]
                     keys(req, "version sequence type expected search search_components invocation",
                          "request", optional="producer_effort")
-                    # A v1 record must preserve malformed requests that the
-                    # native controller rejected, including unknown versions.
+                    # Records preserve malformed requests that the native
+                    # controller rejected, including unknown versions.
                     integer(req["version"], "request version", (1 << 32) - 1)
                     integer(req["sequence"], "request sequence")
                     integer(req["type"], "request type", 255)
@@ -495,7 +473,7 @@ def inspect(path):
             except (ValueError, KeyError, TypeError, OverflowError) as error:
                 raise ValueError(f"line {lines}: {error}") from error
     require(ended and pending is None, "incomplete feedback session")
-    return {"version": stream_version, "metadata": header["metadata"], "lines": lines,
+    return {"version": STREAM_VERSION, "metadata": header["metadata"], "lines": lines,
             "actions": dict(sorted(actions.items())), "intervals": dict(intervals),
             "interval_duration_nanos": interval_nanos, "terminal": terminal}
 

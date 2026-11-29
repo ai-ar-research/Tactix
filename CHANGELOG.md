@@ -6,8 +6,14 @@ semantic versioning; the public C API remains source-compatible within the
 
 ## [Unreleased]
 
-- Removed the retired X17 declarations from the C and Python interfaces.
-  The reserved registry slot and online program ABI layout are preserved.
+- **Breaking:** online programs use one `tactix_online_step`,
+  `tactix_online_program` and `tactix_online_configure`, which replace the
+  numbered variants; `tactix_online_executor_configure` takes no version.
+- **Breaking:** rule ids, Lucky instances, parameter kinds and
+  `TACTIX_CFG_*` values are numbered without gaps. Experimental switches with
+  no remaining use are gone: the TransitiveReduce parameter kind, Vivify's
+  `reuse` (and that argument of `tactix_set_vivify_parameters`), Factor's
+  `demote_fresh` and Substitute's `demote_substituted`.
 - Persistent IPASIR sessions with assumptions, owned results/certificates, and
   core extraction and minimization.
 - Added opt-in backtrackable inprocessing for incremental queries, with
@@ -27,6 +33,8 @@ semantic versioning; the public C API remains source-compatible within the
 - Strategies can supply the premises of startup matching, parity and
   counter-cover refutations. The new Hall, Tseitin and vertex cover example
   strategies use them on the MI, RT and TS families.
+- `tactix_cdcl_run` runs DefaultPolicy's search in bounded episodes, set by its
+  search-time settings, between a strategy's own root work.
 - Default proofs use automatic DSR-first routing (`--auto-proof`); `--dsr` and
   `--pbp` select explicit modes.
 - **Breaking:** DRAT/LRAT output is removed; `--drat`, `--lrat` and C proof-format

@@ -396,8 +396,7 @@ TEST(test_registry_surface) {
   uint64_t insts[LUCKY_INSTANCE_COUNT];
   const uint32_t count = r.instances(k, insts, LUCKY_INSTANCE_COUNT);
   for (uint64_t index = 0; index < count; ++index)
-    assert(!lucky_retired_constructor_instance(insts[index]));
-  assert(r.apply_instance(k, LUCKY_NOL_HYPERGRAPH) == ApplyResult::NoOp);
+    assert(!lucky_unknown_instance(insts[index]));
   assert(r.apply_instance(k, 99) == ApplyResult::NoOp); // unknown payload
   assert(r.apply_instance(k, INSTANCE_CANONICAL) == ApplyResult::Sat);
   // the guard reads state shape only; SAT comes from the status predicate

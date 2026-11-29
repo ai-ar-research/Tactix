@@ -153,7 +153,7 @@ list(FILTER TACTIX_BENCH_TESTS EXCLUDE REGEX "/test_dsr_transport\\.py$")
 if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
   set(TACTIX_BENCH_TESTS)
 endif()
-set(TACTIX_BENCH_EXTENDED algebraic_proof_bundle every_lemma_drat
+set(TACTIX_BENCH_EXTENDED every_lemma_drat
     experimental_tierd_home proof_oracle proof_oracle_binaries)
 foreach(script IN LISTS TACTIX_BENCH_TESTS)
   get_filename_component(stem ${script} NAME_WE)

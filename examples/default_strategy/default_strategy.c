@@ -285,7 +285,7 @@ static int startup(strategy *t) {
   }
   support(t, TACTIX_SUPPORT_CLOSE_STARTUP_CERTIFICATE, 0);
   if (ds_propagate(t) != OK) return UNSAT;
-  /* Graph labeling authenticates once at the initial root (Lucky 26). */
+  /* Graph labeling authenticates once at the initial root (Lucky 25). */
   if (c->enabled.graph_labeling_model && !stat(t, TACTIX_STAT_LEVEL) &&
       tactix_instance_applicable(t->s, t->lucky, TACTIX_LUCKY_GRAPH_AUTHENTICATE) == 1) {
     (void)tactix_apply_instance(t->s, t->lucky, TACTIX_LUCKY_GRAPH_AUTHENTICATE);

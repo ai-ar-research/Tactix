@@ -517,7 +517,7 @@ static ApplyResult subsume_forward_apply_instance(Kernel &k, uint64_t inst) {
 }
 
 // Semantic batches keep arena offsets stable; collection is a separate
-// boundary. Legacy calls collect immediately.
+// boundary. Ordinary instance calls collect immediately.
 static ApplyResult subsume_forward_apply_semantic_instance(Kernel &k, uint64_t inst) {
   return subsume_forward_apply_instance_impl<false>(k, inst);
 }

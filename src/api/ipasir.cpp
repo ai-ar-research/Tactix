@@ -322,7 +322,6 @@ struct Session {
   int program_boundary(bool install_assumptions) {
     for(;;) {
       tactix_ipasir_query_state state{};
-      state.version=TACTIX_IPASIR_SESSION_VERSION;state.size=sizeof state;
       if(tactix_ipasir_next(this,&state))return 0;
       switch(state.action) {
       case TACTIX_QUERY_RESTORE:case TACTIX_QUERY_INTERRUPTED:
@@ -657,7 +656,7 @@ const char *tactix_ipasir_strategy_name(void *p) {
       s.strategy?"callback":"default";
 }
 int tactix_ipasir_get_strategy_counters(void *p,tactix_ipasir_strategy_counters *out) {
-  if(!p || !out || out->version!=TACTIX_IPASIR_SESSION_VERSION || out->size<sizeof *out ||
+  if(!p || !out ||
       as_session(p)->busy || as_session(p)->minimizing || !as_session(p)->native)return -1;
   const auto &s=*as_session(p)->native;
   out->query_entries=s.query_entries;out->restored_entries=s.restored_entries;
@@ -689,7 +688,7 @@ uint64_t tactix_ipasir_rejected_models(void *p) {
   return s.query->projection_state(s.query->ticket()).rejected_models;
 }
 int tactix_ipasir_next(void *p,tactix_ipasir_query_state *state) {
-  if(!p || !state || state->version!=TACTIX_IPASIR_SESSION_VERSION || state->size<sizeof *state)return -1;
+  if(!p || !state)return -1;
   auto &s=*as_session(p);
   if(!s.busy || !s.execution)return -1;
   state->assumption_index=0;state->literal=0;

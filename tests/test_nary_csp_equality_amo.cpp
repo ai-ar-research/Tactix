@@ -1,4 +1,5 @@
 #include "unit_test.hpp"
+#include "rules/registry.hpp"
 #include "action_feedback_capture.hpp"
 #include "csp_formula_fixture.hpp"
 
@@ -218,7 +219,7 @@ TEST(controller_decline_feedback) {
   }
 }
 
-TEST(c_v12_deep_copies_and_executes_exact_payload) {
+TEST(c_api_deep_copies_and_executes_exact_payload) {
   tactix_c_handle *solver = tactix_init();
   assert(solver);
   FILE *records = std::tmpfile();
@@ -236,27 +237,27 @@ TEST(c_v12_deep_copies_and_executes_exact_payload) {
       {c_domains, 3, 0, 2, 1},
       {c_domains, 3, 0, 1, 2}};
   tactix_online_nary_csp_equality_amo_instance amo_instance{c_domains, 3};
-  tactix_online_step_v12 steps[3]{};
+  tactix_online_step steps[3]{};
 
-  auto base = [](tactix_online_step_v12 &step) -> tactix_online_step & {
-    return step.base.base.base.base.base.base.base.base.base.base.base;
+  auto base = [](tactix_online_step &step) -> tactix_online_step & {
+    return step;
   };
-  auto set_common = [&](tactix_online_step_v12 &step, uint64_t id,
+  auto set_common = [&](tactix_online_step &step, uint64_t id,
                         int rule) {
     auto &out = base(step);
     out.step_id = id;
     out.rule_id = rule;
     one_application_step(out);
   };
-  set_common(steps[1], 31, 42);
+  set_common(steps[1], 31, tactix_rule_id("NaryCspEquality"));
   auto &equality_parameter = base(steps[1]).parameters;
   equality_parameter.kind = TACTIX_ONLINE_PARAMETERS_NARY_CSP_EQUALITY;
   equality_parameter.value.nary_csp_equality = {
       100, 1000, 300000, 16, 100, 10000, 100, 1000, 100000, 1, 100, 100};
-  steps[1].base.base.nary_csp_equality_instances = equality_instances;
-  steps[1].base.base.nary_csp_equality_instance_count = 1;
+  steps[1].nary_csp_equality_instances = equality_instances;
+  steps[1].nary_csp_equality_instance_count = 1;
 
-  set_common(steps[2], 33, 44);
+  set_common(steps[2], 33, tactix_rule_id("NaryCspEqualityAmo"));
   auto &amo_parameter = base(steps[2]).parameters;
   amo_parameter.kind = TACTIX_ONLINE_PARAMETERS_NARY_CSP_EQUALITY_AMO;
   amo_parameter.value.nary_csp_equality_amo = {
@@ -264,30 +265,30 @@ TEST(c_v12_deep_copies_and_executes_exact_payload) {
   steps[2].nary_csp_equality_amo_instances = &amo_instance;
   steps[2].nary_csp_equality_amo_instance_count = 1;
 
-  tactix_online_program_v12 program{
+  tactix_online_program program{
       &steps[1], 1, TACTIX_ONLINE_REPEAT_ONCE, 1};
   tactix_online_result result{};
   program.steps = &steps[1];
   for (unsigned i = 0; i != 3; ++i) {
-    steps[1].base.base.nary_csp_equality_instances = &equality_instances[i];
-    assert(tactix_online_configure_v12(
+    steps[1].nary_csp_equality_instances = &equality_instances[i];
+    assert(tactix_online_configure(
                solver, &program, 11 + i,
                TACTIX_ONLINE_RECONFIGURE_RESET) == 0);
     const uint32_t saved = equality_instances[i].left_domain;
     equality_instances[i].left_domain = equality_instances[i].residual_domain;
     assert(tactix_online_advance(solver, &result) == 0 &&
-           result.rule_id == 42 && result.status == TACTIX_ONLINE_COMPLETED &&
+           result.rule_id == tactix_rule_id("NaryCspEquality") && result.status == TACTIX_ONLINE_COMPLETED &&
            result.made_rule_progress);
     equality_instances[i].left_domain = saved;
   }
 
   program.steps = &steps[2];
-  assert(tactix_online_configure_v12(
+  assert(tactix_online_configure(
              solver, &program, 14, TACTIX_ONLINE_RECONFIGURE_RESET) == 0);
   amo_instance.domain_count = 0;
   const int advance = tactix_online_advance(solver, &result);
   assert(advance == 0 &&
-         result.rule_id == 44 && result.status == TACTIX_ONLINE_COMPLETED &&
+         result.rule_id == tactix_rule_id("NaryCspEqualityAmo") && result.status == TACTIX_ONLINE_COMPLETED &&
          result.made_rule_progress);
   tactix_release(solver);
   std::fclose(records);

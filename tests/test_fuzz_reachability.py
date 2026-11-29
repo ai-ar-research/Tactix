@@ -21,7 +21,6 @@ c localsearch 3 hints offered (127 phases, 1 replacements), 2 applied / 2 target
 """
     present, counts, seen = FUZZ.rule_reachability(stdout)
     assert present
-    assert "NaryCspPrefix" not in counts
     assert seen["TseitinCycleBreaking"]
     assert counts["TseitinCycleBreaking"] == 4
 

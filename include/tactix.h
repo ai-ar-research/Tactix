@@ -50,7 +50,6 @@ typedef struct tactix_solver tactix;
 #define TACTIX_LIT_INSTANCE(elit) ((uint64_t)(uint32_t)(int32_t)(elit))
 
 /* proof formats */
-/* Proof-format values 0 to 2 are retired and rejected. */
 /* A startup counting refutation has no practical DSR spelling. Before a DSR
    session reports it as UNSAT, a follow-on solve of the original formula
    without that refutation, under the default configuration, writes the DSR
@@ -58,7 +57,6 @@ typedef struct tactix_solver tactix;
    refute the formula exits the process with status 1. */
 #define TACTIX_PROOF_DSR_BINARY 3 /* canonical DSR stream */
 #define TACTIX_PROOF_DSR_ASCII 4  /* diagnostic DSR spelling */
-/* Proof-format value 5 is retired and rejected. */
 #define TACTIX_PROOF_PBP 6 /* whole-run PBP */
 /* Automatic selection, the command-line default. The file is binary DSR, and
    whole-run PBP after a startup PB refutation, once GF(2) reasons have cost
@@ -296,8 +294,8 @@ void tactix_set_work_budget(tactix *, uint64_t budget);
 void tactix_set_vivify_scope(tactix *, unsigned scope);
 /* Complete Vivify pose. Returns -1 for an unknown scope or zero population
  * ratio and leaves the prior pose untouched. */
-int tactix_set_vivify_parameters(tactix *, unsigned scope, int reuse,
-                                 int flush, uint32_t irredundant_sort_ratio);
+int tactix_set_vivify_parameters(tactix *, unsigned scope, int flush,
+                                 uint32_t irredundant_sort_ratio);
 
 /* Canonical C1/C2 discovery costs, never explicit-action preconditions.
  * UINT32_MAX removes a cap. Explicit clause instances bypass these values. */
@@ -342,20 +340,19 @@ void tactix_set_backbone_round_limits(tactix *, uint32_t initial_rounds,
 #define TACTIX_CFG_CONGRUENCE_AND_ARITY 12
 #define TACTIX_CFG_CONGRUENCE_GATE_COUNT 13
 #define TACTIX_CFG_CONGRUENCE_XOR_ARITY 14
-#define TACTIX_CFG_INSTANTIATE_MINIMUM_CLAUSE_SIZE 16
-#define TACTIX_CFG_INSTANTIATE_OCCURRENCE_LIMIT 17
-#define TACTIX_CFG_INSTANTIATE_MINIMUM_UNASSIGNED 18
-#define TACTIX_CFG_INSTANTIATE_INCLUDE_REDUNDANT 19
-#define TACTIX_CFG_BACKBONE_INITIAL_ROUNDS 20
-#define TACTIX_CFG_BACKBONE_MAXIMUM_ROUNDS 21
-#define TACTIX_CFG_VIVIFY_REUSE 22
-#define TACTIX_CFG_VIVIFY_FLUSH 23
-#define TACTIX_CFG_VIVIFY_IRREDUNDANT_SORT_RATIO 24
-#define TACTIX_CFG_INSTANTIATE_NEW_MATERIAL_THRESHOLD 25
-#define TACTIX_CFG_CONGRUENCE_WATCH_ORDER 26
-#define TACTIX_CFG_GUIDANCE_PUBLICATION 27
-#define TACTIX_CFG_TOUCH_FILTER 28
-#define TACTIX_CFG_LIKELY_KEPT_REDUNDANT 29
+#define TACTIX_CFG_INSTANTIATE_MINIMUM_CLAUSE_SIZE 15
+#define TACTIX_CFG_INSTANTIATE_OCCURRENCE_LIMIT 16
+#define TACTIX_CFG_INSTANTIATE_MINIMUM_UNASSIGNED 17
+#define TACTIX_CFG_INSTANTIATE_INCLUDE_REDUNDANT 18
+#define TACTIX_CFG_BACKBONE_INITIAL_ROUNDS 19
+#define TACTIX_CFG_BACKBONE_MAXIMUM_ROUNDS 20
+#define TACTIX_CFG_VIVIFY_FLUSH 21
+#define TACTIX_CFG_VIVIFY_IRREDUNDANT_SORT_RATIO 22
+#define TACTIX_CFG_INSTANTIATE_NEW_MATERIAL_THRESHOLD 23
+#define TACTIX_CFG_CONGRUENCE_WATCH_ORDER 24
+#define TACTIX_CFG_GUIDANCE_PUBLICATION 25
+#define TACTIX_CFG_TOUCH_FILTER 26
+#define TACTIX_CFG_LIKELY_KEPT_REDUNDANT 27
 uint64_t tactix_config(tactix *, int cfg_id);
 
 /* Guidance publication (additive). Rule applications publish events that
@@ -389,21 +386,37 @@ int tactix_solve(tactix *);
  * or a name that does not start with "TACTIX_". */
 int tactix_set_default_option(tactix *, const char *name, const char *value);
 
+/* One episode of DefaultPolicy's CDCL search, which DefaultPolicy itself
+ * runs back to back, for strategies that put their own root work between
+ * episodes. A session's search schedules continue across all runs; a handle
+ * holds settings, DefaultPolicy's search-time names "group.name" in
+ * branching, analysis, restart, mode, reduction, rephase and reorder, e.g.
+ * "restart.policy" (0 native, 1 glue, 2 Luby, 3 geometric, 4 fixed, 5 none)
+ * and "mode.force" (0 alternate, 1 focused, 2 stable); set returns -1 for an
+ * unknown key or invalid value. A run starts at level 0 and ends at a
+ * verdict (10, 20), after `conflicts` more conflicts (0 = no limit), at its
+ * next scheduled restart (made a full one), or where DefaultPolicy would
+ * inprocess; it never inprocesses. Otherwise it returns 0 at a propagated
+ * root; -1 for another session, an incremental session, or one above level
+ * 0. */
+typedef struct tactix_cdcl tactix_cdcl;
+tactix_cdcl *tactix_cdcl_create(tactix *);
+int tactix_cdcl_set(tactix_cdcl *, const char *key, const char *value);
+int tactix_cdcl_run(tactix *, tactix_cdcl *, uint64_t conflicts);
+void tactix_cdcl_release(tactix_cdcl *);
+
 /* model access after SAT: >0 true, <0 false (DIMACS convention) */
 int tactix_value(tactix *, int lit);
 
 /* --- rule introspection and stepwise application ----------------------- */
 
-/* Number of stable registry slots, including retired holes (0..count-1).
- * Reserved slots report the name Reserved and cannot be selected.
- * Original names were sorted; later actions append without renumbering. */
+/* Number of registry actions; rule ids are 0..count-1. */
 int tactix_rule_count(void);
 const char *tactix_rule_name(int rule_id);
 
 /* Action kind: a proof rule, which affects the proof state and so
  * carries a proof obligation, or an H-only policy operation. Both share one
- * append-only id space. Returns TACTIX_ACTION_*, or -1 if rule_id is out of
- * range or retired. */
+ * id space. Returns TACTIX_ACTION_*, or -1 if rule_id is out of range. */
 #define TACTIX_ACTION_PROOF_RULE 0
 #define TACTIX_ACTION_POLICY_OP 1
 int tactix_action_kind(int rule_id);
@@ -571,7 +584,7 @@ int tactix_apply_semantic_instance(tactix *, int rule_id, uint64_t instance);
 #define TACTIX_ANALYZE_TARGET_CHRONO_ER_AUTO (TACTIX_ANALYZE_TARGET_CHRONO_ER | (UINT64_C(1) << 61))
 #define TACTIX_ANALYZE_TARGET_CHRONO_ER_SUBSTITUTE (TACTIX_ANALYZE_TARGET_CHRONO | (UINT64_C(1) << 60))
 #define TACTIX_ANALYZE_TARGET_CHRONO_ER_NOMINATE (TACTIX_ANALYZE_TARGET_CHRONO | (UINT64_C(1) << 59))
-/* Named instance payloads (each rule's v1 encoding). Rephase: the phase
+/* Named instance payloads. Rephase: the phase
  * source. Reorder: the ranking it reorders. Lucky: the opportunity. */
 #define TACTIX_REPHASE_BEST 0
 #define TACTIX_REPHASE_INVERTED 1
@@ -597,10 +610,10 @@ int tactix_apply_semantic_instance(tactix *, int rule_id, uint64_t instance);
 #define TACTIX_LUCKY_STARTUP_RAMSEY 22
 #define TACTIX_LUCKY_PARITY_PROOF 23
 #define TACTIX_LUCKY_EXACT_ONE_PROOF 24
-#define TACTIX_LUCKY_GRAPH_AUTHENTICATE 26
-#define TACTIX_LUCKY_GRAPH_CONTINUE 27
-#define TACTIX_LUCKY_STARTUP_MATCHING_COUNT 28
-#define TACTIX_LUCKY_STARTUP_AFFINE_QUOTIENT 29
+#define TACTIX_LUCKY_GRAPH_AUTHENTICATE 25
+#define TACTIX_LUCKY_GRAPH_CONTINUE 26
+#define TACTIX_LUCKY_STARTUP_MATCHING_COUNT 27
+#define TACTIX_LUCKY_STARTUP_AFFINE_QUOTIENT 28
 
 /* Apply the startup parity refutation action once with maximum arity 2..16.
  * Uses the Lucky instance's startup and proof-mode guards and result codes.
@@ -738,46 +751,45 @@ int tactix_read_retier_schedule(tactix *, tactix_retier_schedule *out);
 #define TACTIX_ONLINE_PARAMETERS_TERNARY 11
 #define TACTIX_ONLINE_PARAMETERS_FACTOR 12
 /* Extended Factor profile; the original Factor payload remains unchanged. */
-#define TACTIX_ONLINE_PARAMETERS_FACTOR_FX 46
+#define TACTIX_ONLINE_PARAMETERS_FACTOR_FX 44
 #define TACTIX_FX_XOR 1
 #define TACTIX_FX_ITE 2
 #define TACTIX_FX_IRREDUNDANT 0
 #define TACTIX_FX_REDUNDANT 1
 #define TACTIX_FX_ALL 2
-#define TACTIX_ONLINE_PARAMETERS_TRANSITIVE 13
-#define TACTIX_ONLINE_PARAMETERS_SUBSTITUTE 14
-#define TACTIX_ONLINE_PARAMETERS_REDUCE 15
-#define TACTIX_ONLINE_PARAMETERS_WALK 16
-#define TACTIX_ONLINE_PARAMETERS_REORDER 17
-#define TACTIX_ONLINE_PARAMETERS_PARITY_MODEL 18
-#define TACTIX_ONLINE_PARAMETERS_ONEHOT_MODEL 19
-#define TACTIX_ONLINE_PARAMETERS_SUBSTITUTION_REDUNDANCY 20
+#define TACTIX_ONLINE_PARAMETERS_SUBSTITUTE 13
+#define TACTIX_ONLINE_PARAMETERS_REDUCE 14
+#define TACTIX_ONLINE_PARAMETERS_WALK 15
+#define TACTIX_ONLINE_PARAMETERS_REORDER 16
+#define TACTIX_ONLINE_PARAMETERS_PARITY_MODEL 17
+#define TACTIX_ONLINE_PARAMETERS_ONEHOT_MODEL 18
+#define TACTIX_ONLINE_PARAMETERS_SUBSTITUTION_REDUNDANCY 19
 /* Wire tags remain stable across constructor retirement and restoration.
  * They must not be reused for a different action or Boolean replacement. */
-#define TACTIX_ONLINE_PARAMETERS_AFFINE_MODEL 21
-#define TACTIX_ONLINE_PARAMETERS_BALANCED_SIGNATURE_MODEL 22
-#define TACTIX_ONLINE_PARAMETERS_FERMAT_MODEL 23
-#define TACTIX_ONLINE_PARAMETERS_LOOKUP_CIRCUIT_MODEL 24
-#define TACTIX_ONLINE_PARAMETERS_SIMON_MODEL 25
-#define TACTIX_ONLINE_PARAMETERS_STCONN_PROOF 26
-#define TACTIX_ONLINE_PARAMETERS_SIGNED_CARDINALITY_PROOF 27
-#define TACTIX_ONLINE_PARAMETERS_EXACT_COVER_MODEL 28
-#define TACTIX_ONLINE_PARAMETERS_INDEPENDENT_SET_MODEL 29
-#define TACTIX_ONLINE_PARAMETERS_GRAPH_LABELING 30
-#define TACTIX_ONLINE_PARAMETERS_PARITY_CONSEQUENCE 31
-#define TACTIX_ONLINE_PARAMETERS_RAMSEY_STARTUP 32
-#define TACTIX_ONLINE_PARAMETERS_AFFINE_CONSEQUENCE 33
-#define TACTIX_ONLINE_PARAMETERS_EXACT_COVER_EXTENSION 34
-#define TACTIX_ONLINE_PARAMETERS_INDEPENDENT_SET_COVER 35
-#define TACTIX_ONLINE_PARAMETERS_SEMANTIC_VARIABLE_ADVICE 36
-#define TACTIX_ONLINE_PARAMETERS_GF3_AFFINE_CONSEQUENCE 37
-#define TACTIX_ONLINE_PARAMETERS_DIRECT_CSP_SUPPORT 38
-#define TACTIX_ONLINE_PARAMETERS_DIRECT_PHP_REFUTATION 39
-#define TACTIX_ONLINE_PARAMETERS_GF3_GAUSSIAN_CONSEQUENCE 40
-#define TACTIX_ONLINE_PARAMETERS_TSEITIN_CYCLE_BREAKING 41
-#define TACTIX_ONLINE_PARAMETERS_NARY_CSP_EQUALITY 43
-#define TACTIX_ONLINE_PARAMETERS_GF3_GENERAL_ROW_CONSEQUENCE 44
-#define TACTIX_ONLINE_PARAMETERS_NARY_CSP_EQUALITY_AMO 45
+#define TACTIX_ONLINE_PARAMETERS_AFFINE_MODEL 20
+#define TACTIX_ONLINE_PARAMETERS_BALANCED_SIGNATURE_MODEL 21
+#define TACTIX_ONLINE_PARAMETERS_FERMAT_MODEL 22
+#define TACTIX_ONLINE_PARAMETERS_LOOKUP_CIRCUIT_MODEL 23
+#define TACTIX_ONLINE_PARAMETERS_SIMON_MODEL 24
+#define TACTIX_ONLINE_PARAMETERS_STCONN_PROOF 25
+#define TACTIX_ONLINE_PARAMETERS_SIGNED_CARDINALITY_PROOF 26
+#define TACTIX_ONLINE_PARAMETERS_EXACT_COVER_MODEL 27
+#define TACTIX_ONLINE_PARAMETERS_INDEPENDENT_SET_MODEL 28
+#define TACTIX_ONLINE_PARAMETERS_GRAPH_LABELING 29
+#define TACTIX_ONLINE_PARAMETERS_PARITY_CONSEQUENCE 30
+#define TACTIX_ONLINE_PARAMETERS_RAMSEY_STARTUP 31
+#define TACTIX_ONLINE_PARAMETERS_AFFINE_CONSEQUENCE 32
+#define TACTIX_ONLINE_PARAMETERS_EXACT_COVER_EXTENSION 33
+#define TACTIX_ONLINE_PARAMETERS_INDEPENDENT_SET_COVER 34
+#define TACTIX_ONLINE_PARAMETERS_SEMANTIC_VARIABLE_ADVICE 35
+#define TACTIX_ONLINE_PARAMETERS_GF3_AFFINE_CONSEQUENCE 36
+#define TACTIX_ONLINE_PARAMETERS_DIRECT_CSP_SUPPORT 37
+#define TACTIX_ONLINE_PARAMETERS_DIRECT_PHP_REFUTATION 38
+#define TACTIX_ONLINE_PARAMETERS_GF3_GAUSSIAN_CONSEQUENCE 39
+#define TACTIX_ONLINE_PARAMETERS_TSEITIN_CYCLE_BREAKING 40
+#define TACTIX_ONLINE_PARAMETERS_NARY_CSP_EQUALITY 41
+#define TACTIX_ONLINE_PARAMETERS_GF3_GENERAL_ROW_CONSEQUENCE 42
+#define TACTIX_ONLINE_PARAMETERS_NARY_CSP_EQUALITY_AMO 43
 #define TACTIX_ONLINE_AFFINE_CONSEQUENCE_SELECTED_V1 1
 #define TACTIX_ONLINE_AFFINE_CONSEQUENCE_CERTIFIED_BASIS_V2 2
 #define TACTIX_ONLINE_BVE_TRAVERSAL_ELIMINATE 0
@@ -873,7 +885,7 @@ typedef struct {
   uint32_t chronological_levels, bump_reason_limit, bump_reason_depth;
   uint32_t eager_subsume;
   int conflict_reuse;
-  /* These names preserve the historical behavior of zero-initialized steps. */
+  /* Zero keeps each native analysis choice. */
   int disable_jump_reasons;
   int enable_jump_reasons_bigbig;
   int disable_shrink_glue_promotion;
@@ -890,12 +902,11 @@ typedef struct {
   /* Generated-pass scope: 0 all, 1 pure, 2 pure closure; 3/4/5 preserve query
      constrained variables in those passes. Explicit selections stay unrestricted. */
   int candidate_scope;
-  /* Appended absolute non-tautological resolvent cap. Zero preserves the
-     historical unlimited behavior for zero-initialized public steps. */
+  /* Absolute non-tautological resolvent cap; zero is unlimited. */
   uint32_t resolvent_count_limit;
-  /* Appended physical traversal profile. Zero retains ordinary Eliminate. */
+  /* Physical traversal profile; zero is ordinary Eliminate. */
   int traversal;
-  /* Appended CaDiCaL-style generation-time self-subsuming resolution. */
+  /* CaDiCaL-style generation-time self-subsuming resolution. */
   int on_the_fly_strengthening;
 } tactix_online_bve_parameters;
 typedef struct {
@@ -918,7 +929,7 @@ typedef struct {
 typedef struct {
   /* Exact, bounded GF(2) image extraction. The selected consequence is an
    * ordinal in the deterministic bounded recognition result for semantics
-   * V1. Zero semantics retains that source-compatible V1 meaning. V2 emits a
+   * V1, which zero also selects. V2 emits a
    * bounded certified basis transaction and ignores consequence. */
   uint64_t maximum_clauses, maximum_snapshot_literals, maximum_snapshot_work;
   uint64_t maximum_groups, maximum_patterns, maximum_elimination_work;
@@ -1089,8 +1100,8 @@ typedef struct {
 } tactix_online_sweep_parameters;
 typedef struct {
   uint32_t scope, irredundant_sort_ratio;
-  int reuse, flush;
-  /* Appended, zero = off: one band of a cumulative dose ledger. The
+  int flush;
+  /* Zero = off: one band of a cumulative dose ledger. The
    * application is bounded by band_budget probing ticks measured from a dose
    * start band_offset ticks earlier. Online applications only. */
   int band;
@@ -1108,7 +1119,7 @@ typedef struct {
 } tactix_online_ternary_parameters;
 typedef struct {
   uint32_t maximum_clause_size, growth_bound, candidate_rounds;
-  int composite, demote_fresh;
+  int composite;
 } tactix_online_factor_parameters;
 typedef struct {
   tactix_online_factor_parameters factor;
@@ -1117,11 +1128,7 @@ typedef struct {
   uint32_t maximum_clause_size, minimum_reduction, gates, scope;
 } tactix_online_factor_fx_parameters;
 typedef struct {
-  int early_exit, live_meter, checked_budget_meter;
-} tactix_online_transitive_parameters;
-typedef struct {
-  int demote_substituted;
-  /* Appended, zero = one canonical round: a batch of up to max_rounds rounds
+  /* Zero = one canonical round: a batch of up to max_rounds rounds
    * in one watch session, continuing only after a round that retired a
    * variable; a nonzero round_effort_ceiling also stops after a round whose
    * own Substitute effort exceeded the step's rule budget. Online only. */
@@ -1133,7 +1140,7 @@ typedef struct {
   /* A zero denominator selects the reference 3/4 fraction. With a nonzero
    * denominator, numerator may be zero and must not exceed denominator.
    * Switch modes use TACTIX_ONLINE_SETTING_INHERIT/DISABLE/ENABLE; INHERIT
-   * selects the reference value for these appended source-compatible fields. */
+   * selects the reference value. */
   uint32_t victim_numerator, victim_denominator;
   int tier_protection_mode, compact_collection_mode;
   int reduction_bookkeeping_mode;
@@ -1143,8 +1150,7 @@ typedef struct {
 } tactix_online_walk_score_point;
 typedef struct {
   uint64_t step_budget, random_seed;
-  /* Appended scoring fields: zero selects the reference default so existing
-   * zero-initialized source callers retain their behavior. Explicit break
+  /* Scoring fields: zero selects the reference default. Explicit break
    * bases use positive per-mille fixed point. A nonzero point
    * count requires a copied, strictly size-ascending curve. */
   uint32_t even_break_base_milli;
@@ -1154,8 +1160,8 @@ typedef struct {
    * Generation-bearing instances are returned by that action's enumeration.
    * A stale/missing identity declines the Walk; it never substitutes a seed. */
   uint64_t seed_candidate;
-  /* Appended configuration-checking local-search profile. Algorithm zero is
-   * the legacy ProbSAT Walk. For the CCLS algorithm, zero scalar fields select
+  /* Configuration-checking local-search profile. Algorithm zero is ProbSAT
+   * Walk. For the CCLS algorithm, zero scalar fields select
    * the documented reference defaults. */
   uint32_t algorithm, initialization, maximum_tries;
   uint64_t flips_per_try;
@@ -1171,8 +1177,7 @@ typedef struct {
 #define TACTIX_WALK_INITIALIZATION_RANDOM 2
 typedef struct {
   uint32_t maximum_clause_size;
-  /* Appended fields use per-mille fixed point; zero selects the reference
-   * default for source compatibility. */
+  /* Per-mille fixed point; zero selects the reference default. */
   uint32_t clause_decay_milli, binary_weight_milli;
   uint32_t balanced_polarity_milli;
 } tactix_online_reorder_parameters;
@@ -1183,7 +1188,7 @@ typedef struct {
   uint32_t maximum_free_variables;
   uint64_t candidate_budget;
   /* Exact even-incidence XOR refutation and its streaming proof bounds.
-   * Zero keeps the solver defaults for backward-compatible callers. */
+   * Zero keeps the solver defaults. */
   uint32_t refutation_maximum_variables, refutation_maximum_groups;
   /* Widths 9 through 16 apply at the original-input startup boundary on
    * uniform-width inputs with pseudo-Boolean output or without a proof. */
@@ -1198,7 +1203,7 @@ typedef struct {
   uint32_t maximum_free_domains;
   uint64_t candidate_budget;
   /* Bipartite exact-one mod-3 refutation and its certificate bounds. Zero
-   * keeps the solver defaults for backward-compatible callers. */
+   * keeps the solver defaults. */
   uint32_t refutation_maximum_variables, refutation_maximum_groups;
   uint32_t refutation_maximum_constraints, refutation_maximum_arity;
   uint64_t refutation_maximum_proof_additions;
@@ -1298,15 +1303,12 @@ typedef struct {
 typedef struct {
   /* Zero is a valid disabling limit. UINT64_MAX is unbounded. */
   uint64_t maximum_validation_ticks;
-  /* Deprecated compatibility selectors. New callers set producer below. */
-  int orbitopal_producer;
   uint32_t minimum_orbitopal_rows, minimum_orbitopal_columns;
   uint64_t maximum_orbitopal_matrices, maximum_orbitopal_instances;
   uint64_t maximum_detection_ticks;
-  /* Mutually exclusive with orbitopal_producer. The general producer walks
-   * the complete finite candidate/witness/substitution domain lazily. */
-  int general_producer;
   uint64_t maximum_general_candidates_per_advance;
+  /* TACTIX_ONLINE_SR_*. The general producer walks the complete finite
+   * candidate/witness/substitution domain lazily. */
   int producer;
   int orbitopal_orientation;
   uint64_t maximum_graph_vertices, maximum_graph_edges;
@@ -1366,16 +1368,15 @@ typedef struct {
    * yields to the caller; a scoped-fixpoint repeat resumes with the next
    * formula state. */
   int orbitopal_discovery_order;
-  /* Appended exact graph representation. INHERIT preserves the C++ default;
+  /* Exact graph representation. INHERIT keeps the C++ default;
    * automatic mode selects direct binary edges when 1000*binary clauses is at
    * least density*variables. A zero density selects the typed default. */
   int symmetry_binary_graph_mode;
   uint32_t symmetry_binary_graph_density_permille;
-  /* Appended selection policy for stabilizer-chain base clauses. INHERIT
-   * preserves the typed C++ default. */
+  /* Selection policy for stabilizer-chain base clauses. INHERIT keeps the
+   * typed C++ default. */
   int symmetry_clause_selection;
-  /* Appended Schreier schedule. Zero preserves source compatibility and the
-   * typed defaults; DefaultPolicy explicitly selects fix-and-cut with
+  /* Schreier schedule. Zero keeps the typed defaults; DefaultPolicy explicitly selects fix-and-cut with
    * common-clause/AMO base ranking. */
   int symmetry_chain_mode;
   /* TACTIX_ONLINE_SYMMETRY_BASE_*; active with FIX_AND_CUT, otherwise dormant. */
@@ -1416,20 +1417,20 @@ typedef struct {
    * withholds a singleton forcing batch which exposes no second certified
    * consequence in the same pass. */
   int symmetry_nonforcing_cut_admission;
-  /* Appended. TACTIX_ONLINE_SYMMETRY_CUT_POINT_*; active with FIX_AND_CUT.
+  /* TACTIX_ONLINE_SYMMETRY_CUT_POINT_*; active with FIX_AND_CUT.
    * LARGEST_ORBIT_LAST takes the largest stabilizer orbit, the highest
    * variable among equals, then a strictly better common-clause score. */
   int symmetry_cut_point;
-  /* Appended. TACTIX_ONLINE_SETTING_*; ENABLE makes a FIX_AND_CUT chain fix
+  /* TACTIX_ONLINE_SETTING_*; ENABLE makes a FIX_AND_CUT chain fix
    * every variable whose stabilizer orbit holds its own complement before any
    * fix or cut level. INHERIT retains the disabled default. */
   int symmetry_negation_fixing_first_mode;
-  /* Appended. TACTIX_ONLINE_SETTING_*; ENABLE lets a chain fix a clause only
+  /* TACTIX_ONLINE_SETTING_*; ENABLE lets a chain fix a clause only
    * through its first stored literal, so a clause whose first literal is
    * already false is left to a cut level. INHERIT retains the disabled
    * default. */
   int symmetry_first_literal_fix_anchor_mode;
-  /* Appended. TACTIX_ONLINE_SETTING_*; ENABLE reads every orbitopal, general
+  /* TACTIX_ONLINE_SETTING_*; ENABLE reads every orbitopal, general
    * and graph field above whatever the producer, so a profile is exact when
    * its producer delegates discovery to another one (a GraphSymmetry step's
    * structured-generator handoff runs the orbitopal producer with these
@@ -1483,7 +1484,6 @@ typedef struct {
     tactix_online_ternary_parameters ternary;
     tactix_online_factor_parameters factor;
     tactix_online_factor_fx_parameters factor_fx;
-    tactix_online_transitive_parameters transitive;
     tactix_online_substitute_parameters substitute;
     tactix_online_reduce_parameters reduce;
     tactix_online_walk_parameters walk;
@@ -1505,46 +1505,10 @@ typedef struct {
   } value;
 } tactix_online_parameters;
 
-typedef struct {
-  uint64_t step_id;
-  int rule_id;
-  tactix_online_parameters parameters;
-  int granularity;
-  const uint64_t *instances;
-  int instance_count;
-  const tactix_online_factor_grid *factor_grids;
-  int factor_grid_count;
-  int repeat_mode;
-  uint64_t repeat_limit;
-  /* rule_budget must be zero for INHERIT and UNLIMITED. */
-  int rule_budget_mode;
-  uint64_t rule_budget;
-  int touch_filter_mode;
-  int likely_kept_redundant_mode;
-  int work_unit;
-  uint64_t budget;
-  int budget_unlimited;
-  /* TACTIX_ONLINE_POST_*; appended for source-compatible zero initialization.
-   * The selected follow-up executes after each semantic application inside
-   * the same state-version transaction and does not itself count as repeat
-   * progress. */
-  int post_application;
-} tactix_online_step;
 
-/* Every online-program version uses its corresponding step type and these
- * four fields. Keep the declaration helper local to this version block. */
-#define TACTIX_DECLARE_ONLINE_PROGRAM(Step, Program)                           \
-  typedef struct {                                                           \
-    const Step *steps;                                                       \
-    int step_count;                                                          \
-    int repeat_mode;                                                         \
-    uint64_t repeat_limit;                                                   \
-  } Program;
 
-TACTIX_DECLARE_ONLINE_PROGRAM(tactix_online_step, tactix_online_program)
-
-/* v2: general SR payloads, copied and validated after the base v1 step against
- * the same immutable configuration snapshot. */
+/* Step payloads: each pointer/count pair below is deep-copied and validated
+ * at configuration against the same immutable snapshot. SR payloads: */
 typedef struct {
   int source_literal, target_literal;
 } tactix_online_sr_mapping;
@@ -1556,14 +1520,8 @@ typedef struct {
   const tactix_online_sr_mapping *substitution;
   int substitution_count;
 } tactix_online_sr_instance;
-typedef struct {
-  tactix_online_step base;
-  const tactix_online_sr_instance *sr_instances;
-  int sr_instance_count;
-} tactix_online_step_v2;
-TACTIX_DECLARE_ONLINE_PROGRAM(tactix_online_step_v2, tactix_online_program_v2)
 
-/* v3: X5 (clause,cube) payloads, with stable external DIMACS identities as in
+/* X5 (clause,cube) payloads, with stable external DIMACS identities as in
  * tactix_apply_condition. Configuration copies nested storage. */
 typedef struct {
   const int *clause;
@@ -1571,29 +1529,15 @@ typedef struct {
   const int *witness;
   int witness_count;
 } tactix_online_condition_instance;
-typedef struct {
-  tactix_online_step_v2 base;
-  const tactix_online_condition_instance *condition_instances;
-  int condition_instance_count;
-} tactix_online_step_v3;
-TACTIX_DECLARE_ONLINE_PROGRAM(tactix_online_step_v3, tactix_online_program_v3)
 
-/* v4: selected independent-set cover. Vertices are strictly increasing positive
+/* selected independent-set cover. Vertices are strictly increasing positive
  * stable external variable identities, at least two; configuration copies them. */
 typedef struct {
   const uint32_t *vertices;
   int vertex_count;
 } tactix_online_independent_set_cover_instance;
-typedef struct {
-  tactix_online_step_v3 base;
-  const tactix_online_independent_set_cover_instance *
-      independent_set_cover_instances;
-  int independent_set_cover_instance_count;
-} tactix_online_step_v4;
-TACTIX_DECLARE_ONLINE_PROGRAM(tactix_online_step_v4, tactix_online_program_v4)
 
-/* Additive v5 payloads for exact caller-selected GF(3) equation pairs and
- * DirectCSP support rows. Configure deep-copies both outer and nested arrays. */
+/* Exact caller-selected GF(3) equation pairs and DirectCSP support rows. */
 typedef struct {
   uint32_t first_equation, second_equation;
 } tactix_online_gf3_affine_instance;
@@ -1604,55 +1548,26 @@ typedef struct {
   int right_value_count;
   uint32_t selected_left_value;
 } tactix_online_direct_csp_support_instance;
-typedef struct {
-  tactix_online_step_v4 base;
-  const tactix_online_gf3_affine_instance *gf3_affine_instances;
-  int gf3_affine_instance_count;
-  const tactix_online_direct_csp_support_instance *direct_csp_support_instances;
-  int direct_csp_support_instance_count;
-} tactix_online_step_v5;
-TACTIX_DECLARE_ONLINE_PROGRAM(tactix_online_step_v5, tactix_online_program_v5)
 
-/* v6: authenticated GF(3) Gaussian batch. Its canonical NUL-terminated replay
+/* authenticated GF(3) Gaussian batch. Its canonical NUL-terminated replay
  * key comes from native discovery and is deep-copied at configuration. */
 typedef struct {
   const char *identity;
 } tactix_online_gf3_gaussian_instance;
-typedef struct {
-  tactix_online_step_v5 base;
-  const tactix_online_gf3_gaussian_instance *gf3_gaussian_instances;
-  int gf3_gaussian_instance_count;
-} tactix_online_step_v6;
-TACTIX_DECLARE_ONLINE_PROGRAM(tactix_online_step_v6, tactix_online_program_v6)
 
-/* Additive v7 payload for one selected authenticated Tseitin cycle-breaking
- * component. The tcx2 identity is deep-copied during configuration. */
+/* One selected authenticated Tseitin cycle-breaking component (tcx2 identity). */
 typedef struct {
   const char *identity;
 } tactix_online_tseitin_cycle_instance;
-typedef struct {
-  tactix_online_step_v6 base;
-  const tactix_online_tseitin_cycle_instance *tseitin_cycle_instances;
-  int tseitin_cycle_instance_count;
-} tactix_online_step_v7;
-TACTIX_DECLARE_ONLINE_PROGRAM(tactix_online_step_v7, tactix_online_program_v7)
 
 /* Signed domains shared by the equality APIs. */
 typedef struct {
   const int *values;
   int value_count;
 } tactix_online_nary_csp_domain;
-typedef struct {
-  tactix_online_step_v7 base;
-  /* Reserved ABI storage. Set both fields to zero in every version. */
-  const void *reserved_pointer;
-  int reserved_count;
-} tactix_online_step_v8;
-TACTIX_DECLARE_ONLINE_PROGRAM(tactix_online_step_v8, tactix_online_program_v8)
 
-/* Additive v9 payload for one exact certified GF(2) basis row.  The complete
- * owner/source identity is deep-copied during configuration; live apply
- * rederives it and rejects stale or mismatched source clauses. */
+/* One exact certified GF(2) basis row. Live apply rederives the owner/source
+ * identity and rejects stale or mismatched source clauses. */
 #define TACTIX_ONLINE_AFFINE_ROW_CONTRADICTION 0
 #define TACTIX_ONLINE_AFFINE_ROW_UNIT 1
 #define TACTIX_ONLINE_AFFINE_ROW_BINARY 2
@@ -1682,57 +1597,30 @@ typedef struct {
   const tactix_online_affine_equation_identity *source_equations;
   int source_equation_count;
 } tactix_online_affine_basis_instance;
-typedef struct {
-  tactix_online_step_v8 base;
-  const tactix_online_affine_basis_instance *affine_basis_instances;
-  int affine_basis_instance_count;
-} tactix_online_step_v9;
-TACTIX_DECLARE_ONLINE_PROGRAM(tactix_online_step_v9, tactix_online_program_v9)
 
-/* Additive v10 payload for one compact equality consequence over an exact
- * authenticated ternary relation owner. Domains and coordinates are deep-copied. */
+/* One compact equality consequence over an exact authenticated ternary
+ * relation owner. */
 typedef struct {
   const tactix_online_nary_csp_domain *domains;
   int domain_count;
   uint32_t left_domain, right_domain, residual_domain;
 } tactix_online_nary_csp_equality_instance;
-typedef struct {
-  tactix_online_step_v9 base;
-  const tactix_online_nary_csp_equality_instance *nary_csp_equality_instances;
-  int nary_csp_equality_instance_count;
-} tactix_online_step_v10;
-TACTIX_DECLARE_ONLINE_PROGRAM(tactix_online_step_v10, tactix_online_program_v10)
 
-/* Additive v11 payload for one authenticated forbidden tuple of one non-unit
- * GF(3) Gaussian row. The identity is deep-copied during configuration. */
+/* One authenticated forbidden tuple of one non-unit GF(3) Gaussian row. */
 typedef struct {
   uint32_t outcome;
   uint64_t tuple;
   const char *identity;
 } tactix_online_gf3_general_row_instance;
-typedef struct {
-  tactix_online_step_v10 base;
-  const tactix_online_gf3_general_row_instance *gf3_general_row_instances;
-  int gf3_general_row_instance_count;
-} tactix_online_step_v11;
-TACTIX_DECLARE_ONLINE_PROGRAM(tactix_online_step_v11, tactix_online_program_v11)
 
-/* Additive v12 payload for the certified AMO over the three equality
- * extension variables belonging to one exact retained ternary owner. */
+/* The certified AMO over the three equality extension variables of one exact
+ * retained ternary owner. */
 typedef struct {
   const tactix_online_nary_csp_domain *domains;
   int domain_count;
 } tactix_online_nary_csp_equality_amo_instance;
-typedef struct {
-  tactix_online_step_v11 base;
-  const tactix_online_nary_csp_equality_amo_instance
-      *nary_csp_equality_amo_instances;
-  int nary_csp_equality_amo_instance_count;
-} tactix_online_step_v12;
-TACTIX_DECLARE_ONLINE_PROGRAM(tactix_online_step_v12, tactix_online_program_v12)
 
-/* Additive v13 profile for existing Walk. Zero objective/admission preserves
- * legacy semantics; FullCurrentCnf + StrictlyBetter requires an exact seed
+/* Walk profile. Zero objective/admission keeps the plain Walk; FullCurrentCnf + StrictlyBetter requires an exact seed
  * identity in the base Walk parameters and an independent preparation dose.
  * The scalar Walk instance, when explicit, remains the exact search dose. */
 #define TACTIX_WALK_OBJECTIVE_LEGACY 0
@@ -1743,15 +1631,10 @@ typedef struct {
   uint64_t preparation_budget;
   uint32_t objective, admission;
 } tactix_online_walk_profile;
-typedef struct {
-  tactix_online_step_v12 base;
-  tactix_online_walk_profile walk_profile;
-} tactix_online_step_v13;
-TACTIX_DECLARE_ONLINE_PROGRAM(tactix_online_step_v13, tactix_online_program_v13)
 
-/* Additive v14: explicit GuardedCoverV2 under DirectCspSupport (ID 35).
- * Profile 0 preserves the complete v13 step; profile 2 requires V2 selections
- * and INHERIT base parameters. All nested arrays are copied at configuration.
+/* Explicit GuardedCoverV2 under DirectCspSupport (ID 35). Profile 0 ignores
+ * the guarded-cover fields; profile 2 requires V2 selections and INHERIT
+ * parameters.
  * Domains are complete exact-one value vectors; every selected value remains
  * in the consequence. Cover is an ordinary disjunction. Each blocker names
  * a one-sided domain link and a negated output of its complete exact OR. */
@@ -1794,19 +1677,11 @@ typedef struct {
   const tactix_direct_csp_blocker *blockers;
   int blocker_count;
 } tactix_direct_csp_guarded_cover_selection;
-typedef struct {
-  tactix_online_step_v13 base;
-  uint32_t direct_csp_profile;
-  tactix_direct_csp_guarded_cover_parameters guarded_cover_parameters;
-  const tactix_direct_csp_guarded_cover_selection *guarded_cover_instances;
-  int guarded_cover_instance_count;
-} tactix_online_step_v14;
-TACTIX_DECLARE_ONLINE_PROGRAM(tactix_online_step_v14, tactix_online_program_v14)
 
-/* Additive v15, rule ID 45: exact three-owner equality transitivity.
- * Profile zero preserves v14; profile one requires INHERIT base parameters,
- * positive explicit limits and exact AB/AD/BD keys and variable identities.
- * All nested domains are deep-copied; no native discovery is implied. */
+/* Rule ID 45: exact three-owner equality transitivity. Profile zero ignores
+ * these fields; profile one requires INHERIT parameters, positive explicit
+ * limits and exact AB/AD/BD keys and variable identities. No native discovery
+ * is implied. */
 #define TACTIX_EQUALITY_TRANSITIVITY_PROFILE_LEGACY 0
 #define TACTIX_EQUALITY_TRANSITIVITY_PROFILE_EXACT 1
 typedef struct {
@@ -1832,16 +1707,8 @@ typedef struct {
   tactix_online_nary_csp_equality_instance equalities[3];
   uint32_t equality_variables[3];
 } tactix_online_nary_csp_equality_transitivity_instance;
-typedef struct {
-  tactix_online_step_v14 base;
-  uint32_t equality_transitivity_profile;
-  tactix_online_nary_csp_equality_transitivity_parameters equality_transitivity_parameters;
-  const tactix_online_nary_csp_equality_transitivity_instance *equality_transitivity_instances;
-  int equality_transitivity_instance_count;
-} tactix_online_step_v15;
-TACTIX_DECLARE_ONLINE_PROGRAM(tactix_online_step_v15, tactix_online_program_v15)
 
-/* Append-only persistent affine profile. Old versions retain zero persistence.
+/* Persistent affine profile; zero keeps no persistence.
  * Deferred caps bound outstanding physical deletion count and cost(1+width),
  * not all serializer scans. All positive-profile budgets are explicit. */
 #define TACTIX_AFFINE_MATRIX_PROFILE_LEGACY 0
@@ -1849,7 +1716,7 @@ TACTIX_DECLARE_ONLINE_PROGRAM(tactix_online_step_v15, tactix_online_program_v15)
 #define TACTIX_AFFINE_MATRIX_AUTHENTICATED_SUBIMAGE 1
 /* Non-persistent complete-live-formula admission with zero persistence limits.
  * INITIALIZE needs no proof owner or cleared model cache. SEARCH_STEP also
- * serves a legacy session with matching basis/limits, without the persistent
+ * serves a non-persistent session with matching basis/limits, without the persistent
  * profiles' proof-owner or reconstructed-model restrictions. */
 #define TACTIX_AFFINE_MATRIX_COMPLETE_SNAPSHOT 2
 #define TACTIX_AFFINE_MATRIX_INITIALIZE 1
@@ -1868,12 +1735,6 @@ typedef struct {
   uint64_t maximum_retained_bytes;
   uint64_t maximum_deferred_deletions, maximum_deferred_literal_work;
 } tactix_online_affine_matrix_initialize_parameters;
-typedef struct {
-  tactix_online_step_v15 base;
-  uint32_t affine_matrix_profile;
-  tactix_online_affine_matrix_initialize_parameters affine_matrix;
-} tactix_online_step_v16;
-TACTIX_DECLARE_ONLINE_PROGRAM(tactix_online_step_v16, tactix_online_program_v16)
 
 /* Explicit CDCL-time signed cardinality bounds. Every bound denotes
  * lower <= sum(literals) <= upper; the full subset CNF must be physically
@@ -1896,12 +1757,73 @@ typedef struct {
   uint64_t maximum_arena_words, maximum_journal_bytes;
 } tactix_online_cardinality_search_parameters;
 typedef struct {
-  tactix_online_step_v16 base;
+  uint64_t step_id;
+  int rule_id;
+  tactix_online_parameters parameters;
+  int granularity;
+  const uint64_t *instances;
+  int instance_count;
+  const tactix_online_factor_grid *factor_grids;
+  int factor_grid_count;
+  int repeat_mode;
+  uint64_t repeat_limit;
+  /* rule_budget must be zero for INHERIT and UNLIMITED. */
+  int rule_budget_mode;
+  uint64_t rule_budget;
+  int touch_filter_mode;
+  int likely_kept_redundant_mode;
+  int work_unit;
+  uint64_t budget;
+  int budget_unlimited;
+  /* TACTIX_ONLINE_POST_*: the selected follow-up executes after each semantic application inside
+   * the same state-version transaction and does not itself count as repeat
+   * progress. */
+  int post_application;
+  const tactix_online_sr_instance *sr_instances;
+  int sr_instance_count;
+  const tactix_online_condition_instance *condition_instances;
+  int condition_instance_count;
+  const tactix_online_independent_set_cover_instance *
+      independent_set_cover_instances;
+  int independent_set_cover_instance_count;
+  const tactix_online_gf3_affine_instance *gf3_affine_instances;
+  int gf3_affine_instance_count;
+  const tactix_online_direct_csp_support_instance *direct_csp_support_instances;
+  int direct_csp_support_instance_count;
+  const tactix_online_gf3_gaussian_instance *gf3_gaussian_instances;
+  int gf3_gaussian_instance_count;
+  const tactix_online_tseitin_cycle_instance *tseitin_cycle_instances;
+  int tseitin_cycle_instance_count;
+  const tactix_online_affine_basis_instance *affine_basis_instances;
+  int affine_basis_instance_count;
+  const tactix_online_nary_csp_equality_instance *nary_csp_equality_instances;
+  int nary_csp_equality_instance_count;
+  const tactix_online_gf3_general_row_instance *gf3_general_row_instances;
+  int gf3_general_row_instance_count;
+  const tactix_online_nary_csp_equality_amo_instance
+      *nary_csp_equality_amo_instances;
+  int nary_csp_equality_amo_instance_count;
+  tactix_online_walk_profile walk_profile;
+  uint32_t direct_csp_profile;
+  tactix_direct_csp_guarded_cover_parameters guarded_cover_parameters;
+  const tactix_direct_csp_guarded_cover_selection *guarded_cover_instances;
+  int guarded_cover_instance_count;
+  uint32_t equality_transitivity_profile;
+  tactix_online_nary_csp_equality_transitivity_parameters equality_transitivity_parameters;
+  const tactix_online_nary_csp_equality_transitivity_instance *equality_transitivity_instances;
+  int equality_transitivity_instance_count;
+  uint32_t affine_matrix_profile;
+  tactix_online_affine_matrix_initialize_parameters affine_matrix;
   tactix_online_cardinality_search_parameters cardinality_search;
   const tactix_online_cardinality_search_instance *cardinality_search_instances;
   int cardinality_search_instance_count;
-} tactix_online_step_v17;
-TACTIX_DECLARE_ONLINE_PROGRAM(tactix_online_step_v17, tactix_online_program_v17)
+} tactix_online_step;
+typedef struct {
+  const tactix_online_step *steps;
+  int step_count;
+  int repeat_mode;
+  uint64_t repeat_limit;
+} tactix_online_program;
 
 #undef TACTIX_DECLARE_ONLINE_PROGRAM
 
@@ -1950,38 +1872,6 @@ typedef struct {
  * through tactix_add_checked until incremental input is supported. */
 int tactix_online_configure(tactix *, const tactix_online_program *,
                             uint64_t revision, int reconfigure_mode);
-int tactix_online_configure_v2(tactix *, const tactix_online_program_v2 *,
-                               uint64_t revision, int reconfigure_mode);
-int tactix_online_configure_v3(tactix *, const tactix_online_program_v3 *,
-                               uint64_t revision, int reconfigure_mode);
-int tactix_online_configure_v4(tactix *, const tactix_online_program_v4 *,
-                               uint64_t revision, int reconfigure_mode);
-int tactix_online_configure_v5(tactix *, const tactix_online_program_v5 *,
-                               uint64_t revision, int reconfigure_mode);
-int tactix_online_configure_v6(tactix *, const tactix_online_program_v6 *,
-                               uint64_t revision, int reconfigure_mode);
-int tactix_online_configure_v7(tactix *, const tactix_online_program_v7 *,
-                               uint64_t revision, int reconfigure_mode);
-int tactix_online_configure_v8(tactix *, const tactix_online_program_v8 *,
-                               uint64_t revision, int reconfigure_mode);
-int tactix_online_configure_v9(tactix *, const tactix_online_program_v9 *,
-                               uint64_t revision, int reconfigure_mode);
-int tactix_online_configure_v10(tactix *, const tactix_online_program_v10 *,
-                                uint64_t revision, int reconfigure_mode);
-int tactix_online_configure_v11(tactix *, const tactix_online_program_v11 *,
-                                uint64_t revision, int reconfigure_mode);
-int tactix_online_configure_v12(tactix *, const tactix_online_program_v12 *,
-                                uint64_t revision, int reconfigure_mode);
-int tactix_online_configure_v14(tactix *, const tactix_online_program_v14 *,
-                                uint64_t revision, int reconfigure_mode);
-int tactix_online_configure_v13(tactix *, const tactix_online_program_v13 *,
-                                uint64_t revision, int reconfigure_mode);
-int tactix_online_configure_v15(tactix *, const tactix_online_program_v15 *,
-                                uint64_t revision, int reconfigure_mode);
-int tactix_online_configure_v16(tactix *, const tactix_online_program_v16 *,
-                                uint64_t revision, int reconfigure_mode);
-int tactix_online_configure_v17(tactix *, const tactix_online_program_v17 *,
-                                uint64_t revision, int reconfigure_mode);
 int tactix_online_advance(tactix *, tactix_online_result *);
 uint64_t tactix_online_step_consumed(tactix *, uint64_t step_id);
 int tactix_online_complete(tactix *);
@@ -1989,9 +1879,8 @@ int tactix_online_complete(tactix *);
 /* Independent online continuations for caller-composed schedules. Each handle
  * belongs to one execution view; release it even after that view expires.
  * Cloning explicitly copies its cursor and spent budgets. Configuration copies
- * the same version 1..17 program values accepted above, transactionally; the
- * caller supplies the matching tactix_online_program[_vN] address. Unknown
- * versions/modes, foreign/expired views and invalid programs return -1 without
+ * the program accepted above, transactionally. Unknown modes, foreign/expired
+ * views and invalid programs return -1 without
  * replacing the continuation or finalizing input. Handles never select a
  * strategy or hand off to DefaultPolicy. NULL getters return -1/UINT64_MAX. */
 typedef struct tactix_online_executor tactix_online_executor;
@@ -1999,8 +1888,7 @@ tactix_online_executor *tactix_online_executor_create(tactix *);
 tactix_online_executor *tactix_online_executor_clone(const tactix_online_executor *);
 void tactix_online_executor_release(tactix_online_executor *);
 int tactix_online_executor_configure(tactix *, tactix_online_executor *,
-    unsigned program_version, const void *program, uint64_t revision,
-    int reconfigure_mode);
+    const tactix_online_program *, uint64_t revision, int reconfigure_mode);
 /* Reconfigure the executor's existing owned program, dropping pending
  * selections while retaining spent budgets under RETAIN_BUDGETS. It chooses
  * no repetition or scheduling policy. The same ownership/mode checks apply
@@ -2076,9 +1964,9 @@ int tactix_restart_reuse_level(tactix *, int next_literal, uint32_t floor,
  * (SubsumeForward visits, Strengthen steps). Install sets the fields named in
  * `fields` (TACTIX_WORK_*) and leaves the rest; read fills every field and
  * sets `fields` to all. Neither changes formula, assignment or guidance state.
- * This is a scoped pose and preserves selection versions; the legacy
- * tactix_set_work_budget setter is an external configuration change and
- * invalidates selections. Returns 0, or -1 for null/unknown field bits. */
+ * This is a scoped pose and preserves selection state versions;
+ * tactix_set_work_budget is an external configuration change and invalidates
+ * selections. Returns 0, or -1 for null/unknown field bits. */
 #define TACTIX_WORK_BUDGET 1u
 #define TACTIX_WORK_OFFSET 2u
 #define TACTIX_WORK_BOUNDED 4u
@@ -2098,7 +1986,7 @@ int tactix_read_work_settings(tactix *, tactix_work_settings *);
 #define TACTIX_TICK_ATTRIBUTION_NONE (-1)
 int tactix_install_tick_attribution(tactix *, int stat);
 /* The AffineMatrixInitialize profile has tactix_install_parameters' lifetime.
- * Its admission, operation and persistence limits match an online v16 step; the next
+ * Its admission, operation and persistence limits match an online step's; the next
  * canonical AffineMatrixInitialize application runs that operation. Returns 0,
  * or -1 for an invalid profile. */
 int tactix_install_affine_matrix_profile(
@@ -2500,7 +2388,7 @@ int tactix_set_interrupt(tactix *, volatile int *flag);
 #define TACTIX_OBSERVE_VARIABLE_RETENTION 33 /* variables posed as retained */
 /* argument = variable: 1 when it is retired (eliminated, substituted, ...). */
 #define TACTIX_OBSERVE_VARIABLE_RETIRED 34
-/* The last graph-labeling slice (Lucky 27): its status plus one (0 none; 1
+/* The last graph-labeling slice (Lucky 26): its status plus one (0 none; 1
  * no structure, 2 pending, 3 trajectory complete, 4 SAT, 5 interrupted). */
 #define TACTIX_OBSERVE_GRAPH_LABELING_SLICE 35
 /* The graph-labeling session's recommended continuation work (0 none). */

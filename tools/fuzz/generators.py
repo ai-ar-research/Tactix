@@ -1,8 +1,8 @@
 """Seeded CNF generators for the fuzz harness (plan §8.2).
 
 Every generator is a pure function of a random.Random instance; the runner
-derives one seed per case and records it in every failure artifact, so any
-case is reproducible from (master seed, index) alone.
+derives one seed per case with case_seed() and records it in every failure
+artifact, so any case is reproducible from (master seed, index) alone.
 
 Categories (dispatched by weight in generate()):
   - random k-SAT sweeping the density axis (k in {2,3,4,5})
@@ -12,7 +12,18 @@ Categories (dispatched by weight in generate()):
   - adversarial edge cases (fixed list, run every batch at indices 0..9)
 """
 
+import hashlib
 import random
+
+def case_seed(master: int, index: int) -> int:
+    """The 63-bit seed of case `index` in the campaign seeded by `master`.
+
+    Hashing keeps campaigns independent: masters 20261128 and 20261129 share
+    no generated case, where master + index would share nearly all of them.
+    """
+    digest = hashlib.sha256(f"tactix-fuzz:{master}:{index}".encode()).digest()
+    return int.from_bytes(digest[:8], "big") >> 1
+
 
 # Density sweep for k=3 (plan §8.2); scaled for other k below.
 K3_RATIOS = [3.0, 4.0, 4.26, 4.6, 5.5]

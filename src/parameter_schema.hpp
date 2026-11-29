@@ -330,8 +330,7 @@
   F(COPY, maximum_clause_size, maximum_clause_size, uint32_t, 5) \
   F(COPY, growth_bound, growth_bound, uint32_t, 0) \
   F(COPY, candidate_rounds, candidate_rounds, uint32_t, 2) \
-  F(COPY, composite, composite, bool, false) \
-  F(COPY, demote_fresh, demote_fresh, bool, true)
+  F(COPY, composite, composite, bool, false)
 
 #define TACTIX_SWEEP_FIELDS(F) \
   F(COPY, max_depth, max_depth, uint32_t, SweepReferenceDefaults::DEPTH) \

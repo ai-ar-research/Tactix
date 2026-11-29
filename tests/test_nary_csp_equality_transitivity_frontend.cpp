@@ -1,4 +1,5 @@
 #include "unit_test.hpp"
+#include "rules/registry.hpp"
 #include "dimacs_text.hpp"
 #include "strategy/online_inprocess.hpp"
 namespace capi {
@@ -83,11 +84,7 @@ void typed_replay_declines_and_consumption(){
   std::fclose(journal);
  }
 }
-template<class T> capi::tactix_online_step &base_step(T &s){
- if constexpr(std::is_same_v<T,capi::tactix_online_step>)return s;
- else return base_step(s.base);
-}
-void configure_base(capi::tactix_online_step &s,uint32_t id){s.step_id=id;s.rule_id=id;s.granularity=TACTIX_ONLINE_GRANULARITY_ONE;s.repeat_mode=TACTIX_ONLINE_REPEAT_ONCE;s.repeat_limit=1;s.work_unit=TACTIX_ONLINE_WORK_APPLICATIONS;s.budget=1;}
+void configure_base(capi::tactix_online_step &s,uint32_t id,const char *rule){s.step_id=id;s.rule_id=tactix_rule_id(rule);s.granularity=TACTIX_ONLINE_GRANULARITY_ONE;s.repeat_mode=TACTIX_ONLINE_REPEAT_ONCE;s.repeat_limit=1;s.work_unit=TACTIX_ONLINE_WORK_APPLICATIONS;s.budget=1;}
 void c15_deep_copy(){
  auto *solver=capi::tactix_init();assert(solver);FILE *journal=std::tmpfile();assert(journal);
  for(auto &c:clauses()){for(auto l:c)capi::tactix_add(solver,l);capi::tactix_add(solver,0);}
@@ -99,36 +96,36 @@ void c15_deep_copy(){
   for(size_t d=0;d<3;++d)owner_domains[i][d]={original[owners[i][d]],2};
   capi::tactix_online_result out{};
   capi::tactix_online_nary_csp_equality_instance eq{owner_domains[i],3,0,1,2};
-  capi::tactix_online_step_v10 es{};configure_base(base_step(es),42);
-  base_step(es).parameters.kind=TACTIX_ONLINE_PARAMETERS_NARY_CSP_EQUALITY;
-  base_step(es).parameters.value.nary_csp_equality={1000,10000,1000000,16,1000,10000,1000,10000,100000,1,100,100};
+  capi::tactix_online_step es{};configure_base(es,42,"NaryCspEquality");
+  es.parameters.kind=TACTIX_ONLINE_PARAMETERS_NARY_CSP_EQUALITY;
+  es.parameters.value.nary_csp_equality={1000,10000,1000000,16,1000,10000,1000,10000,100000,1,100,100};
   es.nary_csp_equality_instances=&eq;es.nary_csp_equality_instance_count=1;
-  capi::tactix_online_program_v10 ep{&es,1,TACTIX_ONLINE_REPEAT_ONCE,1};
-  assert(capi::tactix_online_configure_v10(solver,&ep,200+i,TACTIX_ONLINE_RECONFIGURE_RESET)==0);
+  capi::tactix_online_program ep{&es,1,TACTIX_ONLINE_REPEAT_ONCE,1};
+  assert(capi::tactix_online_configure(solver,&ep,200+i,TACTIX_ONLINE_RECONFIGURE_RESET)==0);
   assert(capi::tactix_online_advance(solver,&out)==0&&out.status==TACTIX_ONLINE_COMPLETED&&out.made_rule_progress);
   choice.domains[i]={original[i],2};choice.equalities[i]=eq;choice.equality_variables[i]=uint32_t(13+i);
  }
- capi::tactix_online_step_v15 step{};configure_base(base_step(step),45);
+ capi::tactix_online_step step{};configure_base(step,45,"NaryCspEqualityTransitivity");
  step.equality_transitivity_profile=TACTIX_EQUALITY_TRANSITIVITY_PROFILE_EXACT;
  step.equality_transitivity_parameters={1000,10000,1000000,1000000,16,1000,10000,1000,10000,100000,100,100,1000000,1000,1000,1000000};
  step.equality_transitivity_instances=&choice;step.equality_transitivity_instance_count=1;
- capi::tactix_online_program_v15 program{&step,1,TACTIX_ONLINE_REPEAT_ONCE,1};
+ capi::tactix_online_program program{&step,1,TACTIX_ONLINE_REPEAT_ONCE,1};
  step.equality_transitivity_profile=99;
- assert(capi::tactix_online_configure_v15(solver,&program,298,TACTIX_ONLINE_RECONFIGURE_RESET)==-1);
+ assert(capi::tactix_online_configure(solver,&program,298,TACTIX_ONLINE_RECONFIGURE_RESET)==-1);
  step.equality_transitivity_profile=TACTIX_EQUALITY_TRANSITIVITY_PROFILE_EXACT;
  step.equality_transitivity_parameters.maximum_planning_work=0;
- assert(capi::tactix_online_configure_v15(solver,&program,299,TACTIX_ONLINE_RECONFIGURE_RESET)==-1);
+ assert(capi::tactix_online_configure(solver,&program,299,TACTIX_ONLINE_RECONFIGURE_RESET)==-1);
  step.equality_transitivity_parameters.maximum_planning_work=1000000;
  choice.equalities[0].domain_count=0;
- assert(capi::tactix_online_configure_v15(solver,&program,300,TACTIX_ONLINE_RECONFIGURE_RESET)==-1);
+ assert(capi::tactix_online_configure(solver,&program,300,TACTIX_ONLINE_RECONFIGURE_RESET)==-1);
  choice.equalities[0].domain_count=3;
- assert(capi::tactix_online_configure_v15(solver,&program,301,TACTIX_ONLINE_RECONFIGURE_RESET)==0);
+ assert(capi::tactix_online_configure(solver,&program,301,TACTIX_ONLINE_RECONFIGURE_RESET)==0);
  // Every borrowed nested role is copied before execution.
  for(auto &d:original)for(auto &v:d)v=0;
  for(auto &key:choice.equalities){key.left_domain=99;key.domains=nullptr;}
  for(auto &v:choice.equality_variables)v=99;
  capi::tactix_online_result out{};assert(capi::tactix_online_advance(solver,&out)==0);
- assert(out.status==TACTIX_ONLINE_COMPLETED&&out.rule_id==45&&out.made_rule_progress&&out.applications==1);
+ assert(out.status==TACTIX_ONLINE_COMPLETED&&out.rule_id==tactix_rule_id("NaryCspEqualityTransitivity")&&out.made_rule_progress&&out.applications==1);
  capi::tactix_release(solver);std::fclose(journal);
 }
 }

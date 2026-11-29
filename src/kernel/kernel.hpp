@@ -844,14 +844,10 @@ struct Kernel {
   uint32_t factor_size = 5;
   bool factor_fx = false;
   FxOptions factor_fx_options{};
-  bool transitive_early_exit = true;
-  bool transitive_live_meter = true;
-  bool transitive_budget_checked = false;
   uint32_t ternary_occ_limit = 100;      // cadical ternaryocclim: skip a pivot
   uint32_t ternary_max_add_percent = 1000; // cadical ternarymaxadd: stop a round
   FactorSelection *factor_selection = nullptr;
   uint32_t factor_bound = 0;
-  bool factor_demote_fresh = true;
   uint32_t factor_cand_rounds = 2;
   bool no_ext_reason_bump = false;
   // Strategy advice by zero-based external identity; rules stay unfiltered.
@@ -868,7 +864,6 @@ struct Kernel {
     Var end = 0;
   };
   std::vector<FreshVars> fresh_var_events;
-  bool subst_demote = false;
   volatile sig_atomic_t *stop = nullptr;
   uint32_t stop_fuzz = 0;
   mutable uint64_t stop_fuzz_state = 0x9E3779B97F4A7C15ull;
@@ -909,7 +904,6 @@ struct Kernel {
   uint64_t work_budget_offset = 0;
   bool work_budget_bounded = false;
   uint8_t vivify_scope = 0;
-  bool vivify_reuse = true;
   bool vivify_flush = false;
   uint32_t vivify_irredundant_sort_ratio =
       strategy::VivifyParameters::IRREDUNDANT_SORT_RATIO_DEFAULT;

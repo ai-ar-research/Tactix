@@ -228,21 +228,12 @@ static void pose_kernel(Kernel &kernel, uint32_t bve_gate_mask,
         static_cast<uint32_t>(strtoul(dc, nullptr, 10)), 1, 100);
   env_u32("TACTIX_BVE_DEF_CORE_MULTIPLIER",
           kernel.bve_definition_core_budget_multiplier);
-  env_flag("TACTIX_V4_EARLY_EXIT", kernel.transitive_early_exit);
-  env_flag("TACTIX_TRANSITIVE_LIVE_METER", kernel.transitive_live_meter);
-  if (const char *meter = getenv("TACTIX_V4_METER"))
-    kernel.transitive_budget_checked = !std::strcmp(meter, "checked");
-  // =0 also restores the older probe/candidate order (Kernel::vivify_reuse).
-  env_flag("TACTIX_VIVIFY_REUSE", kernel.vivify_reuse);
   env_flag("TACTIX_VIVIFY_FLUSH", kernel.vivify_flush);
   env_u32("TACTIX_FACTOR_SIZE", kernel.factor_size);
   // Kissat's `reduction > bound` acceptance threshold (factor.c:939).
   env_u32("TACTIX_FACTOR_BOUND", kernel.factor_bound);
-  env_flag("TACTIX_FACTOR_DEMOTE", kernel.factor_demote_fresh);
   env_u32("TACTIX_FACTOR_CAND_ROUNDS", kernel.factor_cand_rounds);
   env_u32("TACTIX_STOP_FUZZ", kernel.stop_fuzz); // see kernel_terminating
-  if (getenv("TACTIX_SUBST_DEMOTE"))
-    kernel.subst_demote = true; // rank substituted vars last, see Kernel
   // Kissat `eagersubsume` (learn.c): default and maximum 4; 0..4 dose it.
   if (const char *es = getenv("TACTIX_EAGER_SUBSUME")) {
     const unsigned long n = strtoul(es, nullptr, 10);

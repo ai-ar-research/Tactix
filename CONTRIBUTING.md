@@ -97,10 +97,9 @@ A rule is the unit of soundness and of the public interface:
 
 1. Specify its precondition, formula and proof effects, and implementation
    guards in the change and its tests.
-2. Register it in `src/rules/registry.cpp`. Rule ids are append-only; never
-   renumber or reuse a retired slot, since external strategies refer to ids.
-3. Make it reachable through `include/tactix.h`; the public interface only
-   grows.
+2. Register it in `src/rules/registry.cpp`, appending its name to the rule-id
+   order there.
+3. Make it reachable through `include/tactix.h`.
 4. Every effect on the clause database must be logged to the proof, and the
    proof must check with the routes described in [docs/cli.md](docs/cli.md).
 5. Add unit tests under `tests/` and run the fuzzer with the rule enabled.

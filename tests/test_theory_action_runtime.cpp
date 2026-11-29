@@ -377,10 +377,10 @@ void load_c_api_dimacs(capi::tactix *solver, const std::string &dimacs) {
   assert(ended == clauses);
 }
 
-// The v5 step's one-instance online base for `rule`.
-capi::tactix_online_step &c_api_base(capi::tactix_online_step_v5 &step,
+// A one-instance online step for `rule`.
+capi::tactix_online_step &c_api_base(capi::tactix_online_step &step,
                                      uint64_t id, const char *rule) {
-  capi::tactix_online_step &base = step.base.base.base.base;
+  capi::tactix_online_step &base = step;
   base.step_id = id;
   base.rule_id = c_api_rule_id(rule);
   assert(base.rule_id >= 0);
@@ -395,16 +395,16 @@ capi::tactix_online_step &c_api_base(capi::tactix_online_step_v5 &step,
 
 // One productive application of `step` through the public C API.
 void c_api_productive(const std::string &dimacs,
-                      const capi::tactix_online_step_v5 &step) {
+                      const capi::tactix_online_step &step) {
   capi::tactix *solver = capi::tactix_init();
   FILE *records = std::tmpfile();
   assert(solver && records);
   load_c_api_dimacs(solver, dimacs);
   assert(capi::tactix_bind_structural_provenance(solver, records) == 0);
-  const capi::tactix_online_program_v5 program{
+  const capi::tactix_online_program program{
       &step, 1, TACTIX_ONLINE_REPEAT_ONCE, 1};
-  assert(capi::tactix_online_configure_v5(
-             solver, &program, step.base.base.base.base.step_id,
+  assert(capi::tactix_online_configure(
+             solver, &program, step.step_id,
              TACTIX_ONLINE_RECONFIGURE_RESET) == 0);
   capi::tactix_online_result result{};
   assert(capi::tactix_online_advance(solver, &result) == 0 &&
@@ -417,9 +417,9 @@ void c_api_productive(const std::string &dimacs,
   std::fclose(records);
 }
 
-TEST(public_c_api_executes_productive_v5_actions) {
+TEST(public_c_api_executes_productive_actions) {
   {
-    capi::tactix_online_step_v5 step{};
+    capi::tactix_online_step step{};
     capi::tactix_online_step &base = c_api_base(step, 201, "Gf3AffineConsequence");
     base.parameters.kind = TACTIX_ONLINE_PARAMETERS_GF3_AFFINE_CONSEQUENCE;
     base.parameters.value.gf3_affine_consequence = {
@@ -432,7 +432,7 @@ TEST(public_c_api_executes_productive_v5_actions) {
     c_api_productive(gf3_dimacs(), step);
   }
   {
-    capi::tactix_online_step_v5 step{};
+    capi::tactix_online_step step{};
     capi::tactix_online_step &base = c_api_base(step, 202, "DirectCspSupport");
     base.parameters.kind = TACTIX_ONLINE_PARAMETERS_DIRECT_CSP_SUPPORT;
     base.parameters.value.direct_csp_support = {

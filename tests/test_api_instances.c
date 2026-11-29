@@ -68,7 +68,7 @@ static int compare_ints(const void *left, const void *right) {
   return (a > b) - (a < b);
 }
 
-static void affine_v9_exact_row_boundary(void) {
+static void affine_exact_row_boundary(void) {
   tactix *s = tactix_init();
   FILE *records = tmpfile();
   int clauses[32][5], premise = 0, mask, bit;
@@ -79,8 +79,8 @@ static void affine_v9_exact_row_boundary(void) {
   const int row_variables[] = {5, 6};
   const uint64_t ordinals[] = {0, 1};
   tactix_online_affine_basis_instance instance;
-  tactix_online_step_v9 step;
-  tactix_online_program_v9 program;
+  tactix_online_step step;
+  tactix_online_program program;
   tactix_online_result result;
   tactix_online_step *base;
   assert(records && tactix_bind_structural_provenance(s, records) == 0);
@@ -115,7 +115,7 @@ static void affine_v9_exact_row_boundary(void) {
       1, 1, TACTIX_ONLINE_AFFINE_ROW_BINARY, row_variables, 2, 1,
       ordinals, 2, equations, 2};
   memset(&step, 0, sizeof step);
-  base = &step.base.base.base.base.base.base.base.base;
+  base = &step;
   base->step_id = 9001;
   base->rule_id = rule_id("AffineConsequence");
   base->parameters.kind = TACTIX_ONLINE_PARAMETERS_AFFINE_CONSEQUENCE;
@@ -129,9 +129,9 @@ static void affine_v9_exact_row_boundary(void) {
   step_once(base);
   step.affine_basis_instances = &instance;
   step.affine_basis_instance_count = 1;
-  program = (tactix_online_program_v9){
+  program = (tactix_online_program){
       &step, 1, TACTIX_ONLINE_REPEAT_ONCE, 1};
-  assert(tactix_online_configure_v9(
+  assert(tactix_online_configure(
              s, &program, 9001, TACTIX_ONLINE_RECONFIGURE_RESET) == 0);
   /* Configuration owns every nested array after this point. */
   clauses[0][0] = 999;
@@ -139,7 +139,7 @@ static void affine_v9_exact_row_boundary(void) {
          result.status == TACTIX_ONLINE_COMPLETED &&
          result.made_rule_progress);
   instance.owner_version = 0;
-  assert(tactix_online_configure_v9(
+  assert(tactix_online_configure(
              s, &program, 9002, TACTIX_ONLINE_RECONFIGURE_RESET) == -1);
   tactix_release(s);
   fclose(records);
@@ -152,9 +152,9 @@ static int hit_structured[MAX_RULES];
 static int enum_empty[MAX_RULES];
 static int progressed;
 
-static void drive_theory_v5(tactix *s, int id, const char *name) {
-  tactix_online_step_v5 step;
-  tactix_online_program_v5 program;
+static void drive_theory(tactix *s, int id, const char *name) {
+  tactix_online_step step;
+  tactix_online_program program;
   tactix_online_result result;
   tactix_online_gf3_affine_instance pair = {0, 1};
   int left[] = {1, -2}, right[] = {3, -4};
@@ -168,22 +168,22 @@ static void drive_theory_v5(tactix *s, int id, const char *name) {
          "the legacy canonical placeholder must not invent a typed request");
 
   memset(&step, 0, sizeof step);
-  step.base.base.base.base.step_id = 2000 + (uint64_t)id;
-  step.base.base.base.base.rule_id = id;
-  step.base.base.base.base.granularity = TACTIX_ONLINE_GRANULARITY_ONE;
-  step_once(&step.base.base.base.base);
+  step.step_id = 2000 + (uint64_t)id;
+  step.rule_id = id;
+  step.granularity = TACTIX_ONLINE_GRANULARITY_ONE;
+  step_once(&step);
   if (!strcmp(name, "Gf3AffineConsequence")) {
-    gf3_affine_consequence_parameters(&step.base.base.base.base.parameters);
+    gf3_affine_consequence_parameters(&step.parameters);
     step.gf3_affine_instances = &pair;
     step.gf3_affine_instance_count = 1;
   } else {
-    direct_csp_support_parameters(&step.base.base.base.base.parameters);
+    direct_csp_support_parameters(&step.parameters);
     step.direct_csp_support_instances = &support;
     step.direct_csp_support_instance_count = 1;
   }
-  program = (tactix_online_program_v5){
+  program = (tactix_online_program){
       &step, 1, TACTIX_ONLINE_REPEAT_ONCE, 1};
-  assert(tactix_online_configure_v5(s, &program, step.base.base.base.base.step_id,
+  assert(tactix_online_configure(s, &program, step.step_id,
                                     TACTIX_ONLINE_RECONFIGURE_RESET) == 0);
   assert(tactix_online_advance(s, &result) == 0);
   assert(result.status != TACTIX_ONLINE_INVALID_REQUEST);
@@ -191,7 +191,7 @@ static void drive_theory_v5(tactix *s, int id, const char *name) {
   progressed += result.made_rule_progress;
 }
 
-static void drive_cardinality_v17(tactix *s, int id) {
+static void drive_cardinality(tactix *s, int id) {
   uint64_t scalar = 0;
   assert(tactix_rule_instances(s, id, &scalar, 1) == 1 &&
          scalar == TACTIX_INSTANCE_CANONICAL);
@@ -201,7 +201,7 @@ static void drive_cardinality_v17(tactix *s, int id) {
   const tactix_online_cardinality_search_bound bounds[] = {
       {first, 2, 1, 1}, {second, 2, 1, 1}, {third, 2, 1, 1}};
   const tactix_online_cardinality_search_instance instance = {bounds, 3};
-  tactix_online_step_v17 step;
+  tactix_online_step step;
   memset(&step, 0, sizeof step);
   tactix_online_step *base = (tactix_online_step *)&step;
   base->step_id = 3500;
@@ -219,9 +219,9 @@ static void drive_cardinality_v17(tactix *s, int id) {
           1000000, 1024, 100000};
   step.cardinality_search_instances = &instance;
   step.cardinality_search_instance_count = 1;
-  const tactix_online_program_v17 program = {
+  const tactix_online_program program = {
       &step, 1, TACTIX_ONLINE_REPEAT_ONCE, 1};
-  assert(tactix_online_configure_v17(
+  assert(tactix_online_configure(
              s, &program, 3500, TACTIX_ONLINE_RECONFIGURE_RESET) == 0);
   tactix_online_result result;
   assert(tactix_online_advance(s, &result) == 0);
@@ -236,12 +236,12 @@ static void drive(tactix *s, int id) {
   uint64_t insts[NINST];
   const char *name = tactix_rule_name(id);
   if (!strcmp(name, "CardinalitySearch")) {
-    drive_cardinality_v17(s, id);
+    drive_cardinality(s, id);
     return;
   }
   if (!strcmp(name, "Gf3AffineConsequence") ||
       !strcmp(name, "DirectCspSupport")) {
-    drive_theory_v5(s, id, name);
+    drive_theory(s, id, name);
     return;
   }
   if (!strcmp(name, "Gf3GaussianConsequence")) {
@@ -347,10 +347,9 @@ int main(void) {
   const int n = tactix_rule_count();
   int id, reached = 0, payload = 0, structured = 0;
   assert(n <= MAX_RULES);
-  affine_v9_exact_row_boundary();
+  affine_exact_row_boundary();
 
   for (id = 0; id < n; id++) {
-    if (id == 39) continue; // Retired stable slot.
     /* a fresh solver per entry: a shared one lets an earlier rule's effect
        make a later guard false, so the run reads green over less */
     tactix *s = prepare(id);
@@ -380,7 +379,7 @@ int main(void) {
                               : hit_payload[id] ? "PAYLOAD" : "CANON  ",
            enum_empty[id] ? "  (enumeration empty here)" : "");
 
-  assert(reached == n - 1 &&
+  assert(reached == n &&
          "every registry entry must have its public action contract checked");
   assert(progressed > 0 &&
          "not one application made progress, so this run pinned the return "

@@ -68,8 +68,8 @@ if head -c 20 "$tmp/automatic.proof" | grep -q 'pseudo-Boolean'; then
   exit 1
 fi
 
-# PBP is textual already: the legacy transport modifier must not change an
-# explicit --pbp stream.
+# PBP is textual already: --no-binary must not change an explicit --pbp
+# stream.
 set +e
 "$solver" --pbp --no-binary "$tmp/input.cnf" "$tmp/no-binary.pbp" \
   > "$tmp/no-binary.out" 2>&1

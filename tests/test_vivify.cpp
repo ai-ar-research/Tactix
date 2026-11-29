@@ -88,7 +88,6 @@ TEST(test_terminal_dispatch) {
   }
   { // no strict shrink: a redundant independently-implied candidate dies
     Kernel k;
-    k.vivify_reuse = false;
     kernel_reserve_vars(k, 4);
     const Ref candidate = add_external_clause(k, {1, 2, 3}, true, 2);
     kernel_add_binary_clause(k, internalize(1), internalize(-4));
@@ -98,7 +97,6 @@ TEST(test_terminal_dispatch) {
   }
   { // the same implication graph without redundant reasons is asymmetric
     Kernel k;
-    k.vivify_reuse = false;
     kernel_reserve_vars(k, 4);
     const Ref candidate = add_external_clause(k, {1, 2, 3});
     kernel_add_binary_clause(k, internalize(1), internalize(-4));
@@ -108,7 +106,6 @@ TEST(test_terminal_dispatch) {
   }
   { // a redundant antecedent forbids the asymmetric deletion: explicit no-op
     Kernel k;
-    k.vivify_reuse = false;
     kernel_reserve_vars(k, 4);
     const Ref candidate = add_external_clause(k, {1, 2, 3});
     kernel_add_binary_clause(k, internalize(1), internalize(-4));
@@ -118,7 +115,6 @@ TEST(test_terminal_dispatch) {
   }
   { // reversing the final assumption conflicts and removes that literal
     Kernel k;
-    k.vivify_reuse = false;
     kernel_reserve_vars(k, 4);
     const Ref candidate = add_external_clause(k, {1, 2, 3});
     kernel_add_binary_clause(k, internalize(-3), internalize(4));
@@ -128,7 +124,6 @@ TEST(test_terminal_dispatch) {
   }
   { // with no consequence the reversed final assumption is a terminal no-op
     Kernel k;
-    k.vivify_reuse = false;
     kernel_reserve_vars(k, 3);
     const Ref candidate = add_external_clause(k, {1, 2, 3});
     assert(vivify_try(k, candidate) == ApplyResult::NoOp);
@@ -205,8 +200,7 @@ TEST(test_leftover_priority) {
   assert(cands.size() == 3 && cands[0] == refs[2]);
 }
 
-// Candidates sharing a leading literal reuse the probe assumption; with
-// reuse off every candidate returns to the root instead.
+// Candidates sharing a leading literal reuse the probe assumption.
 TEST(test_trail_reuse) {
   Kernel k = kernel_with_vars(8);
   // a shared head, so the global literal order puts 1 and 2 first in all three
@@ -218,15 +212,7 @@ TEST(test_trail_reuse) {
   shared_head(k);
   assert(vivify_apply(k) == ApplyResult::NoOp); // nothing to derive here
   assert(k.stats.vivify_reused > 0);            // but the prefix was shared
-  const uint64_t on = k.stats.vivify_reused;
-
-  Kernel k2 = kernel_with_vars(8);
-  k2.vivify_reuse = false;
-  shared_head(k2);
-  assert(vivify_apply(k2) == ApplyResult::NoOp);
-  assert(k2.stats.vivify_reused == 0); // the off arm returns to the root
-  assert(on > 0 && k2.stats.vivify_probes > k.stats.vivify_probes);
-  assert(k.level == 0 && k2.level == 0 && !k.conflict_valid); // root is clean
+  assert(k.level == 0 && !k.conflict_valid);    // root is clean
 }
 
 // Kissat shortens a large Vivify candidate in place: same Ref, same
@@ -274,7 +260,6 @@ TEST(test_large_learned_retry_advice) {
   }
   // Large reverse-last instantiation has selective removed-literal advice.
   Kernel k;
-  k.vivify_reuse = false;
   kernel_reserve_vars(k, 5);
   const Ref ref = add_external_clause(k, {1, 2, 3, 4});
   kernel_add_binary_clause(k, internalize(-4), internalize(5));
@@ -343,7 +328,6 @@ TEST(test_replacement_watch_invariant_backtracks_below_false_pair) {
 // order, retains the first size-2 assumption levels and poses watches there.
 TEST(test_large_instantiation_retains_candidate_pose) {
   Kernel k;
-  k.vivify_reuse = false;
   kernel_reserve_vars(k, 5);
   const Ref candidate = add_external_clause(k, {1, 2, 3, 4});
   kernel_add_binary_clause(k, internalize(-4), internalize(5));
@@ -618,7 +602,7 @@ TEST(test_termination_poll) {
 TEST(test_typed_parameters) {
   Kernel kernel;
   const VivifyParameters defaults = VivifyParameters::from_kernel(kernel);
-  assert(defaults.scope == 0 && defaults.reuse && !defaults.flush);
+  assert(defaults.scope == 0 && !defaults.flush);
   assert(defaults.irredundant_sort_ratio == 10 && defaults.valid());
   assert(!vivify_skip_global_order(109, 10, defaults));
   assert(vivify_skip_global_order(110, 10, defaults));
@@ -627,15 +611,15 @@ TEST(test_typed_parameters) {
   assert(!vivify_skip_global_order(5, 2, ratio));
   assert(vivify_skip_global_order(6, 2, ratio));
 
-  const VivifyParameters posed{5, false, true, 3};
+  const VivifyParameters posed{5, true, 3};
   {
     strategy::ScopedVivifyParameters scope(kernel, posed);
     assert(VivifyParameters::from_kernel(kernel).scope == 5);
-    assert(!kernel.vivify_reuse && kernel.vivify_flush);
+    assert(kernel.vivify_flush);
     assert(kernel.vivify_irredundant_sort_ratio == 3);
   }
   const VivifyParameters restored = VivifyParameters::from_kernel(kernel);
-  assert(restored.scope == defaults.scope && restored.reuse == defaults.reuse);
+  assert(restored.scope == defaults.scope);
   assert(restored.flush == defaults.flush);
   assert(restored.irredundant_sort_ratio == defaults.irredundant_sort_ratio);
 

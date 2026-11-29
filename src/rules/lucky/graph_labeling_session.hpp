@@ -26,7 +26,7 @@ public:
   // DefaultPolicy's per-invocation Window allowance; zero imposes no slice.
   uint64_t recommended_continuation_work() const;
   void clear();
-  // The typed result of the last public Lucky 26/27 application: its public
+  // The typed result of the last public Lucky 25/26 application: its public
   // observation (null before one).
   void record_public_result(const GraphLabelingAuthenticationResult &,
                             const GraphLabelingSliceResult &);

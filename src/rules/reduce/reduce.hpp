@@ -30,8 +30,8 @@ inline bool reduce_protects_by_recency(uint32_t glue, uint32_t used,
 void reduce_candidates(Kernel &, std::vector<Ref> &out, bool measure = false,
                        bool policy_protection = true);
 
-// Additive v2 semantic payload: the high bit selects one arena-clause snapshot.
-// The frozen v1 surface continues to enumerate only ranked victim counts.
+// Semantic payload: the high bit selects one arena-clause snapshot. The
+// ranked surface enumerates only victim counts.
 constexpr uint64_t REDUCE_CLAUSE_INSTANCE = uint64_t{1} << 63;
 
 // Recompute one mode's tiers from the used-glue quantiles (kissat 4.0 tiers.c).

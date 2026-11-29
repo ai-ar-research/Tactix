@@ -26,7 +26,6 @@ static void install_inprocess_profiles(strategy *t) {
       {"BCE", TACTIX_ONLINE_PARAMETERS_BCE},
       {"HyperTernaryRes", TACTIX_ONLINE_PARAMETERS_TERNARY},
       {"Factor", TACTIX_ONLINE_PARAMETERS_FACTOR},
-      {"TransitiveReduce", TACTIX_ONLINE_PARAMETERS_TRANSITIVE},
       {"Substitute", TACTIX_ONLINE_PARAMETERS_SUBSTITUTE},
       {"Vivify", TACTIX_ONLINE_PARAMETERS_VIVIFY},
   };
@@ -182,12 +181,12 @@ static int online_step(strategy *t, int rule, const tactix_online_parameters *pa
                        int *complete) {
   tactix_work_settings work;
   tactix_read_work_settings(t->s, &work);
-  tactix_online_step_v2 step = ds_online_step(rule, parameters);
-  step.base.rule_budget_mode = work.bounded || work.budget ? TACTIX_ONLINE_RULE_BUDGET_BOUNDED
+  tactix_online_step step = ds_online_step(rule, parameters);
+  step.rule_budget_mode = work.bounded || work.budget ? TACTIX_ONLINE_RULE_BUDGET_BOUNDED
                                                            : TACTIX_ONLINE_RULE_BUDGET_UNLIMITED;
-  step.base.rule_budget = work.budget;
-  step.base.touch_filter_mode = setting_mode(tactix_config(t->s, TACTIX_CFG_TOUCH_FILTER));
-  step.base.likely_kept_redundant_mode =
+  step.rule_budget = work.budget;
+  step.touch_filter_mode = setting_mode(tactix_config(t->s, TACTIX_CFG_TOUCH_FILTER));
+  step.likely_kept_redundant_mode =
       setting_mode(tactix_config(t->s, TACTIX_CFG_LIKELY_KEPT_REDUNDANT));
   tactix_online_result result;
   if (ds_online_run(t, &step, &result)) return ds_unported(t, "refused online slot step");

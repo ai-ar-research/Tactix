@@ -18,8 +18,7 @@ enum class RuleTier { Micro, Macro, Inprocess };
 
 // ActionKind (plan §4): a proof rule (non-trivial effect on σ, proof
 // obligation, calculus entry) or a policy operation (H-only guidance). One
-// append-only id space; metadata only, exposed as tactix_action_kind /
-// TACTIX_ACTION_*. Values are frozen (C ABI).
+// id space; metadata only, exposed as tactix_action_kind / TACTIX_ACTION_*.
 enum class ActionKind { ProofRule = 0, PolicyOp = 1 };
 
 enum class ApplyResult {
@@ -118,7 +117,7 @@ struct RuleVTable {
   // rejects anything else.
   uint32_t (*instances)(Kernel &, uint64_t *out, uint32_t cap) = nullptr;
   ApplyResult (*apply_instance)(Kernel &, uint64_t inst) = nullptr;
-  // Additive v2 surface with finer semantic instances.
+  // Finer semantic instances.
   uint32_t (*semantic_instances)(Kernel &, uint64_t *out,
                                  uint32_t cap) = nullptr;
   ApplyResult (*apply_semantic_instance)(Kernel &, uint64_t inst) = nullptr;
@@ -132,8 +131,6 @@ struct RuleVTable {
   bool (*startup_instance)(uint64_t) = nullptr;
   // Explicit capability for DefaultPolicy's registry-driven append.
   bool default_inprocess = true;
-  // Frozen registry holes are observable but cannot be selected or dispatched.
-  bool retired = false;
 };
 
 // --- rule-dispatch timing (diagnostic) ---
