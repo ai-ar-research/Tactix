@@ -17,9 +17,9 @@ Each example is a client of [`include/tactix.h`](../include/tactix.h) alone.
 The last three recognize their structure from literal roles alone, so renamed
 variables, flipped signs and reordered clauses do not change the result. They
 pass the recognized premises to a startup action, which validates them against
-the input and writes a pseudo-Boolean refutation; any other input is solved as
-by `tactix`. Each takes `CNF [PROOF]`, and its header records the measured
-results:
+the input and writes a pseudo-Boolean refutation. Their fallback calls the
+library strategy with CLI-style startup and gate settings. Each takes
+`CNF [PROOF]`. The baseline in the table is the `tactix` CLI binary.
 
 | Strategy | Family | Verified (strategy / `tactix`) |
 |---|---|---|

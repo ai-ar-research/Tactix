@@ -1,13 +1,19 @@
 # Write a strategy
 
-A Tactix strategy decides which rules to run and when. You can control the
-solver at several levels.
+A Tactix strategy decides which rules to run and when. It works on a partial
+assignment. A decision guesses a value and opens a new decision level.
+Propagation adds values forced by the clauses under that assignment. Level
+0 is the *root*, where no guesses are active. Conflict-driven clause
+learning (CDCL) learns a clause from a contradiction and uses it to resume
+at an earlier level.
+
+You can control the solver at several levels.
 
 - [Customize the opening](#customize-the-opening) by running your own rules
   at the root (decision level 0), then using `tactix_solve` to finish.
 - [Interleave inprocessing with CDCL](#interleave-inprocessing-with-cdcl) by
-  running built-in conflict-driven clause learning in episodes and doing
-  your own simplification between them.
+  running built-in search in episodes and doing your own simplification
+  between them.
 - [Drive search rule by rule](#schedule-search-and-root-work) to choose
   decisions, propagation, conflict analysis, restarts and root work yourself.
 
@@ -29,6 +35,17 @@ result = cruxmiter_run(&program, solver, NULL, NULL, stdout);
 if (result == CRUXMITER_HANDOFF) result = tactix_solve(solver);
 ```
 
+The handoff continues with the current formula and the default strategy's
+remaining eligible work. Original-input refutations have their own window.
+An ordinary rule application such as `Congruence` closes that window, so do
+original-input checks first when they are part of your experiment.
+
+Cruxmiter enables `TACTIX_GUIDANCE_NATIVE` before running its opening. This
+updates the built-in branching queue and scores as public rules fix, retire
+or introduce variables. The handoff also works with the default publication
+mode. Set native publication before the opening when you want those same
+updates. See the [guidance contract](../include/tactix.h#L359-L375).
+
 For a different opening, the [pigeonhole strategy](../examples/php_er_policy.cpp)
 uses [extension variables and local queries](extended-resolution.md) before
 handing off.
@@ -38,7 +55,12 @@ handing off.
 Use `tactix_cdcl_run` when you want built-in search with your own
 inprocessing schedule. A return of `0` leaves the solver at a propagated
 root. Choose which simplification rules to run there, then start the next
-episode. Learned clauses and search schedules carry over.
+episode. Learned clauses and search schedules carry over. An episode starts
+at search. Startup refutations, preprocessing and simplification between
+episodes are up to your strategy. Scheduled episode restarts return all the
+way to the root, while `tactix_solve` can reuse part of the assignment.
+To measure what your inprocessing adds, compare matching episode loops
+with and without that work.
 
 This example tries `Vivify` at each return to the root, including when the
 episode reaches the 100-conflict cap. A restart or due inprocessing pass
@@ -80,16 +102,27 @@ Use `tactix_rules_applicable` to find legal rules for the current state and
 choose what to run next.
 
 - If a conflict is pending, run `ConflictAnalysis` to learn a clause and
-  backjump, or to conclude UNSAT at the root.
-- If there is no pending conflict, run `Propagate` to a fixpoint before
-  using `Decide` again. Propagation can record the next conflict.
-- A full `Restart` keeps level 0. A partial `Restart` instance keeps the
-  trail through a positive decision level so search can continue there.
+  backtrack to an earlier level, or to conclude UNSAT at the root.
+- If propagation is pending, one ordinary `Propagate` call follows forced
+  literals until it reaches a fixpoint or detects a conflict. A return of
+  `2` means analyze the recorded conflict. A root contradiction can return
+  `20` directly.
+- At the fixpoint, choose a value for an unassigned variable with `Decide`.
+  The API can accept a decision while propagation is pending, so enforce
+  this order yourself to reproduce the usual CDCL loop.
+- `tactix_apply` on `Restart` performs a full restart to level 0. An explicit
+  payload `k` keeps levels 0 through `k`, inclusive, and clears assignments
+  above them. Both preserve learned clauses. A restart may leave propagation
+  to do, so check for pending work before the next decision or root pass.
   See the [restart payload contract](../include/tactix.h#L11-L18).
 - Run root-only simplification and `Walk` at level 0. After a full restart,
   propagate pending units and check rule applicability before doing root
   work. Startup refutations have tighter preconditions and need the
   original input. See [startup refutations](extended-resolution.md#startup-refutations).
+
+For example, try `x1 = true` in `(¬x1 ∨ x2) ∧ (¬x1 ∨ ¬x2)`. Propagation
+would have to make `x2` both true and false. Conflict analysis learns
+`¬x1` and returns to the root. Search can continue with `x1 = false`.
 
 ## Run the teaching examples
 
