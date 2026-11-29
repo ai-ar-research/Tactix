@@ -311,6 +311,8 @@ class RecheckPreparation(unittest.TestCase):
         if not frozen.exists():
             self.skipTest('frozen Tier D baseline is not available')
         instances = json.loads(frozen.read_text())['instances'][:3]
+        if not all((REPO / 'benchmarks/cache' / r['rel']).is_file() for r in instances):
+            self.skipTest('the Tier D recheck inputs are not in benchmarks/cache')
         commit = subprocess.check_output(['git', '-C', str(REPO), 'rev-parse', 'HEAD'],
                                          text=True).strip()
         with tempfile.TemporaryDirectory() as directory:
