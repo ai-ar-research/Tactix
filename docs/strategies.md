@@ -124,5 +124,14 @@ target_link_libraries(my-strategy PRIVATE tactix_lib)
 
 Build it with `cmake --build --preset release --target my-strategy`.
 For a separate project, use the [installed C package](c-api.md). Check your
-strategy's answers with the [model](cli.md#check-a-model) and
-[proof](cli.md#check-a-proof) checkers.
+strategy's answers against the original CNF with the
+[model](cli.md#check-a-model) and [proof](cli.md#check-a-proof) checkers.
+
+A rule's applicability guard tests whether it can run in the current state.
+The rule can still decline a particular request or make no progress. For an
+ordinary C session, Tactix reconstructs the original-variable assignment on
+SAT. Use the independent model checker to validate that assignment. A proof
+attached before reasoning records supported proof-producing steps, and the
+checker establishes that the resulting certificate refutes the input. Some
+rules have additional guards or certificate requirements. Check the rule's
+entry in [`tactix.h`](../include/tactix.h) when you use a specialized action.

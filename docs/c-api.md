@@ -49,8 +49,10 @@ with the same compiler toolchain used to build Tactix and set
 
 Input uses signed DIMACS literals, with zero ending each clause.
 Finish adding clauses before calling status, rule enumeration or solve.
-Use `tactix_read_dimacs` to load a complete formula from a stream and
-`tactix_proof` to attach a proof before reading or reasoning over the input.
+Use `tactix_read_dimacs` to load a complete formula from a stream. To record
+a proof, call `tactix_proof` before `tactix_read_dimacs` or the first reasoning
+operation. A late or duplicate attachment returns `-1`. Check that return value
+before solving.
 See [`tactix.h`](../include/tactix.h) for parameter types, return values and
 state requirements. To add clauses or change assumptions between solves, use
 [IPASIR](incremental.md).

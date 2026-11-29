@@ -32,9 +32,13 @@ false. Use `-q` to hide most of the `c` comment lines.
 | `s UNSATISFIABLE` | 20 | The formula is unsatisfiable. |
 | `s UNKNOWN` | 0 | The run stopped without an answer. |
 
+A frontend error, such as an invalid input file, can also print `s UNKNOWN`
+and exit with code 1. Look at stderr for the cause. See
+[reproducing a run](reference/experiments.md#time-limits) for wall-clock limits.
+
 ## Check a model
 
-Pass the original CNF and the saved solver output to the model checker.
+Pass the original CNF and the saved solver output to the [model checker](../tools/fuzz/checkmodel).
 
 ```sh
 python3 tools/fuzz/checkmodel "$cnf/random3sat-sat.cnf" sat.out
@@ -75,10 +79,9 @@ A checked proof prints `s VERIFIED UNSAT` and exits 0.
   The [proof oracle](../tools/bench/proof_oracle.py) detects the proof format
   and uses VeriPB and CakePB for PBP, or drat-trim and CakeLPR or dsr-trim
   and Trestle for DSR.
-- A startup counting refutation can require PBP. With `--dsr`, Tactix then
-  solves the original CNF again with that refutation disabled and reports
-  the second run on `c follow-on` lines. If interrupted during the second
-  solve, it reports `s UNKNOWN`.
+- A startup counting refutation can require PBP. With `--dsr`, a second
+  solve produces the DSR certificate. See the [checking pipeline and
+  follow-on behavior](reference/proofs.md).
 - Try a native DSR proof and its checker with the
   [pigeonhole fixture](../examples/cnf/README.md#try-them).
 

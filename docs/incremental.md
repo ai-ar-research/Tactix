@@ -52,7 +52,9 @@ The program prints one UNSAT line and one SAT line. `ipasir_solve` returns
 `20` for UNSAT, `10` for SAT and `0` when it returns no answer. Read failed
 assumptions after UNSAT and model values after SAT, before changing the input
 or solving again. Assumptions are consumed by each solve, so the second query
-adds `-1` again. Clauses remain in the session.
+adds `-1` again. Clauses remain in the session. In the first query, removing
+either assumption makes the formula satisfiable, so both are needed in a
+sound failed-assumption core. Other queries can have multiple valid cores.
 
 ## Tactix extensions
 
@@ -65,6 +67,21 @@ operations. The client examples show how each operation fits into a session.
 | Shrink an UNSAT core | Use `tactix_ipasir_minimize_core` for certified deletion probes, with a probe budget and optional fixed assumptions. The result reports whether the core is subset-minimal. [Contract](../include/tactix_ipasir.h#L37-L65) · [Core minimization client](../tests/test_ipasir_minimize.c) |
 | Choose a strategy for a query | Select a built-in name with `tactix_ipasir_set_strategy_name` or install a callback with `tactix_ipasir_set_strategy`. For manual control, use `tactix_ipasir_begin`, `tactix_ipasir_next` and `tactix_ipasir_finish` with the borrowed rule API view. [Contract](../include/tactix_ipasir.h#L74) · [Named strategy client](../tests/test_ipasir_cruxmiter.c) · [Programmable client](../tests/test_ipasir_programmable.c) |
 | Simplify under assumptions | Set `tactix_ipasir_set_backtrackable_inprocessing(solver, 1)` to try one reversible simplification after propagating the assumptions. Custom strategies can call `BacktrackableSubsume`, `BacktrackableStrengthen` or `BacktrackableEliminate`. Backtracking past the supporting assignments restores affected clauses. [Contract](../include/tactix_ipasir.h#L88-L92) · [Reversible inprocessing client](../tests/test_ipasir_programmable.c) |
+
+### Check a saved query
+
+Let `prefix` be the path returned by `tactix_ipasir_result_bundle` on an owned
+result. The file `prefix.cnf` contains the permanent clauses at that query
+and all its assumptions as unit clauses. Check a SAT result with
+`tools/fuzz/checkmodel` and `prefix.model`. For UNSAT, give the CNF and
+`prefix.proof` to the [proof checker](cli.md#check-a-proof).
+
+When Tactix publishes a smaller core with its own evidence, check
+`prefix-core.cnf` against `prefix-core.proof`. That CNF contains the
+permanent clauses and only the certified core assumptions as units.
+The JSON manifest records member hashes and a separate hash of the exact
+permanent clause stream. Use the [input-hash contract](../include/tactix_ipasir.h#L33-L36)
+if you need to compare that hash with the clauses supplied by your client.
 
 See the [Python API](../python/README.md) for the same session workflow in
 Python.
