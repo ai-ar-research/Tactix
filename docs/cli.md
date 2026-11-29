@@ -1,132 +1,87 @@
-# Running Tactix
+# Run Tactix
 
-## Build
-
-Tactix needs a C++20 compiler (GCC 13+, Clang 18+ or Apple Clang 15+),
-CMake 3.25+ and zlib.
+From the repository root, build the solver and generate the example formulas.
+You need CMake 3.25+, a C++20 toolchain (GCC 13+, Clang 18+ or Apple Clang 15+),
+zlib development headers and Python 3.9+ for the example and checking scripts.
 
 ```sh
-git clone https://github.com/ai-ar-research/Tactix.git
-cd Tactix
 cmake --preset release
-cmake --build --preset release --parallel 8
+cmake --build --preset release --parallel 8 --target tactix example_cnfs
+cnf=build/release/examples/cnf
 ```
 
-This builds the solver, `build/release/tactix`, and the example strategies in
-`build/release/examples/`. Set `--parallel` to the number of build jobs your
-machine can run.
-
-## Solve a formula
+## Solve a SAT and an UNSAT formula
 
 ```sh
-build/release/tactix formula.cnf
+build/release/tactix "$cnf/random3sat-sat.cnf" > sat.out
+echo "$?"                             # 10
+sed -n '/^[sv] /p' sat.out             # s SATISFIABLE, followed by v lines
+
+build/release/tactix "$cnf/tseitin-40.cnf"
+echo "$?"                             # 20
 ```
 
-The input is DIMACS CNF; `.gz` and `.xz` files are decompressed on the fly. The
-answer follows the SAT Competition format:
+Tactix reads DIMACS CNF and accepts `.gz` and `.xz` inputs. The `s` line gives
+the status. On SAT, the `v` lines list signed DIMACS literals, ending with
+`0`. A positive literal sets its variable true and a negative one sets it
+false. Use `-q` to hide most of the `c` comment lines.
 
-| Output | Exit code | Meaning |
-|---|---|---|
-| `s SATISFIABLE`, then `v` lines | 10 | satisfiable; the `v` lines give a satisfying assignment |
-| `s UNSATISFIABLE` | 20 | unsatisfiable |
-| `s UNKNOWN` | 0 | stopped before an answer |
+| Status line | Exit code | Meaning |
+| --- | ---: | --- |
+| `s SATISFIABLE` | 10 | A satisfying assignment was found. |
+| `s UNSATISFIABLE` | 20 | The formula is unsatisfiable. |
+| `s UNKNOWN` | 0 | The run stopped without an answer. |
 
-Lines starting with `c` are statistics; `-q` hides most of them. Tactix has no
-time limit of its own: `timeout 600 build/release/tactix ...` stops it with
-`s UNKNOWN`.
+## Check a model
 
-Two techniques that introduce new variables are on by default:
-
-- **FX** (XOR/ITE factoring) replaces clause pairs that share a remainder and
-  differ by an XOR or if-then-else pattern over two literals with one clause
-  over a fresh variable defined as that gate.
-- **ER** (extended resolution) looks for pairs of learned clauses `h1 ∨ T` and
-  `h2 ∨ T` that share a tail `T`. When the same heads recur across several
-  tails, it defines a fresh variable `z ↔ ¬h1 ∨ ¬h2` and replaces each pair by
-  the single clause `¬z ∨ T`.
-
-Set `TACTIX_FACTOR_FX=0` in the environment to turn FX off, and pass
-`--er=off` to turn ER off (`--er` publishes definitions eagerly instead).
-[extended-resolution.md](extended-resolution.md) explains both.
-`tactix --help` lists every option.
-
-## Write a proof
-
-To get a proof when the answer is UNSAT, give a second file name:
+Pass the original CNF and the saved solver output to the model checker.
 
 ```sh
-build/release/tactix formula.cnf proof
+python3 tools/fuzz/checkmodel "$cnf/random3sat-sat.cnf" sat.out
 ```
 
-By default Tactix writes the proof in binary DSR, a clausal format that extends
-DRAT with substitution redundancy so that steps such as symmetry breaking can be
-checked too. Some of Tactix's reasoning is much more compact in pseudo-Boolean
-form, so in three cases it switches, once and for the rest of the run, to PBP,
-the proof format of the VeriPB checker: when a startup algebraic argument
-refutes the formula, when parity reasoning has already cost 10 MB of DSR, or
-when a step has no DSR form. A `c proof-route` line tells you which format you
-got, for example `c proof-route dsr-cake_lpr`.
+A valid assignment prints a line beginning with `checkmodel: OK` and exits 0.
 
-You can also fix the format: `--pbp` always writes PBP and `--dsr` always writes
-DSR, and `--no-binary` writes DSR as text. One case needs care. A startup
-counting refutation has no practical DSR form, so under `--dsr` Tactix solves
-the original formula a second time without it and writes the DSR proof from
-that run, reporting it on `c follow-on` lines. If that second solve is
-interrupted, there is no answer.
+## Generate a proof
 
-Writing a proof never changes the search: Tactix takes exactly the same steps
-with no proof and in every format. The format only affects what is written, how
-long checking takes and, under `--dsr`, the time of the follow-on solve.
+Give the solver a second path to save a proof on UNSAT. This fixture takes
+the pseudo-Boolean proof route.
+
+```sh
+build/release/tactix "$cnf/tseitin-40.cnf" tseitin.proof
+echo "$?"                             # 20
+```
+
+Look for `s UNSATISFIABLE` and `c proof-route pbp` in the output.
 
 ## Check a proof
 
-Checking needs Python 3.9+ and external checkers. Build the checkers once into
-`tools/checkers/bin/`, then check a proof against the original formula:
+Set up the external checkers once on Linux x86-64. If you solve on another
+platform, copy the original CNF and proof to the machine running the checkers.
 
 ```sh
 tools/checkers/setup.sh
-python3 tools/bench/proof_oracle.py check formula.cnf proof   # s VERIFIED UNSAT
+python3 tools/bench/proof_oracle.py check "$cnf/tseitin-40.cnf" tseitin.proof
 ```
 
-The script detects the format. It checks PBP with VeriPB and CakePB, and DSR
-with drat-trim and CakeLPR or with dsr-trim and Trestle. `setup.sh` pins each
-checker's version and applies `tools/checkers/patches/`; the drat-trim patch
-finds RAT candidates by occurrence and produces the same LRAT as upstream.
+A checked proof prints `s VERIFIED UNSAT` and exits 0.
 
-The checkers need Linux x86-64 (VeriPB's binary and CakePB require it). To
-check a proof made on macOS, copy it and the original CNF to such a machine.
-The native `dsr-transport` helper, which converts DSR to DRAT, is built only on
-Linux; elsewhere a Python fallback converts. Conversion alone does not verify a
-proof.
+## Proof format reference
 
-## Check a satisfying assignment
+- Automatic mode starts with binary DSR and switches to pseudo-Boolean proof
+  (PBP) when needed. `--dsr` and `--pbp` fix the format. Add `--no-binary`
+  for text DSR.
+- The [setup script](../tools/checkers/setup.sh) installs pinned checkers.
+  The [proof oracle](../tools/bench/proof_oracle.py) detects the proof format
+  and uses VeriPB and CakePB for PBP, or drat-trim and CakeLPR or dsr-trim
+  and Trestle for DSR.
+- A startup counting refutation can require PBP. With `--dsr`, Tactix then
+  solves the original CNF again with that refutation disabled and reports
+  the second run on `c follow-on` lines. If interrupted during the second
+  solve, it reports `s UNKNOWN`.
+- Try a native DSR proof and its checker with the
+  [pigeonhole fixture](../examples/cnf/README.md#try-them).
 
-This needs no external checkers:
-
-```sh
-build/release/tactix formula.cnf > out.txt
-python3 tools/fuzz/checkmodel formula.cnf out.txt
-```
-
-A build with tests enabled writes three small formulas to
-`build/release/examples/cnf/`; [`examples/cnf/`](../examples/cnf/) lists their
-expected answers and how to generate them without a build.
-
-## Run a set of formulas
-
-```sh
-for f in my-formulas/*.cnf; do
-  timeout 600 build/release/tactix -q "$f" proof > out.txt
-  case $? in
-    10) python3 tools/fuzz/checkmodel "$f" out.txt ;;
-    20) python3 tools/bench/proof_oracle.py check "$f" proof ;;
-    *)  echo "$f: no answer" ;;
-  esac
-done
-```
-
-## Other strategies
-
-The example strategies in `build/release/examples/` run the same way but read
-uncompressed DIMACS only. [strategies.md](strategies.md) shows how to write
-your own.
+Run `build/release/tactix --help` for options. See
+[advanced techniques](extended-resolution.md) for the ER and XOR/ITE
+factoring switches.

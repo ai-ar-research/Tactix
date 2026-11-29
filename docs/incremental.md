@@ -1,73 +1,70 @@
-# Incremental solving
+# Reuse a solver across queries with IPASIR
 
-Tactix implements the standard [IPASIR](../include/ipasir.h) interface, so a
-program written for another incremental solver can use it directly: add
-clauses, solve under assumptions, read the model or the failed assumptions, and
-repeat. The solver keeps its learned clauses and heuristic state from one query
-to the next. [`tactix_ipasir.h`](../include/tactix_ipasir.h) adds what a
-standard IPASIR solver does not offer: certified results, core minimization,
-your own strategy for each query, and simplification under assumptions.
+Use [`ipasir.h`](../include/ipasir.h) to add permanent clauses and solve
+the same formula repeatedly under temporary assumptions. Save this program
+as `queries.c`. Both queries use the clause `(x1 ∨ x2)`.
 
 ```c
-#include "tactix_ipasir.h"
+#include "ipasir.h"
+#include <stdio.h>
 
-void *s = ipasir_init();
-ipasir_add(s, 1); ipasir_add(s, 2); ipasir_add(s, 0);      /* clause (1 ∨ 2) */
-ipasir_assume(s, -1);
-int r = ipasir_solve(s);                                   /* 10 SAT, 20 UNSAT */
-ipasir_release(s);
+int main(void) {
+    void *solver = ipasir_init();
+    if (!solver)
+        return 1;
+
+    ipasir_add(solver, 1);
+    ipasir_add(solver, 2);
+    ipasir_add(solver, 0);
+
+    ipasir_assume(solver, -1);
+    ipasir_assume(solver, -2);
+    if (ipasir_solve(solver) != 20 || !ipasir_failed(solver, -2)) {
+        ipasir_release(solver);
+        return 1;
+    }
+    puts("UNSAT under -1 and -2; -2 is a failed assumption");
+
+    ipasir_assume(solver, -1);
+    if (ipasir_solve(solver) != 10 || ipasir_val(solver, 2) != 2) {
+        ipasir_release(solver);
+        return 1;
+    }
+    puts("SAT under -1; x2 is true");
+
+    ipasir_release(solver);
+    return 0;
+}
 ```
 
-## Certified results
+Enable the optional shared library and link the client. The following
+commands use a separate release build directory and set the runtime library
+path on Linux.
 
-Every SAT or UNSAT answer is checkable, as in ordinary solving.
-`tactix_ipasir_result_acquire` hands you an immutable result. It holds the
-status, the model or the failed assumptions, a core of assumption literals, and
-the files with the model or the proof. The result stays valid after later
-queries, after input changes, and after the session itself is released, so a
-program can keep the evidence for each answer. Release every result you
-acquire.
+```sh
+cmake --preset release -B build/ipasir -DTACTIX_BUILD_SHARED_IPASIR=ON
+cmake --build build/ipasir --parallel 8 --target tactix_shared
+cc -Iinclude -o queries queries.c -Lbuild/ipasir -ltactix_ipasir
+LD_LIBRARY_PATH="$PWD/build/ipasir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" ./queries
+```
 
-The cores are sound but not necessarily small. For a smaller one,
-`tactix_ipasir_minimize_core` shrinks an UNSAT core by deletion, solving each probe as
-its own certified query, and reports whether the result is subset-minimal.
-`tactix_ipasir_set_core_budget` and `tactix_ipasir_set_learn_budget` bound the
-work spent on cores and on exporting learned clauses.
+The program prints one UNSAT line and one SAT line. `ipasir_solve` returns
+`20` for UNSAT, `10` for SAT and `0` when it returns no answer. Read failed
+assumptions after UNSAT and model values after SAT, before changing the input
+or solving again. Assumptions are consumed by each solve, so the second query
+adds `-1` again. Clauses remain in the session.
 
-## Choosing the strategy for each query
+## Tactix extensions
 
-By default each query runs the built-in strategy. There are two ways to change
-that:
+Use [`tactix_ipasir.h`](../include/tactix_ipasir.h) for these optional
+operations. The client examples show how each operation fits into a session.
 
-- `tactix_ipasir_set_strategy_name` selects one of the strategies compiled into
-  the library: `"default"`, `"cruxmiter"`, `"chvatal"`, `"dpll"`,
-  `"cdcl-no-restarts"` or `"scripted-default"`.
-- `tactix_ipasir_set_strategy` installs your own callback. For each query it
-  receives a borrowed `tactix *` view of that query and drives it with the same
-  rule calls as an ordinary strategy ([c-api.md](c-api.md)), returning 0, 10
-  or 20.
+| Task | API and example |
+| --- | --- |
+| Keep evidence across queries | Acquire an immutable result with `tactix_ipasir_result_acquire`. Its model or core and certificate files survive later solves and session release until you release the handle. [Contract](../include/tactix_ipasir.h#L16-L36) · [Owned result client](../tests/test_ipasir_owned_result.c) |
+| Shrink an UNSAT core | Use `tactix_ipasir_minimize_core` for certified deletion probes, with a probe budget and optional fixed assumptions. The result reports whether the core is subset-minimal. [Contract](../include/tactix_ipasir.h#L37-L65) · [Core minimization client](../tests/test_ipasir_minimize.c) |
+| Choose a strategy for a query | Select a built-in name with `tactix_ipasir_set_strategy_name` or install a callback with `tactix_ipasir_set_strategy`. For manual control, use `tactix_ipasir_begin`, `tactix_ipasir_next` and `tactix_ipasir_finish` with the borrowed rule API view. [Contract](../include/tactix_ipasir.h#L74) · [Named strategy client](../tests/test_ipasir_cruxmiter.c) · [Programmable client](../tests/test_ipasir_programmable.c) |
+| Simplify under assumptions | Set `tactix_ipasir_set_backtrackable_inprocessing(solver, 1)` to try one reversible simplification after propagating the assumptions. Custom strategies can call `BacktrackableSubsume`, `BacktrackableStrengthen` or `BacktrackableEliminate`. Backtracking past the supporting assignments restores affected clauses. [Contract](../include/tactix_ipasir.h#L88-L92) · [Reversible inprocessing client](../tests/test_ipasir_programmable.c) |
 
-To drive one query step by step from outside a callback, call
-`tactix_ipasir_begin`. It returns the same view. Then use `tactix_ipasir_next`
-to see what the query needs next (assume, propagate, analyze, backtrack or
-restore), and `tactix_ipasir_finish` to submit an answer. The solver checks the
-answer before accepting it. `tactix_ipasir_set_default_option` configures the
-built-in strategy for a session, as `tactix_set_default_option` does for an
-ordinary one.
-
-## Simplifying under assumptions
-
-Ordinary inprocessing is unsafe under assumptions, because the next query may
-drop them. `tactix_ipasir_set_backtrackable_inprocessing(session, 1)` lets the
-solver simplify anyway, in a form it can undo. After propagating a query's
-assumptions, it tries one subsumption, strengthening or elimination step at that
-level. It puts the affected clauses back when it later backtracks below the
-assignments they relied on. A custom strategy can request the same steps itself
-as the rules `BacktrackableSubsume`, `BacktrackableStrengthen` and
-`BacktrackableEliminate`. Passing 0 turns the automatic attempt off.
-
-## From Python
-
-The [Python API](../python/README.md) wraps sessions, results, core
-minimization and custom strategies, and is the quickest way to experiment with
-them.
+See the [Python API](../python/README.md) for the same session workflow in
+Python.

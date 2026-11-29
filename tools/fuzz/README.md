@@ -176,7 +176,7 @@ other requirement. Retain the regrade output alongside the original result.
 ## Public-random strategy grammar
 
 The random qualification policy samples the strategy grammar defined for
-strategy authors in [`docs/strategies.md`](../../docs/strategies.md#1-general-scheduling-shape).
+strategy authors in [`docs/strategies.md`](../../docs/strategies.md#schedule-search-and-root-work).
 Applicability guards a grammar-selected terminal; it does not define the trace
 language or silently remove an action family.
 
