@@ -71,11 +71,10 @@ each one:
   `TACTIX_ANALYZE_TARGET_*`), and each rule's typed settings for online
   programs (`tactix_online_<rule>_parameters`, selected by
   `TACTIX_ONLINE_PARAMETERS_*`).
+- [`src/rules/registry.cpp`](../src/rules/registry.cpp) fixes the order of the
+rule ids.
 - [`include/tactix_ipasir.h`](../include/tactix_ipasir.h) has the incremental
   session, its query views and the switch for backtrackable inprocessing.
-
-[`src/rules/registry.cpp`](../src/rules/registry.cpp) fixes the order of the
-rule ids.
 
 | Group | Rules |
 |---|---|
