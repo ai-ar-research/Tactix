@@ -40,7 +40,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.environ.get("TACTIX_REPO_ROOT") or os.path.dirname(
     os.path.dirname(HERE))
 sys.path.insert(0, HERE)
-from generators import generate, parse_dimacs, write_dimacs  # noqa: E402
+from generators import case_seed, generate, parse_dimacs, write_dimacs  # noqa: E402
 from modelcheck import check_files  # noqa: E402
 from shrink import minimize  # noqa: E402
 # slurm.sh includes this shared parser in its immutable harness snapshot.
@@ -1118,7 +1118,7 @@ def cmd_run(args):
         nonlocal nfail, nchecked, proof_timeouts, done, stats_cases
         if stop.is_set():
             return
-        seed = args.seed + i
+        seed = case_seed(args.seed, i)
         name, nvars, clauses = generate(seed, i)
         # `{seed}` in the solver command becomes this case's seed, so a policy
         # whose schedule is seed-derived varies with the case instead of

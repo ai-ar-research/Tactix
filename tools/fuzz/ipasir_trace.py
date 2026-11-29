@@ -20,7 +20,9 @@ import sys
 ROOT = Path(__file__).resolve().parents[2]
 APPLICATION_FORMS = ('canonical', 'instance', 'semantic', 'online', 'structured')
 sys.path.insert(0,str(ROOT/'tools/bench'))
+sys.path.insert(0,str(Path(__file__).resolve().parent))
 from directory_scratch import remove_tree
+from generators import case_seed
 
 
 def structured_rule_modes():
@@ -607,7 +609,8 @@ def main():
     if args.shrink: cases.append(('shrink-source',args.shrink.read_text().splitlines()))
     elif args.corpus:
         cases += [(f'corpus-{f.stem}',f.read_text().splitlines()) for f in sorted(args.corpus.glob('*.trace'))]
-    cases += [(f'seed-{s}',generate(s,strategy=args.strategy,minimize=args.minimize)) for s in range(args.seed,args.seed+args.n)]
+    seeds = (case_seed(args.seed, i) for i in range(args.n))
+    cases += [(f'seed-{s}',generate(s,strategy=args.strategy,minimize=args.minimize)) for s in seeds]
     if not cases:p.error('select a nonempty corpus or seed range')
     total=Counter();failure=None
     for name, lines in cases:
