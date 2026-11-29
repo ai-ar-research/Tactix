@@ -59,6 +59,33 @@ You don't have to write a whole solver to get started. A common pattern is a
 short opening that exploits the structure of one family of formulas, followed
 by `tactix_solve` for the rest.
 
+### The rules
+
+At run time, `tactix_rule_count` and `tactix_rule_name` enumerate the rules,
+and `tactix_action_kind` says whether one is a proof rule or a policy operation,
+which only changes heuristic state. The public headers describe how to use
+each one:
+
+- [`include/tactix.h`](../include/tactix.h) has the rule calls, each rule's
+  named instances (`TACTIX_LUCKY_*`, `TACTIX_REPHASE_*`, `TACTIX_REORDER_*`,
+  `TACTIX_ANALYZE_TARGET_*`), and each rule's typed settings for online
+  programs (`tactix_online_<rule>_parameters`, selected by
+  `TACTIX_ONLINE_PARAMETERS_*`).
+- [`include/tactix_ipasir.h`](../include/tactix_ipasir.h) has the incremental
+  session, its query views and the switch for backtrackable inprocessing.
+
+[`src/rules/registry.cpp`](../src/rules/registry.cpp) fixes the order of the
+rule ids.
+
+| Group | Rules |
+|---|---|
+| Search, at any level | `Decide`, `Propagate`, `ConflictAnalysis` |
+| Search control | `Restart` (full or partial), `Reduce` (learned-clause deletion), `Rephase`, `Reorder`, `SwitchMode` (focused/stable) |
+| Inprocessing at the root | `BVE` (bounded variable elimination), `BCE` and `CCE` (blocked and covered clause elimination), `SubsumeForward` (subsumption), `Strengthen` (self-subsuming strengthening), `Vivify`, `Probe` (failed literals), `HyperBinaryRes`, `HyperTernaryRes`, `TransitiveReduce`, `Substitute` (equivalent literals), `Congruence` (gate congruence closure), `Backbone`, `Sweep` (equivalences by local search), `Instantiate`, `Factor` (clause factoring, including FX), `ExtendedResolution` |
+| Other root actions | `Lucky` (quick model and refutation attempts, including the startup refutations), `Walk` (local search), `LocalSearchGuidance` (install a local-search assignment as target phases), `SemanticVariableAdvice` (branching advice for structural variables) |
+| Structure-specific, at the root | parity and GF(2): `ParityConsequence`, `AffineConsequence`, `AffineMatrixInitialize`, `TseitinCycleBreaking`; GF(3): `Gf3AffineConsequence`, `Gf3GaussianConsequence`, `Gf3GeneralRowConsequence`; CSP encodings: `DirectCspSupport`, `DirectPhpRefutation`, `NaryCspEquality`, `NaryCspEqualityAmo`, `NaryCspEqualityTransitivity`; covers and graphs: `IndependentSetCover`, `ExactCoverExtension`, `GraphIntervalEquivalence`, `CardinalitySearch`; symmetry: `SubstitutionRedundancy`; explicit conditional autarkies: `Condition` |
+| Incremental queries only | `BacktrackableSubsume`, `BacktrackableStrengthen`, `BacktrackableEliminate` |
+
 A strategy that makes all of its own scheduling decisions also needs to see the
 state those decisions depend on. These calls read it:
 
