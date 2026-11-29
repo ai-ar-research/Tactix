@@ -31,7 +31,7 @@ python3 tools/bench/proof_oracle.py check formula.cnf proof
 ```
 
 The checker toolchain targets Linux x86-64; see
-[the checking guide](docs/cli.md#optional-proof-checking) for other platforms.
+[the checking guide](docs/cli.md#check-a-proof) for other platforms.
 
 </details>
 
