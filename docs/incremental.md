@@ -19,11 +19,12 @@ int main(void) {
 
     ipasir_assume(solver, -1);
     ipasir_assume(solver, -2);
-    if (ipasir_solve(solver) != 20 || !ipasir_failed(solver, -2)) {
+    if (ipasir_solve(solver) != 20 ||
+        !ipasir_failed(solver, -1) || !ipasir_failed(solver, -2)) {
         ipasir_release(solver);
         return 1;
     }
-    puts("UNSAT under -1 and -2; -2 is a failed assumption");
+    puts("UNSAT under -1 and -2; both assumptions are in the core");
 
     ipasir_assume(solver, -1);
     if (ipasir_solve(solver) != 10 || ipasir_val(solver, 2) != 2) {
@@ -53,8 +54,12 @@ The program prints one UNSAT line and one SAT line. `ipasir_solve` returns
 assumptions after UNSAT and model values after SAT, before changing the input
 or solving again. Assumptions are consumed by each solve, so the second query
 adds `-1` again. Clauses remain in the session. In the first query, removing
-either assumption makes the formula satisfiable, so both are needed in a
-sound failed-assumption core. Other queries can have multiple valid cores.
+either assumption makes the formula satisfiable, so both are in the core.
+A core is a subset of the assumptions that still makes the permanent clauses
+UNSAT. It can contain assumptions that a smaller core would omit. The default
+extraction budget is zero, which returns the full set of distinct original
+assumptions. A positive `tactix_ipasir_set_core_budget` enables an attempt to
+extract a smaller certified subset.
 
 ## Tactix extensions
 
@@ -79,6 +84,9 @@ and all its assumptions as unit clauses. Check a SAT result with
 When Tactix publishes a smaller core with its own evidence, check
 `prefix-core.cnf` against `prefix-core.proof`. That CNF contains the
 permanent clauses and only the certified core assumptions as units.
+The full query proof suffices when the core is the full assumption set.
+Core minimization can hold some assumptions fixed. An empty minimized core
+then proves the permanent clauses together with those fixed assumptions UNSAT.
 The JSON manifest records member hashes and a separate hash of the exact
 permanent clause stream. Use the [input-hash contract](../include/tactix_ipasir.h#L33-L36)
 if you need to compare that hash with the clauses supplied by your client.

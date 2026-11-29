@@ -41,6 +41,8 @@ episode. Learned clauses and search schedules carry over.
 
 This example tries `Vivify` between episodes of up to 100 conflicts.
 `vivify_id` is the rule ID looked up by name. The session starts at level 0.
+`Vivify` can be skipped if its guard fails or there is nothing to simplify.
+A refutation found by `Vivify` at the root returns `20`.
 
 ```c
 int solve_with_vivify(tactix *solver, int vivify_id) {

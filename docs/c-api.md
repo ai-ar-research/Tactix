@@ -89,9 +89,15 @@ if (num_choices > 0)
     return tactix_apply_instance(solver, decide_id, branch_choices[0]);
 ```
 
-Use the returned value with the same rule before changing the solver state.
-A rule call returns `0` for progress, `1` for no change, `2` for a conflict,
-`10` for SAT, `20` for UNSAT or `-1` for a declined request. See the
+Pass an enumerated instance to the same rule before the next call that
+changes solver state. An applicable rule has passed its top-level guard.
+A particular action can still have stricter requirements or find no work.
+
+`tactix_apply` and `tactix_apply_instance` return `0` for progress, `1` for an
+accepted call with no change, `2` for a detected conflict, `10` for SAT,
+`20` for UNSAT, or `-1` for an invalid or inapplicable request. A `2` calls
+for conflict handling. These codes describe the two rule-application
+functions. Specialized operations document their own result codes. See the
 [rule and instance contracts](../include/tactix.h#L411-L446) and the
 [instance encodings](../include/tactix.h#L11-L34).
 

@@ -6,7 +6,16 @@ variables, queries them locally, then hands the formula to `tactix_solve`.
 
 ## Define a variable
 
-At a consistent, propagated root with live variables `1` and `2`, define
+Start at decision level 0, with no pending conflict or propagation. Check
+`TACTIX_STAT_LEVEL` and the `TACTIX_OBSERVE_CONFLICT`,
+`TACTIX_OBSERVE_INCONSISTENT` and `TACTIX_OBSERVE_PROPAGATION_FIXPOINT`
+observations if your strategy is already running. The clauses must be in
+the usual watched-literal representation, called *sparse* in the API. Return
+from operations that disconnect those watches before defining a gate.
+
+The operand variables must still be available in the current formula. A
+variable fixed at the root can be an operand. A retired variable with no
+live representative cannot. With operands `1` and `2` available, define
 `z ↔ (x1 ∧ ¬x2)` and raise its branching priority:
 
 ```c
@@ -19,7 +28,9 @@ if (tactix_bump_variable(solver, z, 1) != 0)
 
 The definition adds `(¬z ∨ x1)`, `(¬z ∨ ¬x2)` and
 `(z ∨ ¬x1 ∨ x2)`. You can also define OR and XOR gates or reuse an earlier
-output as an operand. Propagate pending units before adding the next gate.
+output as an operand. Run `Propagate` if units are pending before a
+definition or between definitions. The pigeonhole example starts from a
+formula with no units pending and constructs its gates directly.
 Definitions emit proof steps, and reported models use the original input
 variables. See the [extension contract](../include/tactix.h#L460-L478) and
 [branching and retention controls](../include/tactix.h#L553-L561).

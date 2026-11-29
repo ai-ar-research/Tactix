@@ -13,12 +13,19 @@ points choose different initial settings. The CLI enables XOR/ITE factoring,
 automatic extended resolution on learned clauses, startup matching counts,
 and the startup affine quotient. It considers startup parity equations of
 arity up to 8. The plain C library starts with those optional features
-disabled and a parity arity limit of 4. See the
-[feature guide](../extended-resolution.md) for the option names.
+disabled and a parity arity limit of 4. It also starts with all gate families
+available for bounded variable elimination. The CLI uses
+`TACTIX_BVE_GATES_DEFAULT`, which leaves out XOR recognition in that
+particular rule. The CLI defers some solver-state allocation until it is
+needed and enables structural actions' provenance handling by default. See
+the [frontend setup](../../src/main.cpp) and [feature guide](../extended-resolution.md).
 
 Both entry points read the process environment for supported strategy
 settings. In a library client, `tactix_set_default_option` takes precedence
-for the named setting. IPASIR's default strategy starts from library
+for the named setting. Passing `NULL` removes that override and lets the
+process environment supply the value again. On the command line, prefix
+the command with a setting such as `TACTIX_FACTOR_FX=0` to run that command
+with XOR/ITE factoring disabled. IPASIR's default strategy starts from library
 settings and can be configured with `tactix_ipasir_set_default_option`.
 Python's default session uses that IPASIR frontend. The
 [`tactix-default` example](../../examples/default_strategy/main.c) sets
