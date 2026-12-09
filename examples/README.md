@@ -1,6 +1,7 @@
 # Example strategies
 
-Each example is a client of [`include/tactix.h`](../include/tactix.h) alone.
+The customized strategies each use one C source file and call the [public C API](../include/tactix.h).
+IPASIR uses the same Cruxmiter and Chvátal implementations as the example executables.
 [docs/strategies.md](../docs/strategies.md) walks through writing one.
 
 | Example | What it shows |
@@ -8,8 +9,9 @@ Each example is a client of [`include/tactix.h`](../include/tactix.h) alone.
 | `demo1_dpll.c`, `demo2_no_restarts.c` | DPLL and CDCL without restarts from four rules |
 | `demo3_scripted_default.c` | The shared public search scheduler |
 | `default_strategy/` | The complete default strategy in C (`tactix-default`) |
-| `cruxmiter_policy.c`, `chvatal_policy.c` | The paper's openings before the built-in strategy |
-| `php_er_policy.cpp` | Extension definitions before ordinary solving |
+| `cruxmiter_policy.c` | Congruence, substitution and backbone preprocessing for multiplier miters |
+| `chvatal_policy.c` | Merging duplicate totalizer counters for Chvátal subproblems |
+| `php_er_policy.c` | Extension definitions before ordinary solving |
 | `hall_policy.c` | Hidden pigeonholes (MI): a Hall violator refuted by counting |
 | `tseitin_policy.c` | XOR encodings (RT): an inconsistent equation subset refuted by parity |
 | `vertex_cover_policy.c` | Vertex-cover cardinality (TS): a clique cover refutes the counter |

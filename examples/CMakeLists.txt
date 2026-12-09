@@ -16,7 +16,7 @@ endforeach()
 target_link_libraries(demo3_scripted_default PRIVATE m)
 
 add_executable(tactix-cruxmiter-policy cruxmiter_policy.c)
-target_link_libraries(tactix-cruxmiter-policy PRIVATE tactix_lib tactix_cruxmiter_program)
+target_link_libraries(tactix-cruxmiter-policy PRIVATE tactix_lib)
 
 # Paper strategy for symbreak's Chvatal SAT subproblems.
 add_executable(tactix-chvatal-policy chvatal_policy.c)
@@ -36,7 +36,7 @@ add_executable(tactix-vertex-cover-policy vertex_cover_policy.c)
 target_link_libraries(tactix-vertex-cover-policy PRIVATE tactix_lib m)
 
 # ER definitions followed by ordinary solving, public API only.
-add_executable(tactix-php-er php_er_policy.cpp php_input.cpp)
+add_executable(tactix-php-er php_er_policy.c)
 target_link_libraries(tactix-php-er PRIVATE tactix_lib)
 add_test(NAME php_er_policy COMMAND ${CMAKE_COMMAND} -E env python3
   ${CMAKE_SOURCE_DIR}/tests/test_php_er_policy.py

@@ -242,7 +242,7 @@ foreach(client query termination learning core owned_result programmable cruxmit
     "$<LINK_LIBRARY:WHOLE_ARCHIVE,tactix_ipasir>")
   add_test(NAME ipasir_${client} COMMAND test_ipasir_${client})
 endforeach()
-target_include_directories(test_ipasir_cruxmiter PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_include_directories(test_ipasir_cruxmiter PRIVATE ${CMAKE_SOURCE_DIR}/examples)
 foreach(driver dpll cdcl-no-restarts scripted-default chvatal)
   add_test(NAME ipasir_${driver} COMMAND test_ipasir_cruxmiter ${driver})
   tactix_proof_fixture_test(ipasir_${driver}_proof ipasir_cruxmiter_proof ${driver})

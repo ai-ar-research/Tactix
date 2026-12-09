@@ -33,7 +33,8 @@ static int traced_apply(tactix *s, int rule) {
   return result;
 }
 #define tactix_apply traced_apply
-#include "strategy/presets/cruxmiter.c"
+#define TACTIX_EMBEDDED_STRATEGY
+#include "cruxmiter_policy.c"
 #undef tactix_apply
 int reference_run(tactix *s, const char *path, uint64_t *counts) {
   cruxmiter_program program;
@@ -60,7 +61,7 @@ with tempfile.TemporaryDirectory(prefix='python-crux-parity-') as raw:
     reference = directory/'reference.c'
     reference.write_text(REFERENCE)
     subprocess.run([compiler, '-shared', '-fPIC', '-O2', '-I'+str(root/'include'),
-                    '-I'+str(root/'src'), str(reference), str(library),
+                    '-I'+str(root/'examples'), str(reference), str(library),
                     '-Wl,-rpath,'+str(library.parent), '-o', str(directory/'reference.so')], check=True)
     ref = C.CDLL(str(directory/'reference.so'))
     for name, result, arguments in (

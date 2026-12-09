@@ -1,7 +1,7 @@
 # Extension variables, factoring and startup refutations
 
 Use a fresh variable to name a sub-expression a strategy will use more than
-once. The [pigeonhole strategy](../examples/php_er_policy.cpp) defines
+once. The [pigeonhole strategy](../examples/php_er_policy.c) defines
 variables, queries them locally, then hands the formula to `tactix_solve`.
 
 ## Define a variable
