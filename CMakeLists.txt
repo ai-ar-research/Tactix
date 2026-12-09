@@ -168,21 +168,27 @@ if(TACTIX_STATIC_BINARY)
   target_link_options(tactix PRIVATE -static)
 endif()
 
+# The public Chvatal program is shared by both static archives.
+add_library(tactix_chvatal_program OBJECT examples/chvatal_policy.c)
+target_compile_definitions(tactix_chvatal_program PRIVATE TACTIX_EMBEDDED_STRATEGY)
+target_include_directories(tactix_chvatal_program PRIVATE include)
+
 # The installable library: libtactix.a with every rule. Rules register in
 # static initializers, so consumers link the archive whole (the installed
 # CMake package and pkg-config file do this).
 add_library(tactix_archive STATIC $<TARGET_OBJECTS:tactix_lib>
-                                  $<TARGET_OBJECTS:tactix_symmetry_backend>)
+                                  $<TARGET_OBJECTS:tactix_symmetry_backend>
+                                  $<TARGET_OBJECTS:tactix_chvatal_program>)
 set_target_properties(tactix_archive PROPERTIES OUTPUT_NAME tactix)
 
 # Staged incremental C transport. Keep its cold frontend outside the ordinary
 # CLI objects. The optional shared library preserves the ordinary CLI object flags.
-add_library(tactix_cruxmiter_program OBJECT src/strategy/presets/cruxmiter.c)
-target_include_directories(tactix_cruxmiter_program PUBLIC src include)
+set(TACTIX_ROOT_STRATEGY_SOURCES examples/cruxmiter_policy.c examples/root_strategies.c)
 add_library(tactix_ipasir STATIC src/api/ipasir.cpp src/session/query_certificate.cpp
-  $<TARGET_OBJECTS:tactix_cruxmiter_program>
+  ${TACTIX_ROOT_STRATEGY_SOURCES} $<TARGET_OBJECTS:tactix_chvatal_program>
   $<TARGET_OBJECTS:tactix_lib> $<TARGET_OBJECTS:tactix_symmetry_backend>)
-target_include_directories(tactix_ipasir PUBLIC include PRIVATE src)
+target_compile_definitions(tactix_ipasir PRIVATE TACTIX_EMBEDDED_STRATEGY)
+target_include_directories(tactix_ipasir PUBLIC include PRIVATE src examples)
 target_link_libraries(tactix_ipasir PUBLIC ZLIB::ZLIB)
 
 include(GNUInstallDirs)
@@ -201,9 +207,11 @@ if(TACTIX_BUILD_SHARED_IPASIR)
   target_include_directories(tactix_shared_symmetry SYSTEM PRIVATE third_party/dejavu-4c275e9)
   target_compile_options(tactix_shared_symmetry PRIVATE -fexceptions -frtti -fvisibility=hidden
     $<$<CXX_COMPILER_ID:GNU>:-falign-functions=64>)
-  add_library(tactix_shared SHARED src/api/ipasir.cpp src/session/query_certificate.cpp src/strategy/presets/cruxmiter.c
+  add_library(tactix_shared SHARED src/api/ipasir.cpp src/session/query_certificate.cpp
+    ${TACTIX_ROOT_STRATEGY_SOURCES} examples/chvatal_policy.c
     $<TARGET_OBJECTS:tactix_shared_engine> $<TARGET_OBJECTS:tactix_shared_symmetry>)
-  target_include_directories(tactix_shared PUBLIC include PRIVATE src)
+  target_compile_definitions(tactix_shared PRIVATE TACTIX_EMBEDDED_STRATEGY)
+  target_include_directories(tactix_shared PUBLIC include PRIVATE src examples)
   target_link_libraries(tactix_shared PRIVATE ZLIB::ZLIB)
   set_target_properties(tactix_shared PROPERTIES OUTPUT_NAME tactix_ipasir
     VERSION ${PROJECT_VERSION} SOVERSION 0)

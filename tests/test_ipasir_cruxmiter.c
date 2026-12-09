@@ -1,7 +1,7 @@
 #undef NDEBUG
 #include "api_test_support.h"
 #include "tactix_ipasir.h"
-#include "strategy/presets/cruxmiter.h"
+#include "cruxmiter.h"
 #include "tactix_chvatal.h"
 #include "tactix_search_demo.h"
 #include "tactix_scripted_default.h"

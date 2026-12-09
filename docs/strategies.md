@@ -49,7 +49,7 @@ or introduce variables. The handoff also works with the default publication
 mode. Set native publication before the opening when you want those same
 updates. See the [guidance contract](../include/tactix.h#L359-L375).
 
-For a different opening, the [pigeonhole strategy](../examples/php_er_policy.cpp)
+For a different opening, the [pigeonhole strategy](../examples/php_er_policy.c)
 uses [extension variables and local queries](extended-resolution.md) before
 handing off.
 

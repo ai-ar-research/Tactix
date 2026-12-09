@@ -1,4 +1,4 @@
 {
-  global: ipasir_*; tactix_*;
+  global: ipasir_*; tactix_*; chvatal_begin; chvatal_reset; chvatal_release; chvatal_run;
   local: *;
 };
