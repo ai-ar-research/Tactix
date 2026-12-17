@@ -529,3 +529,5 @@ tactix_skip77_test(tseitin_cycle_action_journal
                    ${TACTIX_PYTHON}
                    ${CMAKE_CURRENT_SOURCE_DIR}/test_tseitin_cycle_action_journal.py
                    $<TARGET_FILE:test_tseitin_cycle_action>)
+
+tactix_label_extended_tests()

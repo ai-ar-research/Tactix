@@ -11,7 +11,9 @@ add_custom_target(example_cnfs ALL DEPENDS ${TACTIX_EXAMPLE_CNFS})
 foreach(demo demo1_dpll demo2_no_restarts demo3_scripted_default)
   add_executable(${demo} ${demo}.c)
   target_link_libraries(${demo} PRIVATE tactix_lib)
-  add_test(NAME ${demo} COMMAND ${demo})
+  if(TACTIX_BUILD_TESTS)
+    add_test(NAME ${demo} COMMAND ${demo})
+  endif()
 endforeach()
 target_link_libraries(demo3_scripted_default PRIVATE m)
 
@@ -38,9 +40,13 @@ target_link_libraries(tactix-vertex-cover-policy PRIVATE tactix_lib m)
 # ER definitions followed by ordinary solving, public API only.
 add_executable(tactix-php-er php_er_policy.c)
 target_link_libraries(tactix-php-er PRIVATE tactix_lib)
-add_test(NAME php_er_policy COMMAND ${CMAKE_COMMAND} -E env python3
-  ${CMAKE_SOURCE_DIR}/tests/test_php_er_policy.py
-  $<TARGET_FILE:tactix-php-er>)
+
+if(TACTIX_BUILD_TESTS)
+  add_test(NAME php_er_policy COMMAND ${CMAKE_COMMAND} -E env python3
+    ${CMAKE_SOURCE_DIR}/tests/test_php_er_policy.py
+    $<TARGET_FILE:tactix-php-er>)
+  tactix_label_extended_tests()
+endif()
 
 # The default strategy over tactix.h alone; test_c_default_correspondence
 # drives it beside DefaultPolicy. An object library: a client links it with

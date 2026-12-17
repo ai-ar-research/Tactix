@@ -46,7 +46,7 @@ jobs:
             /usr/bin/clang++-18 --version
           fi
           df -h .
-          cmake --preset ${{ matrix.mode }} "${tactix_compiler_args[@]}" -DCMAKE_CXX_FLAGS_DEBUG=-g1 -DCMAKE_C_FLAGS_DEBUG=-g1
+          cmake --preset ${{ matrix.mode }} "${tactix_compiler_args[@]}" -DTACTIX_BUILD_TESTS=ON -DCMAKE_CXX_FLAGS_DEBUG=-g1 -DCMAKE_C_FLAGS_DEBUG=-g1
           cmake --build build/${{ matrix.mode }} --parallel 2
           du -sh build/${{ matrix.mode }}
           df -h .
