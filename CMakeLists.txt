@@ -34,9 +34,7 @@ add_compile_options($<$<CXX_COMPILER_ID:GNU>:-falign-loops=32>)
 set_source_files_properties(src/rules/lucky/onehot_model.cpp PROPERTIES
   COMPILE_OPTIONS "$<$<CXX_COMPILER_ID:GNU>:-falign-loops=16:11:8>")
 
-# Tests and examples are built when Tactix is the top-level project; a parent
-# project that adds it with add_subdirectory gets only the solver and library.
-option(TACTIX_BUILD_TESTS "Build the tests and example strategies" ${PROJECT_IS_TOP_LEVEL})
+option(TACTIX_BUILD_TESTS "Build the tests and example strategies" OFF)
 option(TACTIX_BUILD_SHARED_IPASIR "Build the experimental shared IPASIR/Python library" OFF)
 
 # DejaVu is a pinned graph-automorphism backend whose public implementation
@@ -255,9 +253,6 @@ if(TACTIX_BUILD_TESTS)
       ${CMAKE_CURRENT_SOURCE_DIR}/tools/bench/test_dsr_transport.py $<TARGET_FILE:dsr-transport>)
     set_tests_properties(dsr_transport PROPERTIES LABELS "integration")
   endif()
-  add_subdirectory(tests)
-  add_subdirectory(examples)
-
   # Exhaustive sweeps, large solve fixtures and external checker campaigns are
   # explicit local runs rather than routine CI tests.
   set(TACTIX_EXTENDED_TESTS
@@ -270,15 +265,19 @@ if(TACTIX_BUILD_TESTS)
       connected_occurrence pbp_deletion_identity_cli symmetry_clause_multiset
       event_trace_zero_overhead analysis_native_target automatic_proof
       feedback_provenance c_default_correspondence_extended)
-  foreach(test_directory IN ITEMS "${CMAKE_CURRENT_SOURCE_DIR}"
-                                  "${CMAKE_CURRENT_SOURCE_DIR}/tests"
-                                  "${CMAKE_CURRENT_SOURCE_DIR}/examples")
-    get_property(directory_tests DIRECTORY "${test_directory}" PROPERTY TESTS)
+  # Set labels in the directory that registered the tests for CMake 3.25–3.27.
+  function(tactix_label_extended_tests)
+    get_property(directory_tests DIRECTORY PROPERTY TESTS)
     foreach(test_name IN LISTS directory_tests)
       if(test_name IN_LIST TACTIX_EXTENDED_TESTS)
-        set_property(TEST "${test_name}" DIRECTORY "${test_directory}"
-                     APPEND PROPERTY LABELS extended)
+        set_property(TEST "${test_name}" APPEND PROPERTY LABELS extended)
       endif()
     endforeach()
-  endforeach()
+  endfunction()
+
+  tactix_label_extended_tests()
+  add_subdirectory(tests)
+  add_subdirectory(examples)
+elseif(PROJECT_IS_TOP_LEVEL)
+  add_subdirectory(examples EXCLUDE_FROM_ALL)
 endif()

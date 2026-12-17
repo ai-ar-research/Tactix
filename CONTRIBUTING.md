@@ -6,7 +6,7 @@ integration; do not use it as a development worktree.
 ## Build and test
 
 ```sh
-cmake --preset debug                       # AddressSanitizer + UndefinedBehaviorSanitizer
+cmake --preset debug -DTACTIX_BUILD_TESTS=ON # AddressSanitizer + UndefinedBehaviorSanitizer
 cmake --build --preset debug --parallel
 ctest --preset debug                       # unit, API, proof and example tests
 ```

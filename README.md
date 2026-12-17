@@ -10,7 +10,7 @@ default strategy is competitive with state-of-the-art solvers.
 
 ```sh
 cmake --preset release
-cmake --build --preset release --parallel 8
+cmake --build --preset release --parallel 8 --target tactix
 build/release/tactix formula.cnf             # s SATISFIABLE / s UNSATISFIABLE
 build/release/tactix formula.cnf proof       # also write an UNSAT proof
 ```

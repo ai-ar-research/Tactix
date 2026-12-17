@@ -22,7 +22,7 @@ jobs:
       - uses: ./.github/actions/toolchain
       - name: Build the reusable Python library
         run: |
-          cmake -S . -B build/python-api -DCMAKE_BUILD_TYPE=${{ matrix.mode }} "-DCMAKE_C_FLAGS_DEBUG=-O1 -g1" "-DCMAKE_CXX_FLAGS_DEBUG=-O1 -g1" -DTACTIX_BUILD_SHARED_IPASIR=ON
+          cmake -S . -B build/python-api -DCMAKE_BUILD_TYPE=${{ matrix.mode }} "-DCMAKE_C_FLAGS_DEBUG=-O1 -g1" "-DCMAKE_CXX_FLAGS_DEBUG=-O1 -g1" -DTACTIX_BUILD_TESTS=ON -DTACTIX_BUILD_SHARED_IPASIR=ON
           cmake --build build/python-api --target tactix_shared test_bve_order test_online_sequence --parallel 2
       - name: Python ABI, ER, policy components, sessions/cores, and shared build boundary
         run: |
