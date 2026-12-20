@@ -49,6 +49,18 @@ def main():
                       file=sys.stderr, flush=True)
             return result
 
+        # CLI names and environment names must select the same effective policy.
+        overrides = dict(environment, TACTIX_FACTOR_FX='0', TACTIX_CONFLICT_ER='1')
+        options_file = work / 'options.jsonl'
+        recorded = run(options=['--factor-fx=0', '--conflict-er=1',
+                                f'--feedback={options_file}'])
+        assert recorded.returncode == 10, recorded.stderr
+        replay = run(options=[f'--feedback-replay={options_file}'], env=overrides)
+        assert replay.returncode == 10, replay.stderr
+        for flag in ('--er', '--factor-fx=on', '--conflict-er=off', '--reorder=2'):
+            assert run(options=[flag]).returncode == 1, flag
+        assert run(env=dict(environment, TACTIX_NO_BVE='1')).returncode == 1
+
         def oracle(result, cnf, proof, name):
             if result.returncode == 10:
                 model = work / f'{name}.model'

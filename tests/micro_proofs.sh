@@ -430,12 +430,12 @@ fi
 
 # Factor (BVA) dividers emit vacuous RAT and quotients RAT with one group per
 # divider; the duplicate cases delete every copy of a binary and of equal large
-# clauses with distinct ids. TACTIX_NO_BVE keeps BVE off the grid.
+# clauses with distinct ids. TACTIX_BVE keeps BVE off the grid.
 printf 'p cnf 7 13\n1 3 0\n1 4 0\n1 5 0\n2 3 0\n2 4 0\n2 5 0\n-1 -2 0\n-3 -4 0\n-5 -3 0\n6 7 0\n6 -7 0\n-6 7 0\n-6 -7 0\n' > "$T/factor.cnf"
 printf 'p cnf 7 14\n1 3 0\n1 3 0\n1 4 0\n1 5 0\n2 3 0\n2 4 0\n2 5 0\n-1 -2 0\n-3 -4 0\n-5 -3 0\n6 7 0\n6 -7 0\n-6 7 0\n-6 -7 0\n' > "$T/factor_dup.cnf"
 printf 'p cnf 6 10\n1 3 4 0\n2 3 4 0\n1 3 4 0\n2 3 4 0\n1 3 4 0\n2 3 4 0\n5 6 0\n5 -6 0\n-5 6 0\n-5 -6 0\n' > "$T/factor_dup_large.cnf"
 for cnf in "$T/factor.cnf" "$T/factor_dup.cnf" "$T/factor_dup_large.cnf"; do
-  refute "$cnf" TACTIX_NO_BVE=1
+  refute "$cnf" TACTIX_BVE=0
 done
 
 # The opt-in public exact-grid action also admits the zero-gain 2x2 grid:

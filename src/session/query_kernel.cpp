@@ -1,3 +1,4 @@
+#include "rules/bve/bve.hpp"
 #include "session/query_kernel.hpp"
 
 #include "frontend/parse.hpp"
@@ -197,6 +198,7 @@ ReplayStatus QueryKernel::replay(const QueryHistory &history,
   }
   auto next = std::make_unique<Epoch>(std::move(writer));
   Kernel &k = next->kernel;
+  k.bve_gate_mask = BVE_GATE_KISSAT_DEFAULT;
   if (native_limits_.enabled()) {
     next->limits = native_limits_;
     next->weakening = std::make_unique<WeakeningHistory>(k, native_limits_.weakening);

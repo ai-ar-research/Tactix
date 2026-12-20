@@ -344,7 +344,7 @@ class RecheckPreparation(unittest.TestCase):
                 unsat(stage('drat-trim', None, timed_out=True))))
             (source / 'manifest.json').write_text(json.dumps(dict(
                 arms={'tactix': dict(path='pins/tactix', sha256=sha(binary),
-                                     arguments=['--default-graph-labeling=on'],
+                                     arguments=['--graph-labeling=1'],
                                      certificate='pbp')},
                 source_commit=commit, source_tree=str(REPO / 'missing-source-tree'),
                 source_files={'src/x.cpp': '0' * 64}, dsr_checker_profile='long64-fixed',
@@ -367,7 +367,7 @@ class RecheckPreparation(unittest.TestCase):
             self.assertEqual(m['scratch_policy'], 'home-directory-files-v1')
             self.assertEqual(m['scratch_directory'], str(campaign / 'scratch'))
             self.assertEqual(m['arms']['tactix']['arguments'],
-                             ['--default-graph-labeling=on'])
+                             ['--graph-labeling=1'])
             self.assertEqual(m['arms']['tactix']['sha256'], sha(binary))
             self.assertEqual(m['source_commit'], commit)
             self.assertIsNone(m['dsr_checker_profile'])

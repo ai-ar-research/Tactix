@@ -6,6 +6,7 @@
 #include "frontend/parse.hpp"
 #include "kernel/kernel.hpp"
 #include "policies/default_policy.hpp"
+#include "policies/strategy_settings.hpp"
 #include "strategy/feedback_trace.hpp"
 #include "strategy/feedback_provenance.hpp"
 #include "diagnostics/rule_journal.hpp"
@@ -113,7 +114,9 @@ static bool feedback_metadata(const char *input, uint32_t bve_gates,
   field("input-sha256", input_sha);
   field("policy", "default");
   field("bve-gates", std::to_string(bve_gates));
-  field("configuration", default_config.serialize());
+  auto effective_config = default_config;
+  configure_strategy_options(effective_config);
+  field("configuration", effective_config.serialize());
   static constexpr const char *environment[] = {
 #define TACTIX_FEEDBACK_RUNTIME_ENVIRONMENT
 #define TACTIX_FEEDBACK_ENVIRONMENT(name) #name,
@@ -123,7 +126,7 @@ static bool feedback_metadata(const char *input, uint32_t bve_gates,
   };
   std::vector<std::pair<std::string, std::string>> values;
   const auto environment_field = [&](const std::string &name) {
-    if (const char *value = std::getenv(name.c_str())) values.emplace_back(name, value);
+    if (const char *value = strategy_setting(name.c_str())) values.emplace_back(name, value);
   };
   for (const char *name : environment) environment_field(name);
   // DefaultPolicy's per-rule environment keys are constructed dynamically.
@@ -160,22 +163,14 @@ static bool same_file(const char *path, const char *other) {
 
 // Poses a `uint32_t` kernel knob from a decimal environment value.
 static void env_u32(const char *name, uint32_t &knob) {
-  if (const char *value = getenv(name))
+  if (const char *value = strategy_setting(name))
     knob = (uint32_t)strtoul(value, nullptr, 10);
 }
 
-// Poses a boolean kernel knob: any value but a leading '0' enables it.
+// Apply a validated Boolean strategy option.
 static void env_flag(const char *name, bool &knob) {
-  if (const char *value = getenv(name))
-    knob = *value != '0';
-}
-
-// Parses an `on`/`off` option value into `out`; false for anything else.
-static bool on_off(const char *value, std::optional<bool> &out) {
-  if (!strcmp(value, "on")) out = true;
-  else if (!strcmp(value, "off")) out = false;
-  else return false;
-  return true;
+  if (const char *value = strategy_setting(name))
+    knob = *value == '1';
 }
 
 // `part` as a percentage of `whole`, or 0 when `whole` is 0.
@@ -221,9 +216,9 @@ static void pose_kernel(Kernel &kernel, uint32_t bve_gate_mask,
   env_u32("TACTIX_TERNARY_MAXADD", kernel.ternary_max_add_percent);
   env_flag("TACTIX_BVE_BACKWARD", kernel.bve_backward);
   env_flag("TACTIX_BVE_ON_THE_FLY", kernel.bve_on_the_fly_strengthening);
-  if (const char *dt = getenv("TACTIX_BVE_DEF_TICKS"))
+  if (const char *dt = strategy_setting("TACTIX_BVE_DEF_TICKS"))
     kernel.bve_definition_budget = strtoull(dt, nullptr, 10);
-  if (const char *dc = getenv("TACTIX_BVE_DEF_CORES"))
+  if (const char *dc = strategy_setting("TACTIX_BVE_DEF_CORES"))
     kernel.bve_definition_cores = std::clamp<uint32_t>(
         static_cast<uint32_t>(strtoul(dc, nullptr, 10)), 1, 100);
   env_u32("TACTIX_BVE_DEF_CORE_MULTIPLIER",
@@ -235,14 +230,14 @@ static void pose_kernel(Kernel &kernel, uint32_t bve_gate_mask,
   env_u32("TACTIX_FACTOR_CAND_ROUNDS", kernel.factor_cand_rounds);
   env_u32("TACTIX_STOP_FUZZ", kernel.stop_fuzz); // see kernel_terminating
   // Kissat `eagersubsume` (learn.c): default and maximum 4; 0..4 dose it.
-  if (const char *es = getenv("TACTIX_EAGER_SUBSUME")) {
+  if (const char *es = strategy_setting("TACTIX_EAGER_SUBSUME")) {
     const unsigned long n = strtoul(es, nullptr, 10);
     kernel.eager_subsume = n > Kernel::EAGER_SUBSUME_SLOTS
                                ? Kernel::EAGER_SUBSUME_SLOTS
                                : (uint32_t)n;
   }
-  if (getenv("TACTIX_NO_EXT_REASON_BUMP"))
-    kernel.no_ext_reason_bump = true; // arm, see Kernel::no_ext_reason_bump
+  if (const char *value = strategy_setting("TACTIX_EXT_REASON_BUMP"))
+    kernel.no_ext_reason_bump = *value == '0';
   // Kissat's one_literal_on_conflict_level shortcut.
   kernel.conflict_reuse = true;
   env_flag("TACTIX_CONFLICT_REUSE", kernel.conflict_reuse);
@@ -264,14 +259,8 @@ int main(int argc, char **argv) {
   const char *proof_stage_path = nullptr;
   bool binary_proof = true;
   bool quiet = false;
-  bool fx = true;
-  bool conflict_er = true;
-  bool conflict_er_auto = true;
-  std::optional<bool> default_affine_search;
-  std::optional<DefaultStrategyConfig::AffineSearch::ReasonMode>
-      default_affine_reason_mode;
-  std::optional<bool> default_graph_labeling;
-  std::optional<bool> default_structured_symmetry;
+  StrategySettings cli_options;
+  ScopedStrategySettings scoped_options(&cli_options);
   const char *structural_provenance_path = nullptr;
   bool compact_affine_provenance = false;
   const char *feedback_path = nullptr;
@@ -287,13 +276,7 @@ int main(int argc, char **argv) {
       quiet = true;
     } else if (!strcmp(a, "-v") || !strcmp(a, "--verbose")) {
       // Progress lines from the default strategy (src/policies/progress.hpp).
-      setenv("TACTIX_VERBOSE", "1", 1);
-    } else if (!strcmp(a, "--fx")) {
-      fx = true;
-    } else if (!strcmp(a, "--er") || !strcmp(a, "--er=auto") ||
-               !strcmp(a, "--er=off")) {
-      conflict_er = strcmp(a, "--er=off") != 0;
-      conflict_er_auto = !strcmp(a, "--er=auto");
+      set_strategy_option(cli_options, "TACTIX_VERBOSE", "1");
     } else if (!strcmp(a, "--no-binary")) {
       binary_proof = false;
     } else if (!strcmp(a, "--dsr")) {
@@ -304,34 +287,6 @@ int main(int argc, char **argv) {
       proof_family = CliProofFamily::Automatic;
     } else if (!strncmp(a, "--proof-stage=", 14) && a[14]) {
       proof_stage_path = a + 14;
-    } else if (!strncmp(a, "--default-affine-search=", 24)) {
-      if (!on_off(a + 24, default_affine_search))
-        return fail_unknown("tactix: --default-affine-search requires on or off\n");
-    } else if (!strncmp(a, "--default-affine-reasons=", 25)) {
-      using ReasonMode = DefaultStrategyConfig::AffineSearch::ReasonMode;
-      static constexpr std::pair<std::string_view, ReasonMode> modes[] = {
-          {"eager", ReasonMode::EagerSourceSupport},
-          {"deferred", ReasonMode::Deferred},
-          {"detached-minimal", ReasonMode::DetachedMinimal},
-          {"detached-source", ReasonMode::DetachedSource},
-          {"lazy-source", ReasonMode::LazySource},
-          {"lazy-minimal", ReasonMode::LazyMinimal},
-      };
-      const auto mode = std::find_if(
-          std::begin(modes), std::end(modes),
-          [&](const auto &m) { return m.first == a + 25; });
-      if (mode == std::end(modes))
-        return fail_unknown(
-            "tactix: --default-affine-reasons requires eager, deferred, "
-            "detached-minimal, detached-source, lazy-source, or "
-            "lazy-minimal\n");
-      default_affine_reason_mode = mode->second;
-    } else if (!strncmp(a, "--default-graph-labeling=", 25)) {
-      if (!on_off(a + 25, default_graph_labeling))
-        return fail_unknown("tactix: --default-graph-labeling requires on or off\n");
-    } else if (!strncmp(a, "--default-structured-symmetry=", 30)) {
-      if (!on_off(a + 30, default_structured_symmetry))
-        return fail_unknown("tactix: --default-structured-symmetry requires on or off\n");
     } else if (!strncmp(a, "--structural-provenance=", 24)) {
       structural_provenance_path = a + 24;
     } else if (!strcmp(a, "--compact-affine-provenance")) {
@@ -340,50 +295,20 @@ int main(int argc, char **argv) {
       feedback_path = a + 11;
     } else if (!strncmp(a, "--feedback-replay=", 18)) {
       feedback_replay_path = a + 18;
-    } else if (!strncmp(a, "--bve-gates=", 12)) {
-      // Comma list of {equiv,andor,ite,xor,def}, or all / none; a disabled
-      // gate type falls BVE back to the cross product.
-      const char *spec = a + 12;
-      if (!strcmp(spec, "all")) {
-        bve_gate_mask = ~0u;
-      } else if (!strcmp(spec, "none")) {
-        bve_gate_mask = 0u;
-      } else {
-        static constexpr std::pair<std::string_view, uint32_t> gates[] = {
-            {"equiv", BVE_GATE_EQUIV},
-            {"andor", BVE_GATE_AND_OR},
-            {"ite", BVE_GATE_ITE},
-            {"xor", BVE_GATE_XOR},
-            {"def", BVE_GATE_DEFINITION},
-        };
-        bve_gate_mask = 0u;
-        for (std::string_view rest = spec; !rest.empty();) {
-          const auto gate = std::find_if(
-              std::begin(gates), std::end(gates),
-              [&](const auto &g) { return rest.starts_with(g.first); });
-          if (gate != std::end(gates)) {
-            bve_gate_mask |= gate->second;
-            rest.remove_prefix(gate->first.size());
-          } else if (rest.front() == ',') {
-            rest.remove_prefix(1);
-          } else {
-            return fail_unknown("tactix: bad --bve-gates spec '%s'\n", spec);
-          }
-        }
-      }
     } else if (!strcmp(a, "-h") || !strcmp(a, "--help")) {
-      printf("usage: tactix [-q|-v] [--fx] [--er|--er=auto|--er=off] [--auto-proof|--dsr|--pbp] "
+      printf("usage: tactix [-q|-v] [--auto-proof|--dsr|--pbp] "
              "[--no-binary] [--proof-stage=FILE] "
-             "[--default-affine-search=on|off] "
-             "[--default-affine-reasons=eager|deferred|detached-minimal|detached-source|lazy-source|lazy-minimal] "
-             "[--default-graph-labeling=on|off] "
-             "[--default-structured-symmetry=on|off] "
              "[--feedback=FILE | --feedback-replay=FILE] "
              "[--structural-provenance=NEW_FILE] [--compact-affine-provenance] "
-             "[--bve-gates=all|none|equiv,andor,ite,xor,def] "
-             "<cnf[.xz|.gz]> [proof]\n");
-      puts("FX and automatic ER are enabled by default. Set TACTIX_FACTOR_FX=0 or use --er=off to disable each.");
+             "[strategy options] <cnf[.xz|.gz]> [proof]\n");
+      printf("Strategy options (also available as TACTIX_* environment variables):\n%s",
+             strategy_option_help().c_str());
       return 0;
+    } else if (std::string_view(a).starts_with("--") && std::strchr(a, '=')) {
+      const char *equals = std::strchr(a, '=');
+      const auto name = strategy_option_name(std::string_view(a + 2, equals - a - 2));
+      if (set_strategy_option(cli_options, name.c_str(), equals + 1))
+        return fail_unknown("tactix: invalid strategy option '%s'\n", a);
     } else if (a[0] == '-' && a[1]) {
       return fail_unknown("tactix: unknown option '%s'\n", a);
     } else if (!cnf_path) {
@@ -395,6 +320,19 @@ int main(int argc, char **argv) {
     }
   }
 
+  std::string option_error;
+  if (!validate_strategy_options(option_error))
+    return fail_unknown("tactix: %s\n", option_error.c_str());
+  bve_gate_mask = strategy_bve_gates(bve_gate_mask);
+  DefaultStrategyConfig default_config = shipped_default_strategy_config();
+  // Validate before importing the formula. DefaultPolicy applies the same
+  // options at its entry point, including on a DSR follow-on.
+  {
+    auto configured = default_config;
+    configure_strategy_options(configured);
+    if (!configured.valid(&option_error))
+      return fail_unknown("tactix: %s\n", option_error.c_str());
+  }
   const ProofFormat proof_format =
       proof_family == CliProofFamily::Pbp ? ProofFormat::PbpStreaming
       : binary_proof                      ? ProofFormat::DsrBinary
@@ -496,21 +434,6 @@ int main(int argc, char **argv) {
   }
 
   const uint64_t solve_t0 = tactix::now_nanos();
-  DefaultStrategyConfig default_config;
-  default_config.inprocess.factor_parameters.fx = fx;
-  default_config.analysis.conflict_er = conflict_er;
-  default_config.analysis.conflict_er_auto = conflict_er_auto;
-  default_config.startup_count.matching = true;
-  default_config.startup_count.affine_quotient = true;
-  default_config.parity_model.parameters.refutation_maximum_arity = 8;
-  if (default_affine_search) default_config.affine_search.enabled = *default_affine_search;
-  if (default_affine_reason_mode)
-    default_config.affine_search.reason_mode = *default_affine_reason_mode;
-  if (default_graph_labeling)
-    default_config.graph_labeling_model.enabled = *default_graph_labeling;
-  if (default_structured_symmetry)
-    default_config.inprocess.structured_root_symmetry_enabled =
-        *default_structured_symmetry;
   DefaultPolicy default_policy(default_config);
   std::optional<strategy::controller::FeedbackTrace> feedback;
   std::string feedback_setup_error;
@@ -555,7 +478,7 @@ int main(int argc, char **argv) {
 #define AM_(name) {#name, s.affine_matrix_##name}
 #define AI_(name) {#name, s.affine_matrix_init_##name}
       const std::pair<const char *, uint64_t> affine_head[] = {
-        {"enabled", default_config.affine_search.enabled}, AS_(initializations),
+        {"enabled", default_policy.strategy_config().affine_search.enabled}, AS_(initializations),
         AI_(normalization_rup_checks), AI_(shortening_additions), AI_(maintenance_service_work),
         AI_(discovery_recognized_groups), AI_(discovery_skipped_groups),
         AI_(discovery_recognizer_work), AS_(refreshes), AS_(unchanged_refreshes),
@@ -603,7 +526,7 @@ int main(int argc, char **argv) {
 #define GS_(name) {#name, graph.name}
 #define GL_(name) {#name, s.graph_labeling_##name}
       const std::pair<const char *, uint64_t> graph_metrics[] = {
-        {"enabled", default_config.graph_labeling_model.enabled}, GS_(authentication_attempts),
+        {"enabled", default_policy.strategy_config().graph_labeling_model.enabled}, GS_(authentication_attempts),
         GS_(authentication_successes), GS_(authentication_exhausted),
         GS_(authentication_no_structure), GS_(authentication_interrupted), GS_(authentication_work),
         GS_(slices), GS_(pending_slices), GS_(completed_trajectories), GS_(useful_hints), GS_(runs),
@@ -657,12 +580,12 @@ int main(int argc, char **argv) {
     printf("c propagations %llu (%llu search, %llu inprocess)\n", (ull)s.propagations,
            (ull)(s.propagations - s.inprocess_propagations), (ull)s.inprocess_propagations);
     printf("c learned     %llu (%llu units)\n", (ull)s.learned, (ull)s.learned_units);
-    if (conflict_er_auto) {
+    if (default_policy.strategy_config().analysis.conflict_er_auto) {
       printf("c conflict-er-policy factor-learned\n");
       stat_line("c conflict-er factoring ", {{s.conflict_er_factored_pairs, "pairs"},
                                         {s.conflict_er_factored_words, "estimated words saved"}});
     }
-    if (conflict_er)
+    if (default_policy.strategy_config().analysis.conflict_er)
       stat_line("c conflict-er ", {{s.conflict_er_definitions, "definitions"},
                                    {s.conflict_er_released, "released"},
                                    {s.conflict_er_rewrites, "rewrites"},
@@ -1225,9 +1148,9 @@ int main(int argc, char **argv) {
              pct(slot_ms - charged_ms));
     }
     {
-      if (std::getenv("TACTIX_STRATEGY_CONFIG"))
+      if (strategy_flag("TACTIX_STRATEGY_CONFIG"))
         printf("c strategy-config %s\n", default_policy.strategy_config_snapshot().c_str());
-      if (std::getenv("TACTIX_SLOT_STATS"))
+      if (strategy_flag("TACTIX_SLOT_STATS"))
         default_policy.inprocess().report(kernel);
     }
     // Why the automatic proof has its format: `dsr-selected`, `pending`, or the

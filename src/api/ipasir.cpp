@@ -116,7 +116,7 @@ struct PublishedResultView {
 struct Session {
   QueryHistory history;
   std::unique_ptr<QueryKernel> query=std::make_unique<QueryKernel>(native_limits());
-  DefaultPolicy policy;
+  DefaultPolicy policy{shipped_default_strategy_config()};
   StrategySettings options;
   void *execution=nullptr;
   void *strategy_state=nullptr;
@@ -277,6 +277,14 @@ struct Session {
     clear_published();busy=true;stopped=0;query->reset_termination();
     if(query->poll_terminate(&stopped))return unknown();
     if(native&&!native->begin(options,history,*query,&stopped))return unknown();
+    {
+      ScopedStrategySettings settings(&options);
+      std::string error;
+      if (!validate_strategy_options(error)) {
+        std::fprintf(stderr, "c ERROR: %s\n", error.c_str());
+        return unknown();
+      }
+    }
     if(advance_query(false)!=1)return 0;
     if(expose && !make_execution())return unknown();
     return 1;
@@ -370,7 +378,11 @@ struct Session {
         if(query->projection_state(query->ticket()).restore)answer.status=QuerySolveStatus::RestorationRequired;
       } else {
         ScopedStrategySettings settings(&options);
+        auto &kernel = *query->kernel(query->ticket());
+        const auto saved_gates = kernel.bve_gate_mask;
+        kernel.bve_gate_mask = strategy_bve_gates(saved_gates);
         answer=policy.solve_query(*query,&stopped);
+        kernel.bve_gate_mask = saved_gates;
       }
       if(answer.status==QuerySolveStatus::RestorationRequired) {
         // Discard the old borrowed view before replacing its proof namespace.

@@ -96,10 +96,10 @@ int cruxmiter_run(cruxmiter_program *p,tactix *s,
 }
 const char *cruxmiter_setting(size_t index,const char **value) {
   static const char *const settings[][2]={
-    {"TACTIX_FORCE_MODE","stable"},{"TACTIX_REORDER","0"},
-    {"TACTIX_NO_BVE","1"},{"TACTIX_CONFLICT_REUSE","0"},
-    {"TACTIX_SLOT_PERMILLE","Vivify:200"},{"TACTIX_NO_FACTOR","1"},
-    {"TACTIX_NO_SWEEP","1"},{"TACTIX_SLOT_DISABLE","Backbone"}};
+    {"TACTIX_FORCE_MODE","stable"},{"TACTIX_REORDER","none"},
+    {"TACTIX_BVE","0"},{"TACTIX_CONFLICT_REUSE","0"},
+    {"TACTIX_SLOT_PERMILLE","Vivify:200"},{"TACTIX_FACTOR","0"},
+    {"TACTIX_SWEEP","0"},{"TACTIX_SLOT_DISABLE","Backbone"}};
   if(index>=sizeof settings/sizeof *settings)return NULL;
   *value=settings[index][1];return settings[index][0];
 }

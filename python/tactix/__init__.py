@@ -434,7 +434,7 @@ class Session:
     def set_default_option(self, name, value):
         self._check()
         if self._lib.dll.tactix_ipasir_set_default_option(self._handle, name.encode(),
-                None if value is None else str(value).encode()):
+                None if value is None else str(int(value) if isinstance(value, bool) else value).encode()):
             raise ValueError('invalid default option')
 
     def set_strategy(self, strategy):

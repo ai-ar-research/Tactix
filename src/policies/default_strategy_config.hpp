@@ -358,7 +358,8 @@ struct DefaultStrategyConfig {
 };
 
 void pose_query_programs(DefaultStrategyConfig &);
-void configure_factor_and_startup_options(DefaultStrategyConfig &);
+DefaultStrategyConfig shipped_default_strategy_config();
+void configure_strategy_options(DefaultStrategyConfig &);
 
 // Borrowed configuration, or the shipped defaults when standalone.
 template <class Config>
