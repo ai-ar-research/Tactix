@@ -459,6 +459,13 @@ static void check_knobs(DefaultPolicy &p, Kernel &) {
 int main() {
   run_tests();
 
+  const char *symmetry[] = {"TACTIX_STRUCTURED_SYMMETRY", "0"};
+  with_env(symmetry, 2, [](DefaultPolicy &policy, Kernel &) {
+    for (const auto &stage : policy.strategy_config().inprocess.structured_root_stages)
+      for (const auto &step : stage.program.sequence)
+        assert(step.rule != "SubstitutionRedundancy");
+  });
+
   const char *disable[] = {"TACTIX_SLOT_DISABLE", "Congruence"};
   with_env(disable, 2, check_disable);
   std::printf("  TACTIX_SLOT_DISABLE=Congruence: entry off, 0 merges\n");

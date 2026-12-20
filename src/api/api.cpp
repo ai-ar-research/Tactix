@@ -224,10 +224,6 @@ static int result_code(tactix_solver *solver, ApplyResult result);
 // Internal introspection of the opaque C handle, for fixed tests and for
 // api_work.cpp's additive entry points; neither depends on the handle layout.
 namespace tactix::api_detail {
-int set_strategy_option(StrategySettings &options,const char *name,const char *value) {
-  return tactix::set_strategy_option(options, name, value);
-}
-
 void *create_query_execution(session::QueryKernel &q,DefaultPolicy &policy,
     StrategySettings &options,volatile sig_atomic_t *stop) {
   if(!q.kernel(q.ticket()) || !q.execution_services(q.ticket()))return nullptr;
@@ -264,11 +260,9 @@ DefaultStrategyConfig &strategy_configuration(void *opaque) {
   auto &s = *static_cast<::tactix_solver *>(opaque);
   if (!s.strategy_configuration) {
     ScopedStrategySettings scoped(&s.default_options);
-    auto configuration = shipped_default_strategy_config();
-    configure_strategy_options(configuration);
-    s.strategy_configuration.emplace(default_policy_configuration(std::move(configuration)));
-    auto &configured = *s.strategy_configuration;
-    if (s.query_owner) pose_query_programs(configured);
+    auto &config = s.strategy_configuration.emplace(shipped_default_strategy_config());
+    configure_strategy_options(config);
+    if (s.query_owner) pose_query_programs(config);
   }
   return *s.strategy_configuration;
 }
@@ -1989,7 +1983,7 @@ int tactix_defer_startup_state(tactix_solver *s) {
 }
 
 int tactix_set_default_option(tactix_solver *s, const char *name, const char *value) {
-  if (!s || api_detail::set_strategy_option(s->default_options, name, value))
+  if (!s || set_strategy_option(s->default_options, name, value))
     return -1;
   s->strategy_configuration.reset();
   return 0;

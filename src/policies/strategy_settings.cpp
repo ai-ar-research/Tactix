@@ -96,22 +96,6 @@ std::string rule_option(std::string_view prefix, std::string_view rule) {
   return result;
 }
 
-// Build the per-rule names once, including for repeated IPASIR queries.
-struct RuleOptions {
-  std::string cursor, order;
-};
-
-const std::vector<RuleOptions> &rule_options() {
-  static const auto names = [] {
-    std::vector<RuleOptions> result;
-    for (const auto &rule : tactix_rules())
-      result.push_back({rule_option("TACTIX_CURSOR_", rule.name),
-                        rule_option("TACTIX_ORDER_", rule.name)});
-    return result;
-  }();
-  return names;
-}
-
 bool valid_value(const Option &option, const char *value) {
   if (!value) return true;
   const std::string_view text(value);
@@ -141,6 +125,17 @@ bool valid_value(const Option &option, const char *value) {
 }
 } // namespace
 
+const std::vector<RuleOptions> &strategy_rule_options() {
+  static const auto names = [] {
+    std::vector<RuleOptions> result;
+    for (const auto &rule : tactix_rules())
+      result.push_back({rule_option("TACTIX_CURSOR_", rule.name),
+                        rule_option("TACTIX_ORDER_", rule.name)});
+    return result;
+  }();
+  return names;
+}
+
 const char *strategy_setting(const char *name) {
   if (active)
     for (const auto &[key, value] : *active)
@@ -165,7 +160,7 @@ bool valid_strategy_option(std::string_view name, const char *value) {
   for (const auto &option : options)
     if (name == option.name) return valid_value(option, value);
   if (name.starts_with("TACTIX_CURSOR_") || name.starts_with("TACTIX_ORDER_")) {
-    for (const auto &rule : rule_options()) {
+    for (const auto &rule : strategy_rule_options()) {
       if (name == rule.cursor)
         return !value || std::string_view(value) == "0" || std::string_view(value) == "1";
       if (name == rule.order) {
@@ -203,7 +198,7 @@ bool validate_strategy_options(std::string &error) {
   };
   for (const auto &option : options)
     if (!valid(option.name)) return false;
-  for (const auto &rule : rule_options())
+  for (const auto &rule : strategy_rule_options())
     if (!valid(rule.cursor.c_str()) || !valid(rule.order.c_str())) return false;
   return true;
 }

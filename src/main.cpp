@@ -17,7 +17,6 @@
 
 #include <algorithm>
 #include <charconv>
-#include <cctype>
 #include <filesystem>
 #include <initializer_list>
 #include <optional>
@@ -129,12 +128,9 @@ static bool feedback_metadata(const char *input, uint32_t bve_gates,
     if (const char *value = strategy_setting(name.c_str())) values.emplace_back(name, value);
   };
   for (const char *name : environment) environment_field(name);
-  // DefaultPolicy's per-rule environment keys are constructed dynamically.
-  for (const auto &rule : tactix_rules()) {
-    std::string name(rule.name);
-    for (char &c : name) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-    environment_field("TACTIX_CURSOR_" + name);
-    environment_field("TACTIX_ORDER_" + name);
+  for (const auto &rule : strategy_rule_options()) {
+    environment_field(rule.cursor);
+    environment_field(rule.order);
   }
   std::sort(values.begin(), values.end());
   values.erase(std::unique(values.begin(), values.end()), values.end());
@@ -159,18 +155,6 @@ static bool same_file(const char *path, const char *other) {
   return (std::filesystem::weakly_canonical(path, a) ==
               std::filesystem::weakly_canonical(other, b) && !a && !b) ||
          std::filesystem::equivalent(path, other, c);
-}
-
-// Poses a `uint32_t` kernel knob from a decimal environment value.
-static void env_u32(const char *name, uint32_t &knob) {
-  if (const char *value = strategy_setting(name))
-    knob = (uint32_t)strtoul(value, nullptr, 10);
-}
-
-// Apply a validated Boolean strategy option.
-static void env_flag(const char *name, bool &knob) {
-  if (const char *value = strategy_setting(name))
-    knob = *value == '1';
 }
 
 // `part` as a percentage of `whole`, or 0 when `whole` is 0.
@@ -209,43 +193,12 @@ static void pose_kernel(Kernel &kernel, uint32_t bve_gate_mask,
   kernel.affine_matrix_provenance_compact = compact_affine_provenance;
   kernel_defer_cold_state(kernel);
   kernel.bve_gate_mask = bve_gate_mask;
-  // Each env knob poses one `Kernel` field, which documents its default; they
-  // are read here so configuration is posed before DefaultPolicy owns it.
-  env_u32("TACTIX_BCE_OCC_LIMIT", kernel.bce_occ_limit);
-  env_u32("TACTIX_TERNARY_OCC_LIMIT", kernel.ternary_occ_limit);
-  env_u32("TACTIX_TERNARY_MAXADD", kernel.ternary_max_add_percent);
-  env_flag("TACTIX_BVE_BACKWARD", kernel.bve_backward);
-  env_flag("TACTIX_BVE_ON_THE_FLY", kernel.bve_on_the_fly_strengthening);
-  if (const char *dt = strategy_setting("TACTIX_BVE_DEF_TICKS"))
-    kernel.bve_definition_budget = strtoull(dt, nullptr, 10);
-  if (const char *dc = strategy_setting("TACTIX_BVE_DEF_CORES"))
-    kernel.bve_definition_cores = std::clamp<uint32_t>(
-        static_cast<uint32_t>(strtoul(dc, nullptr, 10)), 1, 100);
-  env_u32("TACTIX_BVE_DEF_CORE_MULTIPLIER",
-          kernel.bve_definition_core_budget_multiplier);
-  env_flag("TACTIX_VIVIFY_FLUSH", kernel.vivify_flush);
-  env_u32("TACTIX_FACTOR_SIZE", kernel.factor_size);
-  // Kissat's `reduction > bound` acceptance threshold (factor.c:939).
-  env_u32("TACTIX_FACTOR_BOUND", kernel.factor_bound);
-  env_u32("TACTIX_FACTOR_CAND_ROUNDS", kernel.factor_cand_rounds);
-  env_u32("TACTIX_STOP_FUZZ", kernel.stop_fuzz); // see kernel_terminating
-  // Kissat `eagersubsume` (learn.c): default and maximum 4; 0..4 dose it.
-  if (const char *es = strategy_setting("TACTIX_EAGER_SUBSUME")) {
-    const unsigned long n = strtoul(es, nullptr, 10);
-    kernel.eager_subsume = n > Kernel::EAGER_SUBSUME_SLOTS
-                               ? Kernel::EAGER_SUBSUME_SLOTS
-                               : (uint32_t)n;
-  }
-  if (const char *value = strategy_setting("TACTIX_EXT_REASON_BUMP"))
-    kernel.no_ext_reason_bump = *value == '0';
-  // Kissat's one_literal_on_conflict_level shortcut.
+  // Input handling precedes the policy's typed parameter installation.
+  if (const char *period = std::getenv("TACTIX_STOP_FUZZ"))
+    kernel.stop_fuzz = static_cast<uint32_t>(std::strtoul(period, nullptr, 10));
+  if (const char *tumble = std::getenv("TACTIX_TUMBLE"))
+    kernel.tumble = *tumble == '1';
   kernel.conflict_reuse = true;
-  env_flag("TACTIX_CONFLICT_REUSE", kernel.conflict_reuse);
-  // Kissat's `jumpreasons`.
-  env_flag("TACTIX_JUMP_REASONS", kernel.jump_reasons);
-  // Kissat `promote` and `tumble`.
-  env_flag("TACTIX_SHRINK_GLUE", kernel.shrink_glue_promote);
-  env_flag("TACTIX_TUMBLE", kernel.tumble);
 }
 
 int main(int argc, char **argv) {
@@ -323,6 +276,9 @@ int main(int argc, char **argv) {
     }
   }
 
+  if (const char *tumble = std::getenv("TACTIX_TUMBLE");
+      tumble && std::strcmp(tumble, "0") && std::strcmp(tumble, "1"))
+    return fail_unknown("tactix: TACTIX_TUMBLE requires 0 or 1\n");
   std::string option_error;
   if (!validate_strategy_options(option_error))
     return fail_unknown("tactix: %s\n", option_error.c_str());

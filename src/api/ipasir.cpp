@@ -100,7 +100,7 @@ struct NativeRuntime {
       options=caller_options;
       const char *value,*key;
       for(size_t i=0;(key=root->setting(i,&value));++i)
-        (void)api_detail::set_strategy_option(options,key,value);
+        (void)tactix::set_strategy_option(options,key,value);
     }
     return true;
   }
@@ -665,7 +665,7 @@ int tactix_ipasir_get_strategy_counters(void *p,tactix_ipasir_strategy_counters 
   return 0;
 }
 int tactix_ipasir_set_default_option(void *p,const char *name,const char *value) {
-  return p&&!as_session(p)->busy&&!as_session(p)->minimizing?api_detail::set_strategy_option(as_session(p)->options,name,value):-1;
+  return p&&!as_session(p)->busy&&!as_session(p)->minimizing?tactix::set_strategy_option(as_session(p)->options,name,value):-1;
 }
 int tactix_ipasir_set_backtrackable_inprocessing(void *p,int enabled) {
   if(!p || (enabled!=0 && enabled!=1) || as_session(p)->busy || as_session(p)->minimizing)return -1;

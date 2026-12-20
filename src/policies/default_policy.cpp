@@ -1672,7 +1672,6 @@ DefaultPolicy::DefaultPolicy()
       base_config_(), config_(base_config_),
       default_branching_(&config_.branching),
       default_reduction_(&config_.reduction), inprocess_(&config_.inprocess) {
-  pose_affine_structured_stage(base_config_);
   pose_affine_structured_stage(config_);
   // No third default program: a copy can cross a 2-MiB arena boundary.
   default_reduction_.ramp = config_.reduction.ramp_fraction;
@@ -1688,7 +1687,6 @@ DefaultPolicy::DefaultPolicy(const DefaultStrategyConfig &config)
       base_config_(config), config_(config),
       default_branching_(&config_.branching),
       default_reduction_(&config_.reduction), inprocess_(&config_.inprocess) {
-  pose_affine_structured_stage(base_config_);
   pose_affine_structured_stage(config_);
   default_reduction_.ramp = config_.reduction.ramp_fraction;
   retier_.next_conflicts = retier_.interval =
@@ -2963,33 +2961,18 @@ void configure_strategy_options(DefaultStrategyConfig &config_) {
     if (mapped_u32(maximum, step.rule, value))
       step.max_applications = value;
 
-    char knob[96];
-    const auto knob_name = [&knob](const char *prefix,
-                                   const std::string &name) {
-      size_t p = 0;
-      for (const char *s = prefix; *s && p + 1 < sizeof knob; ++s)
-        knob[p++] = *s;
-      for (const char c : name)
-        if (p + 1 < sizeof knob)
-          knob[p++] = static_cast<char>(
-              std::toupper(static_cast<unsigned char>(c)));
-      knob[p] = '\0';
-    };
-    knob_name("TACTIX_CURSOR_", step.rule);
-    if (const char *cursor = strategy_setting(knob))
-      step.cursor_enabled = std::strtoul(cursor, nullptr, 10) != 0;
-    knob_name("TACTIX_ORDER_", step.rule);
-    if (const char *order = strategy_setting(knob)) {
+    const int id = tactix_rule_id(step.rule.c_str());
+    if (id < 0) continue;
+    const auto &names = strategy_rule_options()[id];
+    if (const char *cursor = strategy_setting(names.cursor.c_str()))
+      step.cursor_enabled = *cursor == '1';
+    if (const char *order = strategy_setting(names.order.c_str())) {
       CandidateOrder parsed;
-      if (!parse_candidate_order(order, &parsed)) {
-        std::fprintf(stderr, "c ERROR: %s: unknown candidate-order arm\n",
-                     knob);
-        std::abort();
-      }
-      step.candidate_order = parsed;
+      if (parse_candidate_order(order, &parsed)) step.candidate_order = parsed;
     }
   }
-
+  // Stage selection depends on the effective symmetry setting for this solve.
+  pose_affine_structured_stage(config_);
 }
 
 void DefaultPolicy::configure_from_env(const Kernel &) {
@@ -5332,7 +5315,6 @@ int DefaultPolicy::run_due_pass(Kernel &k, SearchContext &c) {
 
 void DefaultPolicy::set_search_settings(const DefaultStrategyConfig &config) {
   base_config_ = config;
-  pose_affine_structured_stage(base_config_);
   // configure_from_env reads these members back into the configuration.
   chrono_levels = config.analysis.chronological_levels;
   default_branching_.randec_enabled = config.branching.random_sequences;

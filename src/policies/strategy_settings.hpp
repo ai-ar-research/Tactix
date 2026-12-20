@@ -16,6 +16,12 @@ namespace tactix {
 
 using StrategySettings = std::vector<std::pair<std::string, std::string>>;
 
+// Indexed by the public rule id.
+struct RuleOptions {
+  std::string cursor, order;
+};
+const std::vector<RuleOptions> &strategy_rule_options();
+
 // The session's value for `name` if one is in scope, else the environment's.
 const char *strategy_setting(const char *name);
 bool strategy_flag(const char *name);
