@@ -220,6 +220,8 @@ positive option explicitly.
 | `TACTIX_NO_BUMP_REASONS`, `TACTIX_NO_EXT_REASON_BUMP` | `TACTIX_BUMP_REASONS_LIMIT=0`, `TACTIX_EXT_REASON_BUMP=0` |
 | `TACTIX_REPHASE_BOTH_MODES` | `TACTIX_REPHASE_STABLE_ONLY=0` |
 | `TACTIX_REORDER` values 0, 1, 2 | `none`, `stable`, `both` |
+| `TACTIX_ARENA_ORDER` values 0, 1 | `kissat`, `cadical` |
+| `TACTIX_SLOT_CLOCKS` values 1, 2 | `single`, `split` |
 | `TACTIX_FACTOR_FX_GATES` values 1, 2, 3 | `xor`, `ite`, `both` |
 | `TACTIX_FACTOR_FX_SCOPE` values 0, 1, 2 | `irredundant`, `redundant`, `all` |
 | `TACTIX_REDUCE_CADENCE=arith` | `TACTIX_REDUCE_CADENCE=arithmetic` |

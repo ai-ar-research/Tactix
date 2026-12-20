@@ -307,8 +307,11 @@ int main(int argc, char **argv) {
     } else if (std::string_view(a).starts_with("--") && std::strchr(a, '=')) {
       const char *equals = std::strchr(a, '=');
       const auto name = strategy_option_name(std::string_view(a + 2, equals - a - 2));
-      if (set_strategy_option(cli_options, name.c_str(), equals + 1))
+      if (set_strategy_option(cli_options, name.c_str(), equals + 1)) {
+        if (!valid_strategy_option(name, nullptr))
+          return fail_unknown("tactix: unknown option '%s'\n", a);
         return fail_unknown("tactix: invalid strategy option '%s'\n", a);
+      }
     } else if (a[0] == '-' && a[1]) {
       return fail_unknown("tactix: unknown option '%s'\n", a);
     } else if (!cnf_path) {
