@@ -903,3 +903,6 @@ TACTIX_STATS_U64(region_lemmas)
 TACTIX_STATS_U64(region_ticks)
 TACTIX_STATS_U64(region_budget)
 TACTIX_STATS_U64(region_invalidated)
+
+// Initial FX searches actually started after ordinary Factor.
+TACTIX_STATS_U64(factor_fx_probes)

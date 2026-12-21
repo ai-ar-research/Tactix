@@ -44,12 +44,14 @@ public:
 struct FactorContinuation {
   Var selectors;
   FactorHeap heap;
-  std::vector<Lit> order;
+  std::vector<Var> order;
   uint64_t arena_generation = 0;
   uint32_t root_fixed = 0;
 
   explicit FactorContinuation(Var selector_limit) : selectors(selector_limit) {}
 };
+
+struct FxPlan;
 
 // Grid selection strategy interface; the rule never imports policy types.
 struct FactorSelection {
@@ -60,6 +62,7 @@ struct FactorSelection {
   virtual ~FactorSelection() = default;
   virtual void set_bound(uint32_t) {}
   virtual uint32_t extension_growth_bound() const { return 0; }
+  virtual bool accept_first_fx(const Kernel &, const FxPlan &, uint64_t) const { return true; }
   virtual void begin_sweep(const Kernel &) {}
   virtual void end_sweep() {}
   virtual double seed_score(const Kernel &, Lit seed,

@@ -34,6 +34,7 @@
 #include "rules/bce/bce.hpp"
 #include "rules/bve/bve.hpp"
 #include "rules/decide/decide.hpp"
+#include "rules/factor/fx.hpp"
 #include "rules/lucky/lucky.hpp"
 #include "rules/propagate/propagate.hpp"
 #include "rules/reduce/reduce.hpp"
@@ -5969,6 +5970,33 @@ bool DefaultInprocessScheduler::factor_entry_declines(const Kernel &k, SlotEntry
   return false;
 }
 
+bool DefaultFactorMatch::accept_first_fx(const Kernel &k, const FxPlan &plan,
+                                         uint64_t minimum_reduction) const {
+  // Ordinary Factor indexes only short irredundant parents. A plan outside
+  // that index can use the reduction already required of the whole gate.
+  bool outside = true, binary = false;
+  uint64_t pairs[2] = {};
+  for (const auto &pair : plan.pairs()) {
+    ++pairs[pair.negate_output];
+    binary |= pair.remainder.size() == 1;
+    if (pair.remainder.size() + 2 <= k.factor_size &&
+        (!clause_at(k.arena, pair.positive)->redundant() ||
+         !clause_at(k.arena, pair.negative)->redundant()))
+      outside = false;
+  }
+  // Each output sign can pay for its own two defining clauses.
+  if (outside || std::min(pairs[0], pairs[1]) >= 2 + minimum_reduction)
+    return true;
+  // A binary quotient can also connect existing implications. Require at
+  // least one binary occurrence per context at each input of the gate.
+  const auto connected = [&](Lit l) {
+    return uint64_t(k.watches.binary_size(l)) + k.watches.binary_size(negate(l))
+           >= plan.pairs().size();
+  };
+  return binary && connected(plan.left_literal()) && connected(plan.right_literal()) &&
+         (plan.gate_kind() == FxGate::Xor || connected(plan.else_literal()));
+}
+
 DefaultFactorDose::DefaultFactorDose(Kernel &k, DefaultFactorMatch &selection,
                                      bool configured_fx, bool delayed)
     : kernel_(k), selection_(selection), selectors_(k.nvars),
@@ -5977,7 +6005,10 @@ DefaultFactorDose::DefaultFactorDose(Kernel &k, DefaultFactorMatch &selection,
       previous_continuation_(selection.continuation), factor_ticks_(k.stats.factor_ticks),
       discovery_ticks_(selection.fx_discovery_ticks), publications_(k.stats.factor_fx_publications),
       seeking_(previous_allowed_ && !delayed && !k.factor_fx && configured_fx &&
-               k.stats.conflicts && k.stats.factor_ticks),
+               k.stats.conflicts && k.stats.factor_ticks &&
+               k.fx_probe != Kernel::FxProbe::Closed &&
+               (k.fx_probe != Kernel::FxProbe::Exhausted ||
+                selection.extension_growth_bound() > k.fx_probe_bound)),
       running_(previous_allowed_ && !delayed && (k.factor_fx || seeking_)),
       consumed_delay_(k.factor_fx && delayed) {
   if (running_) selection_.continuation = &continuation_.emplace(selectors_);
