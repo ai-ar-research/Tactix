@@ -78,25 +78,14 @@ static inline int read_cnf(const char *path, struct cnf *f) {
  * structure's certificate is pseudo-Boolean (whole-run PBP); otherwise the
  * proof route is automatic, as in `tactix`. */
 static inline tactix *structure_session(const struct cnf *f, const char *proof, int recognized) {
-  static const char *const settings[][2] = {
-      {"TACTIX_FACTOR_FX", "1"},
-      {"TACTIX_CONFLICT_ER", "auto"},
-      {"TACTIX_STARTUP_MATCHING_COUNT", "1"},
-      {"TACTIX_STARTUP_AFFINE_QUOTIENT", "1"},
-      {"TACTIX_PARITY_REFUTATION_MAXIMUM_ARITY", "8"},
-  };
   tactix *s = tactix_init();
-  size_t i;
-  for (i = 0; i < sizeof settings / sizeof *settings; ++i)
-    if (!getenv(settings[i][0])) tactix_set_default_option(s, settings[i][0], settings[i][1]);
   tactix_defer_startup_state(s);
-  tactix_set_bve_gates(s, TACTIX_BVE_GATES_DEFAULT);
   if (tactix_discard_structural_provenance(s) ||
       (proof && tactix_proof(s, proof, recognized ? TACTIX_PROOF_PBP : TACTIX_PROOF_AUTO))) {
     fprintf(stderr, "cannot create proof '%s'\n", proof);
     exit(1);
   }
-  for (i = 0; i < f->lits.size; ++i)
+  for (size_t i = 0; i < f->lits.size; ++i)
     if (tactix_add_checked(s, f->lits.at[i])) exit(1);
   return s;
 }

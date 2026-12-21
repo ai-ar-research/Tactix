@@ -1469,10 +1469,9 @@ void DefaultStrategyConfig::visit_settings(Sink &sink) const {
          return serialize_lucky_parameters(ramsey_startup.parameters, LUCKY_STARTUP_RAMSEY);
        }));
   SnapshotGroup<Sink>{sink, "startup_count"}("enabled", startup_count.enabled);
-  if (startup_count.matching)
-    SnapshotGroup<Sink>{sink, "startup_count"}("matching", true);
-  if (startup_count.affine_quotient)
-    SnapshotGroup<Sink>{sink, "startup_count"}("affine_quotient", true);
+  SnapshotGroup<Sink>{sink, "startup_count"}
+      ("matching", startup_count.matching)
+      ("affine_quotient", startup_count.affine_quotient);
   SnapshotGroup<Sink>{sink, "affine_root_closure"}
       TACTIX_SNAPSHOT_DEFAULT_SETTINGS(AFFINE_ROOT, affine_root_closure);
   SnapshotGroup<Sink>{sink, "graph_labeling_model"}
@@ -1673,7 +1672,6 @@ DefaultPolicy::DefaultPolicy()
       base_config_(), config_(base_config_),
       default_branching_(&config_.branching),
       default_reduction_(&config_.reduction), inprocess_(&config_.inprocess) {
-  pose_affine_structured_stage(base_config_);
   pose_affine_structured_stage(config_);
   // No third default program: a copy can cross a 2-MiB arena boundary.
   default_reduction_.ramp = config_.reduction.ramp_fraction;
@@ -1689,7 +1687,6 @@ DefaultPolicy::DefaultPolicy(const DefaultStrategyConfig &config)
       base_config_(config), config_(config),
       default_branching_(&config_.branching),
       default_reduction_(&config_.reduction), inprocess_(&config_.inprocess) {
-  pose_affine_structured_stage(base_config_);
   pose_affine_structured_stage(config_);
   default_reduction_.ramp = config_.reduction.ramp_fraction;
   retier_.next_conflicts = retier_.interval =
@@ -2865,167 +2862,58 @@ void pose_query_programs(DefaultStrategyConfig &config) {
           p->preserve_query = true;
 }
 
-void configure_factor_and_startup_options(DefaultStrategyConfig &config) {
-  if (const char *value = strategy_setting("TACTIX_CONFLICT_ER")) {
-    if (!std::strcmp(value, "auto"))
-      config.analysis.conflict_er = config.analysis.conflict_er_auto = true;
-    else if (!std::strcmp(value, "eager") || !std::strcmp(value, "off")) {
-      config.analysis.conflict_er = !std::strcmp(value, "eager");
-      config.analysis.conflict_er_auto = false;
-    }
-  }
-  if (const char *value = strategy_setting("TACTIX_STARTUP_MATCHING_COUNT"))
-    config.startup_count.matching = std::strtoul(value, nullptr, 10) != 0;
-  if (const char *value = strategy_setting("TACTIX_STARTUP_AFFINE_QUOTIENT"))
-    config.startup_count.affine_quotient = std::strtoul(value, nullptr, 10) != 0;
-  auto &ip = config.inprocess;
-  auto &factor = ip.factor_parameters;
-  const auto bounded_u32 = [](const char *name, uint32_t minimum,
-                              uint32_t maximum, uint32_t fallback) {
-    if (const char *value = strategy_setting(name)) {
-      uint32_t parsed;
-      const char *end = value + std::strlen(value);
-      const auto result = std::from_chars(value, end, parsed);
-      if (result.ec == std::errc{} && result.ptr == end &&
-          minimum <= parsed && parsed <= maximum)
-        return parsed;
-    }
-    return fallback;
-  };
-  auto &parity_arity = config.parity_model.parameters.refutation_maximum_arity;
-  parity_arity = bounded_u32(
-      "TACTIX_PARITY_REFUTATION_MAXIMUM_ARITY", 2,
-      strategy::ParityModelParameters::REFUTATION_PB_MAXIMUM_ARITY, parity_arity);
-  factor.fx = bounded_u32("TACTIX_FACTOR_FX", 0, 1, factor.fx) != 0;
-  if (factor.fx) {
-    auto &fx = factor.fx_options;
-    fx.maximum_clause_size = bounded_u32("TACTIX_FACTOR_FX_MAXIMUM_CLAUSE_SIZE",
-                                       3, UINT32_MAX, fx.maximum_clause_size);
-    fx.minimum_reduction = bounded_u32("TACTIX_FACTOR_FX_MINIMUM_REDUCTION",
-                                     0, UINT32_MAX, fx.minimum_reduction);
-    fx.gates = bounded_u32("TACTIX_FACTOR_FX_GATES", 1, 3, fx.gates);
-    fx.scope = static_cast<FxClauseScope>(bounded_u32("TACTIX_FACTOR_FX_SCOPE", 0,
-        unsigned(FxClauseScope::All), unsigned(fx.scope)));
-    ip.factor_fx_effort_floor = bounded_u32("TACTIX_FACTOR_FX_EFFORT_FLOOR",
-        0, PERMILLE_SCALE, ip.factor_fx_effort_floor);
-  }
+DefaultStrategyConfig shipped_default_strategy_config() {
+  DefaultStrategyConfig config;
+  config.inprocess.factor_parameters.fx = true;
+  config.analysis.conflict_er = config.analysis.conflict_er_auto = true;
+  config.startup_count.matching = config.startup_count.affine_quotient = true;
+  config.parity_model.parameters.refutation_maximum_arity = 8;
+  return config;
 }
 
-void DefaultPolicy::configure_from_env(const Kernel &) {
-  config_ = base_config_;
-  // Callers and tests may set these public members before solve().
-  config_.analysis.chronological_levels = chrono_levels;
-  config_.branching.random_sequences = default_branching_.randec_enabled;
-  // Parses: decimal u32/u64, nonzero flag, first char not '0', or presence.
-  const auto setting_u32 = [](const char *name, uint32_t &slot) {
-    if (const char *s = strategy_setting(name))
-      slot = static_cast<uint32_t>(std::strtoul(s, nullptr, 10));
-  };
-  const auto setting_u64 = [](const char *name, uint64_t &slot) {
-    if (const char *s = strategy_setting(name))
-      slot = std::strtoull(s, nullptr, 10);
-  };
-  const auto setting_number_flag = [](const char *name, bool &slot) {
-    if (const char *s = strategy_setting(name))
-      slot = std::strtoul(s, nullptr, 10) != 0;
-  };
-  const auto setting_flag = [](const char *name, bool &slot) {
-    if (const char *s = strategy_setting(name))
-      slot = *s != '0';
-  };
-  const auto setting_present = [](const char *name, auto &slot, auto value) {
-    if (strategy_setting(name))
-      slot = value;
-  };
-  if (const char *fm = strategy_setting("TACTIX_FORCE_MODE")) {
-    if (!std::strcmp(fm, "focused"))
-      config_.mode.force = 1;
-    else if (!std::strcmp(fm, "stable"))
-      config_.mode.force = 2;
+void configure_strategy_options(DefaultStrategyConfig &config_) {
+  // All supplied values have been checked by the shared option catalog.
+#define FLAG(Name, Field) \
+  if (const char *value = strategy_setting("TACTIX_" #Name)) \
+    config_.Field = *value == '1';
+#define NUMBER(Name, Field, Minimum, Maximum) \
+  if (const char *value = strategy_setting("TACTIX_" #Name)) \
+    config_.Field = static_cast<decltype(config_.Field)>(std::strtoull(value, nullptr, 10));
+#define REAL(Name, Field) \
+  if (const char *value = strategy_setting("TACTIX_" #Name)) \
+    config_.Field = std::strtod(value, nullptr);
+#define CHOICE(Name, Values, DefaultIndex)
+#define SPECIAL(Name, Kind, Syntax)
+#include "policies/default_options.inc"
+#undef FLAG
+#undef NUMBER
+#undef REAL
+#undef CHOICE
+#undef SPECIAL
+
+  if (const int mode = strategy_choice("TACTIX_CONFLICT_ER"); mode >= 0) {
+    config_.analysis.conflict_er = mode != 0;
+    config_.analysis.conflict_er_auto = mode == 2;
   }
-  setting_present("TACTIX_NO_BUMP_REASONS", config_.analysis.bump_reason_limit,
-                  uint32_t{0});
-  setting_u32("TACTIX_BUMP_REASONS_LIMIT", config_.analysis.bump_reason_limit);
-  if (const char *br = strategy_setting("TACTIX_BUMP_REASONS_RATE"))
-    config_.analysis.bump_reason_rate = std::strtod(br, nullptr);
-  const char *cad = strategy_setting("TACTIX_REDUCE_CADENCE"); // "sqrt" | "arith"
-  const char *rmp = strategy_setting("TACTIX_REDUCE_RAMP");    // "1" | "0"
-  if (cad)
-    config_.reduction.square_root_cadence = std::strcmp(cad, "arith") != 0;
-  if (rmp)
-    config_.reduction.ramp_fraction = rmp[0] == '1';
-  else if (cad)
-    config_.reduction.ramp_fraction = config_.reduction.square_root_cadence;
-  setting_present("TACTIX_NO_DYNAMIC_TIERS", config_.reduction.dynamic_tiers, false);
-  setting_present("TACTIX_NO_COMPACT", config_.reduction.compact_variables, false);
-  setting_number_flag("TACTIX_LUCKY_LATE", config_.rephase.late_lucky);
-  setting_present("TACTIX_REPHASE_BOTH_MODES", config_.rephase.stable_only, false);
-  setting_u32("TACTIX_REORDER", config_.reorder.mode);
-  if (const char *cl = strategy_setting("TACTIX_CHRONO_LEVELS")) {
-    const long n = std::strtol(cl, nullptr, 10);
-    if (n >= 0)
-      config_.analysis.chronological_levels = static_cast<uint32_t>(n);
+  if (const int mode = strategy_choice("TACTIX_AFFINE_REASONS"); mode >= 0)
+    config_.affine_search.reason_mode = static_cast<DefaultStrategyConfig::AffineSearch::ReasonMode>(mode);
+  if (const int mode = strategy_choice("TACTIX_FORCE_MODE"); mode >= 0)
+    config_.mode.force = mode;
+  if (const int mode = strategy_choice("TACTIX_REDUCE_CADENCE"); mode >= 0) {
+    config_.reduction.square_root_cadence = mode == 0;
+    if (!strategy_setting("TACTIX_REDUCE_RAMP"))
+      config_.reduction.ramp_fraction = config_.reduction.square_root_cadence;
   }
-  setting_flag("TACTIX_CONFLICT_REUSE", config_.analysis.conflict_reuse);
-  setting_flag("TACTIX_JUMP_REASONS", config_.analysis.jump_reasons);
-  setting_flag("TACTIX_SHRINK_GLUE", config_.analysis.shrink_glue_promote);
-  setting_present("TACTIX_NO_EXT_REASON_BUMP",
-                  config_.analysis.bump_extension_reasons, false);
-  if (const char *value = strategy_setting("TACTIX_EAGER_SUBSUME"))
-    config_.analysis.eager_subsume = std::min<uint32_t>(
-        static_cast<uint32_t>(std::strtoul(value, nullptr, 10)),
-        strategy::AnalyzeParameters::EAGER_SUBSUME_CAPACITY);
-  setting_flag("TACTIX_RANDEC", config_.branching.random_sequences);
-  setting_u64("TACTIX_WALK_PERMILLE", config_.rephase.walk_permille);
-  auto &ip = config_.inprocess;
-  auto &factor = ip.factor_parameters;
-  auto &sweep = ip.sweep_parameters;
-  setting_u32("TACTIX_BVE_RAMP_MAX", ip.bve_default_ceiling);
-  setting_u64("TACTIX_BVE_DEF_TICKS", ip.bve_definition_budget);
-  if (const char *dc = strategy_setting("TACTIX_BVE_DEF_CORES"))
-    ip.bve_definition_cores = std::clamp<uint32_t>(
-        static_cast<uint32_t>(std::strtoul(dc, nullptr, 10)), 1, 100);
-  setting_u32("TACTIX_BVE_DEF_CORE_MULTIPLIER",
-              ip.bve_definition_core_budget_multiplier);
-  setting_flag("TACTIX_BVE_BACKWARD", ip.bve_backward);
-  setting_flag("TACTIX_BVE_ON_THE_FLY", ip.bve_on_the_fly_strengthening);
-  setting_u32("TACTIX_BCE_OCC_LIMIT", ip.bce_parameters.occurrence_limit);
-  setting_u32("TACTIX_TERNARY_OCC_LIMIT", ip.ternary_parameters.occurrence_limit);
-  setting_u32("TACTIX_TERNARY_MAXADD",
-              ip.ternary_parameters.maximum_add_percent);
-  setting_u32("TACTIX_FACTOR_SIZE", factor.maximum_clause_size);
-  setting_u32("TACTIX_FACTOR_BOUND", factor.growth_bound);
-  setting_u32("TACTIX_FACTOR_CAND_ROUNDS", factor.candidate_rounds);
-  configure_factor_and_startup_options(config_);
-  setting_flag("TACTIX_VIVIFY_FLUSH", ip.vivify_parameters.flush);
-  setting_present("TACTIX_NO_BVE", ip.bve_enabled, false);
-  setting_present("TACTIX_NO_FACTOR", ip.factor_enabled, false);
-  setting_present("TACTIX_NO_SWEEP", ip.sweep_enabled, false);
-  setting_flag("TACTIX_SUBSUME_HOLD", ip.hold_subsume_until_eliminate);
-  setting_flag("TACTIX_TOUCH_MARKS", ip.touch_filter);
-  setting_flag("TACTIX_TOUCH_REDUNDANT", ip.likely_kept_redundant);
-  setting_u32("TACTIX_SWEEP_DEPTH", sweep.max_depth);
-  setting_u32("TACTIX_SWEEP_VARS", sweep.max_env_vars);
-  setting_u32("TACTIX_SWEEP_CLAUSES", sweep.max_env_clauses);
-  setting_u32("TACTIX_SWEEP_CANDIDATES", sweep.max_candidates);
-  setting_u32("TACTIX_SWEEP_FLIP_ROUNDS", sweep.flip_rounds);
-  setting_u32("TACTIX_SWEEP_SEEDS", sweep.max_seeds);
-  setting_u64("TACTIX_SWEEP_TICKS", sweep.env_ticks);
-  setting_u64("TACTIX_SWEEP_ROUND_TICKS", sweep.round_ticks);
-  setting_number_flag("TACTIX_SWEEP_STRIP", sweep.strip_false);
-  setting_number_flag("TACTIX_SWEEP_CLOSURE", sweep.measure_closure);
-  setting_number_flag("TACTIX_SWEEP_PARTITION", sweep.full_partition);
-  setting_number_flag("TACTIX_SWEEP_RESUME", sweep.resume);
-  setting_number_flag("TACTIX_SWEEP_FORCE_GENERAL", sweep.force_general_proof);
-  setting_number_flag("TACTIX_ARENA_ORDER", ip.cadical_arena_ordering_enabled);
-  setting_present("TACTIX_NO_CLOSURE_DELAY", ip.closure_delay, false);
-  setting_u64("TACTIX_FACTOR_INIT_TICKS", ip.factor_initial_ticks);
-  setting_present("TACTIX_PREPROCESS_ONLY", ip.preprocess_only, true);
-  setting_number_flag("TACTIX_PREPROCESS_FOLLOWUPS", ip.preprocess_followups);
-  if (const char *value = strategy_setting("TACTIX_SLOT_CLOCKS"))
-    ip.split_clocks = std::strtoul(value, nullptr, 10) != 1;
-  setting_number_flag("TACTIX_SLOT_WATERMARK", ip.watermarks);
-  setting_number_flag("TACTIX_FACTOR_COUPLE", ip.couple_factor_bound);
+  if (const int mode = strategy_choice("TACTIX_REORDER"); mode >= 0)
+    config_.reorder.mode = mode;
+  if (const int mode = strategy_choice("TACTIX_ARENA_ORDER"); mode >= 0)
+    config_.inprocess.cadical_arena_ordering_enabled = mode != 0;
+  if (const int mode = strategy_choice("TACTIX_SLOT_CLOCKS"); mode >= 0)
+    config_.inprocess.split_clocks = mode != 0;
+  if (const int mode = strategy_choice("TACTIX_FACTOR_FX_GATES"); mode >= 0)
+    config_.inprocess.factor_parameters.fx_options.gates = mode + 1;
+  if (const int mode = strategy_choice("TACTIX_FACTOR_FX_SCOPE"); mode >= 0)
+    config_.inprocess.factor_parameters.fx_options.scope = static_cast<FxClauseScope>(mode);
 
   const auto list_has = [](const char *list, const std::string &name) {
     if (!list)
@@ -3073,33 +2961,26 @@ void DefaultPolicy::configure_from_env(const Kernel &) {
     if (mapped_u32(maximum, step.rule, value))
       step.max_applications = value;
 
-    char knob[96];
-    const auto knob_name = [&knob](const char *prefix,
-                                   const std::string &name) {
-      size_t p = 0;
-      for (const char *s = prefix; *s && p + 1 < sizeof knob; ++s)
-        knob[p++] = *s;
-      for (const char c : name)
-        if (p + 1 < sizeof knob)
-          knob[p++] = static_cast<char>(
-              std::toupper(static_cast<unsigned char>(c)));
-      knob[p] = '\0';
-    };
-    knob_name("TACTIX_CURSOR_", step.rule);
-    if (const char *cursor = strategy_setting(knob))
-      step.cursor_enabled = std::strtoul(cursor, nullptr, 10) != 0;
-    knob_name("TACTIX_ORDER_", step.rule);
-    if (const char *order = strategy_setting(knob)) {
+    const int id = tactix_rule_id(step.rule.c_str());
+    if (id < 0) continue;
+    const auto &names = strategy_rule_options()[id];
+    if (const char *cursor = strategy_setting(names.cursor.c_str()))
+      step.cursor_enabled = *cursor == '1';
+    if (const char *order = strategy_setting(names.order.c_str())) {
       CandidateOrder parsed;
-      if (!parse_candidate_order(order, &parsed)) {
-        std::fprintf(stderr, "c ERROR: %s: unknown candidate-order arm\n",
-                     knob);
-        std::abort();
-      }
-      step.candidate_order = parsed;
+      if (parse_candidate_order(order, &parsed)) step.candidate_order = parsed;
     }
   }
+  // Stage selection depends on the effective symmetry setting for this solve.
+  pose_affine_structured_stage(config_);
+}
 
+void DefaultPolicy::configure_from_env(const Kernel &) {
+  config_ = base_config_;
+  // Callers and tests may set these public members before solve().
+  config_.analysis.chronological_levels = chrono_levels;
+  config_.branching.random_sequences = default_branching_.randec_enabled;
+  configure_strategy_options(config_);
   std::string config_error;
   if (!config_.valid(&config_error)) {
     std::fprintf(stderr, "c ERROR: invalid strategy configuration: %s\n",
@@ -5434,7 +5315,6 @@ int DefaultPolicy::run_due_pass(Kernel &k, SearchContext &c) {
 
 void DefaultPolicy::set_search_settings(const DefaultStrategyConfig &config) {
   base_config_ = config;
-  pose_affine_structured_stage(base_config_);
   // configure_from_env reads these members back into the configuration.
   chrono_levels = config.analysis.chronological_levels;
   default_branching_.randec_enabled = config.branching.random_sequences;
@@ -5489,7 +5369,7 @@ int DefaultPolicy::search_episode(Kernel &k, uint64_t conflicts, bool restart_to
 namespace {
 void slot_trace_entry(const Kernel &k, const DefaultInprocessScheduler::SlotEntry &e,
                       const RuleVTable &r, int outer) {
-  if (!strategy_setting("TACTIX_SLOT_TRACE"))
+  if (!strategy_flag("TACTIX_SLOT_TRACE"))
     return;
   std::fprintf(stderr,
                "[slot] phase=%llu outer=%d %s enabled=%d defer=%d "
@@ -5822,7 +5702,7 @@ DefaultInprocessScheduler::run_dosed_entry(Kernel &k, SlotEntry &e, const RuleVT
       bve_invocation_session->order_by_score_heap(payloads_.data(), n);
     else if (!initial_fast_bve)
       order_candidates(k, e, payloads_.data(), n);
-    if (strategy_setting("TACTIX_SLOT_TRACE"))
+    if (strategy_flag("TACTIX_SLOT_TRACE"))
       std::fprintf(stderr,
                    "[slot]   %s pass=%u n=%u bve_bound=%u meter=%llu "
                    "limit=%llu\n",
@@ -7282,7 +7162,7 @@ void DefaultInprocessScheduler::set_entry_limit(SlotEntry &e, Kernel &k) {
 #ifdef TACTIX_ENABLE_RULE_JOURNAL
   e.journal_reference = reference;
 #endif
-  if (strategy_setting("TACTIX_SLOT_TRACE"))
+  if (strategy_flag("TACTIX_SLOT_TRACE"))
     std::fprintf(stderr,
                  "[slot-limit] %s now=%llu anchor=%llu reference=%llu "
                  "permille=%u delta=%llu meter=%llu\n",
@@ -7396,12 +7276,12 @@ int default_solve(Kernel &k, volatile sig_atomic_t *stop) {
 
 int default_solve(Kernel &k, volatile sig_atomic_t *stop,
                   strategy::RegionProgram *regions) {
-  DefaultPolicy policy;
+  DefaultPolicy policy(shipped_default_strategy_config());
   const int res = policy.solve(k, stop, regions);
-  if (strategy_setting("TACTIX_STRATEGY_CONFIG"))
+  if (strategy_flag("TACTIX_STRATEGY_CONFIG"))
     std::printf("c strategy-config %s\n",
                 policy.strategy_config_snapshot().c_str());
-  if (strategy_setting("TACTIX_SLOT_STATS"))
+  if (strategy_flag("TACTIX_SLOT_STATS"))
     policy.inprocess().report(k);
   return res;
 }

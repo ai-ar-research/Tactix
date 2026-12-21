@@ -238,23 +238,24 @@ controls how a particular application runs.
 
 | Setting | Example value | Effect |
 | --- | --- | --- |
-| `TACTIX_FORCE_MODE` | `stable` or `focused` | Keep the built-in search in one mode |
+| `TACTIX_FORCE_MODE` | `auto`, `focused` or `stable` | Schedule modes automatically or force one mode |
 | `TACTIX_SLOT_DISABLE` | `Backbone,Sweep` | Disable those scheduled rules |
 | `TACTIX_SLOT_ENABLE` | `Vivify` | Enable that rule in the built-in schedule |
 | `TACTIX_SLOT_PERMILLE` | `Vivify:200` | Set the rule's effort share in parts per thousand of its work measure |
 | `TACTIX_SLOT_MAX_APPLIES` | `Vivify:2` | Cap applications in a scheduled step |
 | `TACTIX_FACTOR_FX` | `0` or `1` | Disable or enable XOR/ITE factoring |
-| `TACTIX_CONFLICT_ER` | `auto`, `eager`, or `off` | Choose how conflict-clause definitions are introduced |
+| `TACTIX_CONFLICT_ER` | `auto`, `1` (eager), or `0` (disabled) | Choose how conflict-clause definitions are introduced |
 | `TACTIX_STARTUP_MATCHING_COUNT` | `0` or `1` | Disable or enable a startup counting check |
 
 Use comma-separated rule names or `Rule:value` pairs for schedule options.
-Rule names are case-sensitive. Some switches, such as `TACTIX_NO_BVE`,
-take effect whenever the name is set. A successful setter call stores any
-name beginning with `TACTIX_`. The strategy interprets its value at solve
-time. Invalid values may be ignored, replaced by defaults, or rejected
-during configuration validation. Find the supported names and values in
-the [strategy option reader](../src/policies/default_policy.cpp#L2915) and
-the [factoring and startup options](../src/policies/default_policy.cpp#L2868).
+Rule names are case-sensitive. Both setters validate names and values
+immediately. An invalid option returns `-1` and preserves the previous
+setting. Pass `NULL` as the value to restore the environment or shipped
+default. In Python use `session.set_default_option("TACTIX_FACTOR_FX", 0)`
+and pass `None` to clear it. Invalid options raise `ValueError`.
+
+See [default strategy options](cli.md#configure-the-default-strategy)
+and the [option catalog](../src/policies/default_options.inc).
 
 To confirm an option such as `TACTIX_FORCE_MODE`, inspect the
 `c strategy-config` line printed by the run. For plain C, set

@@ -64,8 +64,6 @@ void *create_query_execution(session::QueryKernel &,DefaultPolicy &,
 void destroy_query_execution(void *);
 bool query_execution_settled(void *);
 session::QuerySolveStatus query_execution_status(void *);
-int set_strategy_option(std::vector<std::pair<std::string,std::string>> &,
-    const char *name,const char *value);
 // One search episode of the session's DefaultPolicy with `settings`, on an
 // ordinary session at decision level zero, published as tactix_solve
 // publishes its result; -1 otherwise.

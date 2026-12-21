@@ -140,6 +140,7 @@ struct tactix_solver {
     // Match the CLI/reference default; rule-level fixtures using a bare Kernel
     // can still exercise the non-reuse path explicitly.
     kernel.conflict_reuse = true;
+    kernel.bve_gate_mask = BVE_GATE_KISSAT_DEFAULT;
   }
   tactix_solver(session::QueryKernel &q,DefaultPolicy &policy,StrategySettings &options,
       volatile sig_atomic_t *stop)
@@ -223,13 +224,6 @@ static int result_code(tactix_solver *solver, ApplyResult result);
 // Internal introspection of the opaque C handle, for fixed tests and for
 // api_work.cpp's additive entry points; neither depends on the handle layout.
 namespace tactix::api_detail {
-int set_strategy_option(StrategySettings &options,const char *name,const char *value) {
-  if(!name || std::strncmp(name,"TACTIX_",7)!=0)return -1;
-  for(auto it=options.begin();it!=options.end();++it)
-    if(it->first==name) {if(value)it->second=value;else options.erase(it);return 0;}
-  if(value)options.emplace_back(name,value);
-  return 0;
-}
 void *create_query_execution(session::QueryKernel &q,DefaultPolicy &policy,
     StrategySettings &options,volatile sig_atomic_t *stop) {
   if(!q.kernel(q.ticket()) || !q.execution_services(q.ticket()))return nullptr;
@@ -266,10 +260,9 @@ DefaultStrategyConfig &strategy_configuration(void *opaque) {
   auto &s = *static_cast<::tactix_solver *>(opaque);
   if (!s.strategy_configuration) {
     ScopedStrategySettings scoped(&s.default_options);
-    auto &configuration = s.strategy_configuration.emplace(
-        default_policy_configuration(DefaultStrategyConfig{}));
-    configure_factor_and_startup_options(configuration);
-    if (s.query_owner) pose_query_programs(configuration);
+    auto &config = s.strategy_configuration.emplace(shipped_default_strategy_config());
+    configure_strategy_options(config);
+    if (s.query_owner) pose_query_programs(config);
   }
   return *s.strategy_configuration;
 }
@@ -391,8 +384,11 @@ void certify_unsat(tactix_solver *solver) {
   if (solver->proof.dsr_follow_on_pending()) {
     ScopedStrategySettings settings(&solver->default_options);
     const DsrFollowOn follow_on = run_dsr_follow_on(
-        solver->kernel, solver->proof, DefaultStrategyConfig{},
-        [](Kernel &kernel) { kernel.conflict_reuse = true; }, nullptr);
+        solver->kernel, solver->proof, shipped_default_strategy_config(),
+        [&](Kernel &kernel) {
+          kernel.conflict_reuse = true;
+          kernel.bve_gate_mask = strategy_bve_gates(solver->kernel.bve_gate_mask);
+        }, nullptr);
     if (follow_on.result != 20)
       proof_error("the DSR follow-on solve did not refute the formula");
   }
@@ -1987,7 +1983,7 @@ int tactix_defer_startup_state(tactix_solver *s) {
 }
 
 int tactix_set_default_option(tactix_solver *s, const char *name, const char *value) {
-  if (!s || api_detail::set_strategy_option(s->default_options, name, value))
+  if (!s || set_strategy_option(s->default_options, name, value))
     return -1;
   s->strategy_configuration.reset();
   return 0;
@@ -2129,7 +2125,15 @@ static int run_default_policy(tactix_solver *s, const std::function<int()> &run)
   int r;
   {
     ScopedStrategySettings settings(&s->default_options);
+    std::string error;
+    if (!validate_strategy_options(error)) {
+      std::fprintf(stderr, "c ERROR: %s\n", error.c_str());
+      return 0;
+    }
+    const auto saved_gates = s->kernel.bve_gate_mask;
+    s->kernel.bve_gate_mask = strategy_bve_gates(saved_gates);
     r = run();
+    s->kernel.bve_gate_mask = saved_gates;
   }
   rule_journal_flush();
   external_state_change(s);
@@ -3091,7 +3095,10 @@ uint64_t tactix_stat(tactix_solver *s, int stat_id) {
 uint64_t tactix_config(tactix_solver *s, int cfg_id) {
   const Kernel &k = s->kernel;
   switch (cfg_id) {
-  case TACTIX_CFG_BVE_GATES: return k.bve_gate_mask;
+  case TACTIX_CFG_BVE_GATES: {
+    ScopedStrategySettings settings(&s->default_options);
+    return strategy_bve_gates(k.bve_gate_mask);
+  }
   case TACTIX_CFG_BVE_BOUND: return k.bve_bound;
   case TACTIX_CFG_FACTOR_BOUND: return k.factor_bound;
   case TACTIX_CFG_FACTOR_COMPOSITE: return k.factor_composite ? 1 : 0;

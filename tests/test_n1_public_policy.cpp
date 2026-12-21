@@ -21,9 +21,9 @@ static void clause(tactix_c_handle *s, std::initializer_list<int> lits) {
 
 static void sweep(bool disabled, bool explicit_seed) {
   if (disabled)
-    setenv("TACTIX_NO_SWEEP", "1", 1);
+    setenv("TACTIX_SWEEP", "0", 1);
   else
-    unsetenv("TACTIX_NO_SWEEP");
+    unsetenv("TACTIX_SWEEP");
   tactix_c_handle *s = tactix_init();
   clause(s, {1, 2});
   clause(s, {1, -2});
@@ -36,7 +36,7 @@ static void sweep(bool disabled, bool explicit_seed) {
   assert(result == 0 && tactix_stat(s, TACTIX_STAT_SWEEP_TICKS) > 0);
   assert(tactix_stat(s, TACTIX_STAT_ROOT_FIXED) >= 1);
   tactix_release(s);
-  unsetenv("TACTIX_NO_SWEEP");
+  unsetenv("TACTIX_SWEEP");
 }
 
 static void reduce(bool locked) {

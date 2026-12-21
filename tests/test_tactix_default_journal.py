@@ -18,7 +18,7 @@ def run(cnf, env):
     # This fixture exercises search/inprocessing journal dispatch. A startup
     # symmetry program can settle pigeonhole before search, so turn it off.
     result = subprocess.run([str(binary), "--dsr",
-                             "--default-structured-symmetry=off", str(cnf),
+                             "--structured-symmetry=0", str(cnf),
                              str(cnf.parent / "journal.dsr")],
                             env=env, text=True,
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE)

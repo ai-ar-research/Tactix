@@ -4,10 +4,10 @@ from . import capi
 
 class Cruxmiter:
     """Python transcription of the C Cruxmiter root program, not a native delegate."""
-    settings = (('TACTIX_FORCE_MODE','stable'),('TACTIX_REORDER','0'),
-                ('TACTIX_NO_BVE','1'),('TACTIX_CONFLICT_REUSE','0'),
-                ('TACTIX_SLOT_PERMILLE','Vivify:200'),('TACTIX_NO_FACTOR','1'),
-                ('TACTIX_NO_SWEEP','1'),('TACTIX_SLOT_DISABLE','Backbone'))
+    settings = (('TACTIX_FORCE_MODE','stable'),('TACTIX_REORDER','none'),
+                ('TACTIX_BVE','0'),('TACTIX_CONFLICT_REUSE','0'),
+                ('TACTIX_SLOT_PERMILLE','Vivify:200'),('TACTIX_FACTOR','0'),
+                ('TACTIX_SWEEP','0'),('TACTIX_SLOT_DISABLE','Backbone'))
 
     def __init__(self): self.begin()
 

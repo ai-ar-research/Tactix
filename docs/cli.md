@@ -182,9 +182,23 @@ is an error.
 If you attach proofs in a library client, see the
 [C API guide](c-api.md#attach-a-proof) for its follow-on settings.
 
-Run `build/release/tactix --help` for flags. The
-[CLI option parser](../src/main.cpp#L281) lists their accepted values, and
-the [advanced guide](extended-resolution.md) covers ER and XOR/ITE factoring.
+## Configure the default strategy
+
+Run `build/release/tactix --help` for option names, accepted values and
+shipped defaults. Use lowercase words separated by hyphens on the CLI.
+For C, IPASIR, Python and environment variables, replace hyphens with
+underscores, uppercase the name and prefix it with `TACTIX_`. Values
+use the same spelling everywhere. Switches take `1` to enable or `0` to
+disable. For example, these commands select the same settings.
+
+```sh
+build/release/tactix --factor-fx=0 --conflict-er=auto formula.cnf
+TACTIX_FACTOR_FX=0 TACTIX_CONFLICT_ER=auto build/release/tactix formula.cnf
+```
+
+An explicit CLI or session option overrides the environment. The last
+explicit value wins. See [session options](c-api.md#configure-the-built-in-strategy)
+and [extended resolution](extended-resolution.md).
 
 ## Reproduce a solver run
 
@@ -196,31 +210,15 @@ solver output, verifier output, and failures with the timing data.
 
 ### Settings and seeds
 
-`tactix` and the C library use the same default-policy engine. Their entry
-points choose different initial settings. The CLI enables XOR/ITE factoring,
-automatic extended resolution on learned clauses, startup matching counts,
-and the startup affine quotient. It considers startup parity equations of
-arity up to 8. The plain C library starts with those optional features
-disabled and a parity arity limit of 4. It also starts with all gate families
-available for bounded variable elimination. The CLI uses
-`TACTIX_BVE_GATES_DEFAULT`, which leaves out XOR recognition in that
-particular rule. The CLI defers some solver-state allocation until it is
-needed and sends structural provenance events to a discard sink. Pass
-`--structural-provenance=FILE` to retain them. See the
-[frontend setup](../src/main.cpp) and [feature guide](extended-resolution.md).
+The CLI, C, IPASIR and Python share the `default` strategy settings.
+XOR/ITE factoring, automatic conflict ER, startup matching counts and
+the startup affine quotient are enabled. The parity arity limit is 8.
+BVE uses `TACTIX_BVE_GATES_DEFAULT`, which excludes XOR recognition.
 
-Prefix a CLI command with a setting such as `TACTIX_FACTOR_FX=0` to
-disable XOR/ITE factoring for that run. A library client's
-`tactix_set_default_option` takes precedence over the environment for a
-supported setting. Pass `NULL` to remove the override. IPASIR's built-in
-strategy starts from library settings and uses
-`tactix_ipasir_set_default_option`. See the
-[C API guide](c-api.md#configure-the-built-in-strategy) for names and values.
-
-Python's default incremental session uses that IPASIR frontend. For a CLI
-baseline, run `tactix` directly. The
-[`tactix-default` example](../examples/default_strategy/main.c) is a C
-implementation of the policy with CLI-style setup. Its `--reference`
+The CLI defers some solver-state allocation and discards structural
+provenance events. Pass `--structural-provenance=FILE` to retain them.
+The [`tactix-default` example](../examples/default_strategy/main.c) implements
+the policy in C with CLI-style setup. Its `--reference`
 option calls the built-in `tactix_solve`. Name the actual entry point in your
 results. For a library ablation, compare two
 clients with matching setup and change the specific policy you want to test.

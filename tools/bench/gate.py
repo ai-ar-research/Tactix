@@ -668,8 +668,8 @@ def candidate_arguments(arguments=()):
     proof = values[:1] if values[:1] == ['--pbp'] else []
     values = values[len(proof):]
     allowed = {
-        '--default-affine-search=on', '--default-affine-search=off',
-        '--default-graph-labeling=on', '--default-graph-labeling=off',
+        '--affine-search=1', '--affine-search=0',
+        '--graph-labeling=1', '--graph-labeling=0',
     }
     require(all(isinstance(value, str) and value in allowed for value in values),
             'unsupported qualified Default solver argument')

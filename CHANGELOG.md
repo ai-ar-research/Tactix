@@ -21,12 +21,14 @@ semantic versioning; the public C API remains source-compatible within the
 - Experimental Python bindings and programmable strategies, including CRUX,
   Chvátal, public ER regions, and reusable strategy tools.
 - `tactix-default` implements the default strategy in C and replaces `tactix-public`.
-- The `tactix` CLI defaults to XOR/ITE clause factoring and automatic
-  conflict-clause ER. Set `TACTIX_FACTOR_FX=0` or use `--er=off` to disable
-  each technique.
-- The CLI also enables startup matching counts and affine quotients and sets
-  the startup parity refutation limit to eight. The public action supports
-  widths up to sixteen on eligible inputs.
+- **Breaking:** The [`default` strategy](docs/cli.md#configure-the-default-strategy)
+  now rejects legacy option names and values. Switches take `0` or `1`
+  (e.g. `--factor-fx=1` or `TACTIX_FACTOR_FX=1`). Conflict ER also accepts
+  `auto`. Other modes use descriptive names.
+- C, IPASIR and Python now use the CLI defaults for XOR/ITE factoring,
+  automatic conflict ER, startup matching counts, affine quotients and
+  BVE gate recognition. Startup parity defaults to arity eight. The public
+  action supports widths up to sixteen on eligible inputs.
 - Programmable strategies can apply FX, ER nomination, shared definition,
   learned-pair replacement, conflict substitution, and startup proof actions
   directly through the C and Python interfaces.

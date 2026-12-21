@@ -392,23 +392,23 @@ class CandidateArgumentTests(unittest.TestCase):
         self.assertEqual(candidate_arguments(), [])
         self.assertEqual(candidate_arguments(['--pbp']), ['--pbp'])
         for family in ('affine-search', 'graph-labeling'):
-            for mode in ('on', 'off'):
-                argument = '--default-' + family + '=' + mode
+            for mode in ('1', '0'):
+                argument = '--' + family + '=' + mode
                 self.assertEqual(candidate_arguments([argument]), [argument])
-        combined = ['--default-affine-search=off', '--default-graph-labeling=on']
+        combined = ['--affine-search=0', '--graph-labeling=1']
         self.assertEqual(candidate_arguments(combined), combined)
 
     def test_rejects_empty_proof_policy_and_conflicting_overrides(self):
         for arguments in ([''], ['--drat'], ['--auto-proof'], ['--lrat'],
-                          ['--random-policy'], ['--default-affine-search=maybe'],
-                          ['--default-graph-labeling=maybe'],
+                          ['--random-policy'], ['--affine-search=maybe'],
+                          ['--graph-labeling=maybe'],
                           ['--default-nol-walk=on'],
-                          [' --default-affine-search=on'],
-                          ['--default-affine-search=on --drat'],
-                          ['--default-affine-search=on', '--default-affine-search=off'],
-                          ['--default-affine-search=on', '--default-affine-search=on'],
-                          ['--default-graph-labeling=on', '--default-graph-labeling=off'],
-                          ['--default-graph-labeling=on', '--default-graph-labeling=on']):
+                          [' --affine-search=1'],
+                          ['--affine-search=1 --drat'],
+                          ['--affine-search=1', '--affine-search=0'],
+                          ['--affine-search=1', '--affine-search=1'],
+                          ['--graph-labeling=1', '--graph-labeling=0'],
+                          ['--graph-labeling=1', '--graph-labeling=1']):
             with self.subTest(arguments=arguments), self.assertRaises(ValueError):
                 candidate_arguments(arguments)
         # Reject before any authority/pin read or campaign mutation.
@@ -454,7 +454,7 @@ class CandidateArgumentTests(unittest.TestCase):
                  patch.object(gate, 'CANONICAL_CHECKERS', checkers), \
                  patch.object(gate, 'verify_controller_paper') as verified:
                 for prefix, arguments in (('legacy', []),
-                                          ('enabled', ['--default-graph-labeling=on'])):
+                                          ('enabled', ['--graph-labeling=1'])):
                     campaigns = gate.controller_prepare(prefix, release, arguments)
                     manifest = json.loads((Path(campaigns[0]) / 'manifest.json').read_text())
                     self.assertEqual(manifest['arms']['tactix']['arguments'],

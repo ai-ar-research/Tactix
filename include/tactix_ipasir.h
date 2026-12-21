@@ -84,6 +84,8 @@ typedef int (*tactix_ipasir_strategy)(void *state,void *session,
 /* Return 0/10/20 for UNKNOWN/SAT/UNSAT. A negative return aborts the query
  * without re-entering the strategy for pending restoration. */
 int tactix_ipasir_set_strategy(void *,void *state,tactix_ipasir_strategy);
+/* Same names, values and defaults as tactix_set_default_option. NULL clears
+ * an override. Returns -1 for invalid options or an unavailable session. */
 int tactix_ipasir_set_default_option(void *,const char *name,const char *value);
 /* Opt into one backtrackable simplification attempt after the native solver
  * propagates a query's assumptions to a nonroot fixpoint. Disabled initially.

@@ -799,7 +799,7 @@ const DefaultRuleSchedule &rule_functions(int rule_id) {
   static const std::vector<DefaultRuleSchedule> table = [] {
     std::vector<DefaultRuleSchedule> out;
     for (const RuleVTable &rule : tactix_rules())
-      out.push_back(default_rule_schedule(DefaultStrategyConfig{}, rule.name));
+      out.push_back(default_rule_schedule(shipped_default_strategy_config(), rule.name));
     return out;
   }();
   return table[static_cast<size_t>(rule_id)];

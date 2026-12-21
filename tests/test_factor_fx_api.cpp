@@ -108,15 +108,17 @@ TEST(default_strategy_poses_named_fx_options) {
   check({{"TACTIX_FACTOR_FX", "1"},
          {"TACTIX_FACTOR_FX_MAXIMUM_CLAUSE_SIZE", "19"},
          {"TACTIX_FACTOR_FX_MINIMUM_REDUCTION", "0"},
-         {"TACTIX_FACTOR_FX_GATES", "2"},
-         {"TACTIX_FACTOR_FX_SCOPE", "1"},
+         {"TACTIX_FACTOR_FX_GATES", "ite"},
+         {"TACTIX_FACTOR_FX_SCOPE", "redundant"},
          {"TACTIX_FACTOR_FX_EFFORT_FLOOR", "0"}},
         true, {19, 0, 2, FxClauseScope::Redundant}, 0);
-  check({{"TACTIX_FACTOR_FX", "1"},
-         {"TACTIX_FACTOR_FX_MAXIMUM_CLAUSE_SIZE", "2"},
-         {"TACTIX_FACTOR_FX_MINIMUM_REDUCTION", "4294967296"},
-         {"TACTIX_FACTOR_FX_GATES", "256"},
-         {"TACTIX_FACTOR_FX_SCOPE", "-1"},
-         {"TACTIX_FACTOR_FX_EFFORT_FLOOR", "1001"}},
-        true, {}, 75);
+  auto *solver = tactix_init();
+  for (const auto &[name, value] : StrategySettings{
+           {"TACTIX_FACTOR_FX_MAXIMUM_CLAUSE_SIZE", "2"},
+           {"TACTIX_FACTOR_FX_MINIMUM_REDUCTION", "4294967296"},
+           {"TACTIX_FACTOR_FX_GATES", "2"},
+           {"TACTIX_FACTOR_FX_SCOPE", "-1"},
+           {"TACTIX_FACTOR_FX_EFFORT_FLOOR", "1001"}})
+    assert(tactix_set_default_option(solver, name.c_str(), value.c_str()) == -1);
+  tactix_release(solver);
 }

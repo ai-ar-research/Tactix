@@ -27,6 +27,13 @@ def verify(stem):
 
 with tempfile.TemporaryDirectory(prefix='python-tactix-') as tmp:
     tmp=Path(tmp)
+    with Session(library=library) as solver:
+        assert solver.strategy_name == 'default'
+        for value in (True, False, 1, 0, '1', '0', None):
+            solver.set_default_option('TACTIX_FACTOR_FX', value)
+        for value in ('on', 'off', 2):
+            with raises(ValueError):
+                solver.set_default_option('TACTIX_FACTOR_FX', value)
     for driver in ('cruxmiter','chvatal','dpll','cdcl-no-restarts','scripted-default'):
         with Session(library=library,strategy=driver) as solver:
             assert solver.strategy_name == driver

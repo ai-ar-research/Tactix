@@ -7,6 +7,7 @@ import json
 import lzma
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -48,6 +49,34 @@ def main():
                 print(f'slow frontend solve ({elapsed:.2f}s): {options}',
                       file=sys.stderr, flush=True)
             return result
+
+        # Every advertised default must parse back to the shipped configuration.
+        help_text = subprocess.check_output([binary, '--help'], text=True, env=environment)
+        defaults = re.findall(r'^  (--[a-z0-9-]+)=.*?  \(default ([^)]*)\)$', help_text, re.M)
+        flags = [f'{name}={value}' for name, value in defaults]
+        assert '--factor-fx=1' in flags and '--conflict-er=auto' in flags
+
+        def snapshot(options):
+            output = subprocess.run(
+                [binary, *options, '--strategy-config=1', sat],
+                capture_output=True, text=True, env=environment, timeout=30)
+            assert output.returncode == 10, output.stderr
+            return next(line for line in output.stdout.splitlines()
+                        if line.startswith('c strategy-config '))
+
+        assert snapshot(flags) == snapshot([])
+
+        # CLI names and environment names must select the same effective policy.
+        overrides = dict(environment, TACTIX_FACTOR_FX='0', TACTIX_CONFLICT_ER='1')
+        options_file = work / 'options.jsonl'
+        recorded = run(options=['--factor-fx=0', '--conflict-er=1',
+                                f'--feedback={options_file}'])
+        assert recorded.returncode == 10, recorded.stderr
+        replay = run(options=[f'--feedback-replay={options_file}'], env=overrides)
+        assert replay.returncode == 10, replay.stderr
+        for flag in ('--er', '--factor-fx=on', '--conflict-er=off', '--reorder=2'):
+            assert run(options=[flag]).returncode == 1, flag
+        assert run(env=dict(environment, TACTIX_NO_BVE='1')).returncode == 1
 
         def oracle(result, cnf, proof, name):
             if result.returncode == 10:

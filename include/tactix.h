@@ -252,7 +252,7 @@ int tactix_proof(tactix *, const char *path, int format);
 const char *tactix_proof_route(tactix *);
 
 /* BVE gate-type selection (additive): bitmask of the gate types BVE may
- * recognize; default (unset) is all. A performance knob only — every mask is
+ * recognize; default is TACTIX_BVE_GATES_DEFAULT. A performance knob only — every mask is
  * sound, a disabled type just falling back to the full resolvent cross product.
  * Settable at any state. */
 #define TACTIX_BVE_GATE_EQUIV 1u  /* equivalence x<->~y */
@@ -260,7 +260,7 @@ const char *tactix_proof_route(tactix *);
 #define TACTIX_BVE_GATE_ITE 4u    /* if-then-else x<->(c?t:e) */
 #define TACTIX_BVE_GATE_XOR 8u    /* parity x<->a1^...^am */
 #define TACTIX_BVE_GATE_DEFINITION 16u /* general x<->phi, via the sub-solver */
-/* The gate families the default strategy's command line poses: Kissat
+/* The default strategy's gate families: Kissat
  * 4.0.4's (no XOR recognition). */
 #define TACTIX_BVE_GATES_DEFAULT                                               \
   (TACTIX_BVE_GATE_EQUIV | TACTIX_BVE_GATE_AND_OR | TACTIX_BVE_GATE_ITE |      \
@@ -383,7 +383,7 @@ int tactix_solve(tactix *);
  * over the environment while the session solves; value NULL removes it.
  * Every setting is sound: settings choose which sound steps the default
  * strategy schedules, never their proofs. Returns 0, or -1 for a NULL session
- * or a name that does not start with "TACTIX_". */
+ * or an unknown name or invalid value. Switches take exactly "0" or "1". */
 int tactix_set_default_option(tactix *, const char *name, const char *value);
 
 /* One episode of DefaultPolicy's CDCL search, which DefaultPolicy itself

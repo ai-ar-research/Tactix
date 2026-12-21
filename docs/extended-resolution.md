@@ -43,9 +43,9 @@ definition across several tails can save clauses. With a fresh definition,
 the first pair saves one clause and costs three defining clauses, a net
 increase of two clauses before other simplification.
 
-The CLI uses `--er=auto` by default. Try `--er` for eager definitions or
-`--er=off` to disable them. Library clients can set `TACTIX_CONFLICT_ER` to
-`"auto"`, `"eager"` or `"off"` with `tactix_set_default_option`.
+The default is `--conflict-er=auto`. Try `--conflict-er=1` for eager definitions or
+`--conflict-er=0` to disable them. Library clients can set `TACTIX_CONFLICT_ER` to
+`"auto"`, `"1"` or `"0"` with `tactix_set_default_option`.
 At a propagated sparse root, `tactix_factor_learned_pair` takes two live
 learned clauses of at least three literals each. Supply the two heads and
 their shared tail of at least two literals. The source literals must all
@@ -66,15 +66,14 @@ For example, `(a ∨ b ∨ R)` and `(¬a ∨ ¬b ∨ R)` become `(z ∨ R)` with
 `z ↔ (a ⊕ b)`. Sharing that definition across several pairs can repay
 the four defining clauses.
 
-FX is enabled in the CLI. Prefix the command with `TACTIX_FACTOR_FX=0`
-to disable it, or set
-`TACTIX_FACTOR_FX` to `"1"` with `tactix_set_default_option` or
-`tactix_ipasir_set_default_option` to enable it in a library client.
+FX is enabled by default. Disable it with `--factor-fx=0` or set
+`TACTIX_FACTOR_FX` to `"0"` with `tactix_set_default_option` or
+`tactix_ipasir_set_default_option`.
 
 | Setting | Values | Default |
 | --- | --- | ---: |
-| `TACTIX_FACTOR_FX_GATES` | 1 XOR, 2 ITE, 3 both | 3 |
-| `TACTIX_FACTOR_FX_SCOPE` | 0 irredundant, 1 redundant, 2 all clauses | 2 |
+| `TACTIX_FACTOR_FX_GATES` | `xor`, `ite`, `both` | `both` |
+| `TACTIX_FACTOR_FX_SCOPE` | `irredundant`, `redundant`, `all` | `all` |
 | `TACTIX_FACTOR_FX_MAXIMUM_CLAUSE_SIZE` | Largest clause considered, at least 3 | 20 |
 | `TACTIX_FACTOR_FX_MINIMUM_REDUCTION` | Minimum clause savings | 1 |
 | `TACTIX_FACTOR_FX_EFFORT_FLOOR` | Effort floor after success, per mille. 0 uses the ordinary Factor budget. | 75 |
@@ -129,15 +128,12 @@ pools partition their literals. Each pair in a pool must conflict by unit
 propagation on the original unit and binary clauses.
 
 Parity arity counts variables in one XOR equation. Automatic recognition
-accepts maximum arities from 2 to 16, with CLI default 8 and library default
-4. For discovery above 8, all non-unit input clauses must have the same
+accepts maximum arities from 2 to 16, with a default of 8. For discovery above 8, all non-unit input clauses must have the same
 width and the run needs a PBP-capable route or no proof output. Fixed DSR
 continues without the wide startup refutation. The
 [caller-selected parity action](../include/tactix.h#L640-L650) can validate
 explicit equation variable sets of up to 24 variables. It is a separate
 way to supply the candidates.
 
-Matching counts and affine quotient are enabled in the CLI and disabled by
-default in the library. Set the corresponding option to `0` to disable it
-in the CLI, or set it to `"1"` with `tactix_set_default_option` to enable
-it in a library client.
+Matching counts and affine quotient are enabled by default. Set the
+corresponding option to `0` to disable either check.
