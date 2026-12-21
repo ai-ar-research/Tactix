@@ -376,6 +376,8 @@ TABLE = {
                                         "counter maintained by clause-producing rules"),
     "factor_completed":        ("RULE", "Factor reports whether its current schedule "
                                         "drained before policy advances the watermark"),
+    "fx_probe_bound":          ("RULE", "Factor records the growth bound when the "
+                                        "initial gate search exhausts its allowance"),
     # --- A/B or diagnostic knobs; shipped value is the kernel.hpp default --
     "bve_gate_mask":           ("ENV", "--bve-gates"),
     "affine_matrix_provenance_compact":
