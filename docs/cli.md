@@ -200,32 +200,6 @@ An explicit CLI or session option overrides the environment. The last
 explicit value wins. See [session options](c-api.md#configure-the-built-in-strategy)
 and [extended resolution](extended-resolution.md).
 
-### Migrating old options
-
-The following older spellings are rejected. For switches previously
-triggered by the presence of a variable, remove that variable and set the
-positive option explicitly.
-
-| Previous spelling | Replacement |
-| --- | --- |
-| `on`, `off` | `1`, `0` |
-| `--fx` | `--factor-fx=1` |
-| `--er`, `--er=off`, `--er=auto` | `--conflict-er=1`, `--conflict-er=0`, `--conflict-er=auto` |
-| `TACTIX_CONFLICT_ER=eager` | `TACTIX_CONFLICT_ER=1` |
-| `--default-affine-search=on` | `--affine-search=1` |
-| `--default-graph-labeling=off`, `--default-structured-symmetry=off` | `--graph-labeling=0`, `--structured-symmetry=0` |
-| `--default-affine-reasons=MODE` | `--affine-reasons=MODE` |
-| `TACTIX_NO_BVE`, `TACTIX_NO_FACTOR`, `TACTIX_NO_SWEEP` | `TACTIX_BVE=0`, `TACTIX_FACTOR=0`, `TACTIX_SWEEP=0` |
-| `TACTIX_NO_CLOSURE_DELAY`, `TACTIX_NO_COMPACT`, `TACTIX_NO_DYNAMIC_TIERS` | `TACTIX_CLOSURE_DELAY=0`, `TACTIX_COMPACT=0`, `TACTIX_DYNAMIC_TIERS=0` |
-| `TACTIX_NO_BUMP_REASONS`, `TACTIX_NO_EXT_REASON_BUMP` | `TACTIX_BUMP_REASONS_LIMIT=0`, `TACTIX_EXT_REASON_BUMP=0` |
-| `TACTIX_REPHASE_BOTH_MODES` | `TACTIX_REPHASE_STABLE_ONLY=0` |
-| `TACTIX_REORDER` values 0, 1, 2 | `none`, `stable`, `both` |
-| `TACTIX_ARENA_ORDER` values 0, 1 | `kissat`, `cadical` |
-| `TACTIX_SLOT_CLOCKS` values 1, 2 | `single`, `split` |
-| `TACTIX_FACTOR_FX_GATES` values 1, 2, 3 | `xor`, `ite`, `both` |
-| `TACTIX_FACTOR_FX_SCOPE` values 0, 1, 2 | `irredundant`, `redundant`, `all` |
-| `TACTIX_REDUCE_CADENCE=arith` | `TACTIX_REDUCE_CADENCE=arithmetic` |
-
 ## Reproduce a solver run
 
 Record the Tactix revision and build, executable, input hash, arguments,
@@ -241,16 +215,10 @@ XOR/ITE factoring, automatic conflict ER, startup matching counts and
 the startup affine quotient are enabled. The parity arity limit is 8.
 BVE uses `TACTIX_BVE_GATES_DEFAULT`, which excludes XOR recognition.
 
-To reproduce the former library settings, set `TACTIX_FACTOR_FX=0`,
-`TACTIX_CONFLICT_ER=0`, `TACTIX_STARTUP_MATCHING_COUNT=0`,
-`TACTIX_STARTUP_AFFINE_QUOTIENT=0`, `TACTIX_PARITY_REFUTATION_MAXIMUM_ARITY=4`
-and `TACTIX_BVE_GATES=all`.
-
 The CLI defers some solver-state allocation and discards structural
 provenance events. Pass `--structural-provenance=FILE` to retain them.
-The
-[`tactix-default` example](../examples/default_strategy/main.c) is a C
-implementation of the policy with CLI-style setup. Its `--reference`
+The [`tactix-default` example](../examples/default_strategy/main.c) implements
+the policy in C with CLI-style setup. Its `--reference`
 option calls the built-in `tactix_solve`. Name the actual entry point in your
 results. For a library ablation, compare two
 clients with matching setup and change the specific policy you want to test.

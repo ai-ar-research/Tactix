@@ -254,7 +254,7 @@ setting. Pass `NULL` as the value to restore the environment or shipped
 default. In Python use `session.set_default_option("TACTIX_FACTOR_FX", 0)`
 and pass `None` to clear it. Invalid options raise `ValueError`.
 
-See [CLI names and migration](cli.md#configure-the-default-strategy)
+See [default strategy options](cli.md#configure-the-default-strategy)
 and the [option catalog](../src/policies/default_options.inc).
 
 To confirm an option such as `TACTIX_FORCE_MODE`, inspect the
