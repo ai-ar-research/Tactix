@@ -5974,11 +5974,11 @@ bool DefaultFactorMatch::accept_first_fx(const Kernel &k, const FxPlan &plan,
                                          uint64_t minimum_reduction) const {
   // Ordinary Factor indexes only short irredundant parents. A plan outside
   // that index can use the reduction already required of the whole gate.
-  bool outside = true, binary = false;
-  uint64_t pairs[2] = {};
+  bool outside = true;
+  uint64_t pairs[2] = {}, implications = 0;
   for (const auto &pair : plan.pairs()) {
     ++pairs[pair.negate_output];
-    binary |= pair.remainder.size() == 1;
+    if (pair.remainder.size() == 1) implications += 2;
     if (pair.remainder.size() + 2 <= k.factor_size &&
         (!clause_at(k.arena, pair.positive)->redundant() ||
          !clause_at(k.arena, pair.negative)->redundant()))
@@ -5987,13 +5987,14 @@ bool DefaultFactorMatch::accept_first_fx(const Kernel &k, const FxPlan &plan,
   // Each output sign can pay for its own two defining clauses.
   if (outside || std::min(pairs[0], pairs[1]) >= 2 + minimum_reduction)
     return true;
-  // A binary quotient can also connect existing implications. Require at
-  // least one binary occurrence per context at each input of the gate.
+  // Each binary quotient adds two directed implications. Require these to
+  // cover the growth bound before using the existing links at each input.
+  if (!implications || implications < bound) return false;
   const auto connected = [&](Lit l) {
     return uint64_t(k.watches.binary_size(l)) + k.watches.binary_size(negate(l))
            >= plan.pairs().size();
   };
-  return binary && connected(plan.left_literal()) && connected(plan.right_literal()) &&
+  return connected(plan.left_literal()) && connected(plan.right_literal()) &&
          (plan.gate_kind() == FxGate::Xor || connected(plan.else_literal()));
 }
 

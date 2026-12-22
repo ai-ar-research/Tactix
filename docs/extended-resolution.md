@@ -79,8 +79,10 @@ elimination growth bound. It must also satisfy one of these conditions.
 - Each output sign has enough pairs to cover two defining clauses
   and the required reduction.
 - Every pair is too wide for ordinary factoring or has two learned parents.
-- The gate creates a binary clause and every input has at least as many
-  binary occurrences across its two signs as the gate has pairs.
+- The gate creates at least one binary clause. The new implications
+  (two per binary clause) cover the elimination growth bound, and every
+  input has at least as many binary occurrences across its two signs
+  as the gate has pairs.
 
 A search that runs out of work can retry at a higher growth bound.
 A completed search with no plan or a policy rejection ends exploration.

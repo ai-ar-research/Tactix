@@ -598,6 +598,33 @@ TEST(first_fx_binary_quotient_requires_connected_inputs) {
   }
 }
 
+TEST(first_fx_binary_implications_cover_the_growth_bound) {
+  for (auto gate : {FxGate::Xor, FxGate::Ite}) {
+    auto k = kernel_with_vars(19);
+    // Eight pairs save four clauses. Only the first produces a binary.
+    for (const auto &row : matrix_clauses(gate, 8, 0)) {
+      Lit lits[] = {internalize(row[0]), internalize(row[1]),
+                    internalize(row[2]), internalize(row[2] + 8)};
+      kernel_add_large_clause(k, lits, row[2] == 4 ? 3 : 4, false, 0,
+                              ++k.next_clause_id);
+    }
+    const int inputs = gate == FxGate::Xor ? 2 : 3;
+    for (int i = 1; i <= inputs; ++i)
+      for (int j = 4; j <= 11; ++j)
+        kernel_add_binary_clause(k, internalize(i), internalize(j), ++k.next_clause_id);
+    uint64_t remaining = UINT64_MAX;
+    FxOptions options;
+    options.gates = unsigned(gate);
+    auto plan = find(k, internalize(1), options, remaining);
+    assert(plan && plan->pairs().size() == 8);
+    DefaultFactorMatch selection;
+    selection.set_bound(2);
+    assert(selection.accept_first_fx(k, *plan, 3));
+    selection.set_bound(3);
+    assert(!selection.accept_first_fx(k, *plan, 4));
+  }
+}
+
 TEST(automatic_fx_revisits_an_exhausted_search_only_after_growth) {
   for (auto gate : {FxGate::Xor, FxGate::Ite}) {
     enum Trial { Exhausted, NoPlan, Published };
