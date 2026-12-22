@@ -88,10 +88,12 @@ elimination growth bound. It must also satisfy one of these conditions.
   input has at least as many binary occurrences across its two signs
   as the gate has pairs.
 
-A search that runs out of work can retry at a higher growth bound.
-A completed search with no plan or a policy rejection ends exploration.
-If publication is blocked, later searches must also pay for rebuilding
-the index from spare work. No clause references survive a pass.
+Initially, a search that exhausts its grant can retry at a higher
+growth bound. An empty search with work left ends exploration.
+If publication is blocked, later searches remain eligible even after
+an empty scan. Each retry must pay for rebuilding the index from spare
+work. A policy rejection ends exploration in either state. No clause
+references carry over between passes.
 Only publication enables continued FX. The kernel counts searches in
 `factor_fx_probes` and keeps the decision until the kernel is rebuilt.
 Explicit FX actions remain available throughout.
