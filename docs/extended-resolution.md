@@ -79,6 +79,10 @@ elimination growth bound. It must also satisfy one of these conditions.
 - Each output sign has enough pairs to cover two defining clauses
   and the required reduction.
 - Every pair is too wide for ordinary factoring or has two learned parents.
+  Either the number of pairs with two irredundant parents or the number
+  of new binary implications must cover the elimination growth bound.
+  A large quotient stays in the formula even when its parents would
+  have been eligible for clause reduction.
 - The gate creates at least one binary clause. The new implications
   (two per binary clause) cover the elimination growth bound, and every
   input has at least as many binary occurrences across its two signs

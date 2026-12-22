@@ -5972,20 +5972,24 @@ bool DefaultInprocessScheduler::factor_entry_declines(const Kernel &k, SlotEntry
 
 bool DefaultFactorMatch::accept_first_fx(const Kernel &k, const FxPlan &plan,
                                          uint64_t minimum_reduction) const {
-  // Ordinary Factor indexes only short irredundant parents. A plan outside
-  // that index can use the reduction already required of the whole gate.
+  // Ordinary Factor indexes only short irredundant parents.
   bool outside = true;
-  uint64_t pairs[2] = {}, implications = 0;
+  uint64_t pairs[2] = {}, implications = 0, irredundant_pairs = 0;
   for (const auto &pair : plan.pairs()) {
     ++pairs[pair.negate_output];
     if (pair.remainder.size() == 1) implications += 2;
-    if (pair.remainder.size() + 2 <= k.factor_size &&
-        (!clause_at(k.arena, pair.positive)->redundant() ||
-         !clause_at(k.arena, pair.negative)->redundant()))
+    const bool positive = !clause_at(k.arena, pair.positive)->redundant();
+    const bool negative = !clause_at(k.arena, pair.negative)->redundant();
+    if (positive && negative) ++irredundant_pairs;
+    if ((positive || negative) && pair.remainder.size() + 2 <= k.factor_size)
       outside = false;
   }
   // Each output sign can pay for its own two defining clauses.
-  if (outside || std::min(pairs[0], pairs[1]) >= 2 + minimum_reduction)
+  if (std::min(pairs[0], pairs[1]) >= 2 + minimum_reduction)
+    return true;
+  // Large quotients are irredundant even when both parents were learned.
+  // Only two irredundant parents guarantee a saving after clause reduction.
+  if (outside && std::max(irredundant_pairs, implications) >= bound)
     return true;
   // Each binary quotient adds two directed implications. Require these to
   // cover the growth bound before using the existing links at each input.

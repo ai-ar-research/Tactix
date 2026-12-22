@@ -578,6 +578,39 @@ TEST(first_fx_recognizes_parents_outside_the_ordinary_index) {
   }
 }
 
+TEST(first_fx_unindexed_pairs_cover_growth_after_clause_reduction) {
+  for (auto gate : {FxGate::Xor, FxGate::Ite})
+    for (unsigned permanent : {0u, 1u, 2u})
+      for (bool binary : {false, true}) {
+        // Eight pairs on one output sign. The wide pairs each yield a
+        // permanent ternary clause. The last learned pair can yield a binary.
+        auto k = kernel_with_vars(27);
+        k.factor_size = 3;
+        const auto rows = matrix_clauses(gate, 16, 0);
+        for (unsigned i = 0; i < 8; ++i)
+          for (unsigned side = 0; side < 2; ++side) {
+            const auto &row = rows[4 * i + side];
+            Lit lits[] = {internalize(row[0]), internalize(row[1]),
+                          internalize(row[2]), internalize(20 + int(i))};
+            // One mixed pair also lies outside the ordinary size limit.
+            const bool learned = i >= permanent && (i != 3 || side);
+            kernel_add_large_clause(k, lits, binary && i == 7 ? 3 : 4, learned,
+                                    0, ++k.next_clause_id);
+          }
+        FxOptions options;
+        options.gates = unsigned(gate);
+        uint64_t remaining = UINT64_MAX;
+        auto plan = find(k, internalize(1), options, remaining);
+        assert(plan && plan->pairs().size() == 8);
+        DefaultFactorMatch selection;
+        assert(selection.accept_first_fx(k, *plan, 1));
+        selection.set_bound(2);
+        assert(selection.accept_first_fx(k, *plan, 3) == (binary || permanent == 2));
+        selection.set_bound(3);
+        assert(!selection.accept_first_fx(k, *plan, 4));
+      }
+}
+
 TEST(first_fx_binary_quotient_requires_connected_inputs) {
   DefaultFactorMatch selection;
   for (auto gate : {FxGate::Xor, FxGate::Ite}) {
