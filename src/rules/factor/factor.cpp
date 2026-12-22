@@ -1515,15 +1515,14 @@ static ApplyResult factor_apply_seeded(Kernel &k, Lit forced_seed) {
   }
 
   // Keep ordinary seed marks and the Factor clock independent of discovery.
-  // When the index fits in half a grant, the other half can fund the gate.
-  // Otherwise borrow only unused work. After a blocked publication, each
-  // fresh attempt must pay for the index too, from the same unused work.
+  // If the index exceeds its share, draw only on unused work. After a
+  // blocked publication that same spare work must also pay for the rebuild.
   using Probe = Kernel::FxProbe;
-  const uint64_t half = k.work_budget / 2;
+  const uint64_t share = k.work_budget / FactorSelection::first_fx_stages;
   const uint64_t index_work = k.arena.size() + 2ull * k.nvars;
   const bool blocked = k.fx_probe == Probe::Blocked;
-  uint64_t witness_remaining = !blocked && index_work <= half
-      ? half : std::min(remaining_work(), half);
+  uint64_t witness_remaining = !blocked && index_work <= share
+      ? share : std::min(remaining_work(), share);
   uint64_t witness_spent = blocked ? index_work : 0;
   if (seek_first_fx && witness_remaining > witness_spent && !kernel_terminating(k)) {
     witness_remaining -= witness_spent;
@@ -1616,8 +1615,8 @@ ApplyResult factor_apply(Kernel &k) {
 }
 
 // `N1-FACTOR-INSTANCES` (implementation-notes §5 Factor): payload is the seed
-// literal; every unassigned, unretired literal is offered. Grids are not
-// addressable; they are swappable through `factor_selection`.
+// literal. Every unassigned, unretired literal is offered. Exact grids
+// use the separate typed interface and bypass the ranked matcher.
 uint32_t factor_instances(Kernel &k, uint64_t *out, uint32_t cap) {
   if (cap == 0)
     return 0;
