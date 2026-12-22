@@ -43,6 +43,9 @@ semantic versioning; the public C API remains source-compatible within the
   values 0–2 are rejected. Witness-free DSR remains convertible to DRAT for checking.
 - Reduced proof/journal overhead and fixes to RAT checking, variable elimination,
   and its composition with structured symmetry reasoning.
+- Fixed: clause collection keeps the watch invariant when chronological
+  backtracking left the trail out of level order, as Kissat 4.0.5 does. A
+  collected clause could otherwise miss a later propagation.
 
 ## [0.2.1] - 2026-10-22
 
