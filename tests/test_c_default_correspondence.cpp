@@ -209,10 +209,6 @@ std::vector<Fixture> all_fixtures(bool extended) {
   Fixture fx;
   fx.name = "default-fx";
   fx.dimacs = pigeonhole_dimacs(6, 5);
-  for (int remainder = 33; remainder < 45; ++remainder) {
-    fx.dimacs.push_back({31, -32, remainder});
-    fx.dimacs.push_back({-31, 32, remainder});
-  }
   fx.configure = [](DefaultStrategyConfig &c, Kernel &) {
     without_startup_models(c);
     c.startup_count.enabled = false;
@@ -224,7 +220,25 @@ std::vector<Fixture> all_fixtures(bool extended) {
     c.inprocess.append_unlisted_rules = false;
     std::erase_if(c.inprocess.program, [](const auto &step) { return step.rule != "Factor"; });
   };
+  for (bool both_signs : {false, true}) {
+    Fixture first = fx;
+    first.name = both_signs ? "first-fx-accept" : "first-fx-decline";
+    // Enter the first eligible dose after ordinary Factor and a conflict.
+    first.tune = [](Kernel &k) { k.stats.conflicts = k.stats.factor_ticks = 1; };
+    // Distinct two-literal remainders survive ordinary Factor. Flipping
+    // one operand on alternate pairs supports both signs of the output.
+    for (int r = 33; r < 45; ++r) {
+      const int right = both_signs && r % 2 ? 32 : -32;
+      first.dimacs.push_back({31, right, r, r + 12});
+      first.dimacs.push_back({-31, -right, r, r + 12});
+    }
+    out.push_back(std::move(first));
+  }
   // Exercise the schedule after a previous FX publication enabled it.
+  for (int remainder = 33; remainder < 45; ++remainder) {
+    fx.dimacs.push_back({31, -32, remainder});
+    fx.dimacs.push_back({-31, 32, remainder});
+  }
   fx.tune = [](Kernel &k) { k.stats.factor_fx_publications = 1; };
   out.push_back(std::move(fx));
   Fixture matching;
@@ -443,7 +457,10 @@ int main(int argc, char **argv) {
       return [&, solve](tactix_c_handle *s, const DefaultStrategyConfig &config) {
         const int verdict = solve(s, config);
         const auto &stats = api_detail::kernel_for_fixed_testing(s).stats;
-        if (fixture.name.starts_with("default-fx"))
+        if (fixture.name.starts_with("first-fx-"))
+          reached = stats.factor_fx_probes == 1 &&
+                    stats.factor_fx_publications == fixture.name.starts_with("first-fx-accept");
+        else if (fixture.name.starts_with("default-fx"))
           reached = stats.factor_fx_publications > 1;
         else if (fixture.name.starts_with("startup-matching"))
           reached = stats.counting_matching_unsat != 0;
