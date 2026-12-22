@@ -66,7 +66,39 @@ For example, `(a ∨ b ∨ R)` and `(¬a ∨ ¬b ∨ R)` become `(z ∨ R)` with
 `z ↔ (a ⊕ b)`. Sharing that definition across several pairs can repay
 the four defining clauses.
 
-FX is enabled by default. Disable it with `--factor-fx=0` or set
+After search starts and Factor has run, the default policy looks for
+an initial gate after ordinary factoring. It estimates the cost of
+building the index as one unit per arena word and literal slot. If
+the index fits in half the pass budget, discovery and publication
+can share the other half. Otherwise the policy limits them to unused
+work, still capped at half the pass budget.
+
+The first proposal must meet the configured reduction plus the current
+elimination growth bound. It must also satisfy one of these conditions.
+
+- Each output sign has enough pairs to cover two defining clauses
+  and the required reduction.
+- Every pair is too wide for ordinary factoring or has two learned parents.
+  Either the number of pairs with two irredundant parents or the number
+  of new binary implications must cover the elimination growth bound.
+  A large quotient stays in the formula even when its parents would
+  have been eligible for clause reduction.
+- The gate creates at least one binary clause. The new implications
+  (two per binary clause) cover the elimination growth bound, and every
+  input has at least as many binary occurrences across its two signs
+  as the gate has pairs.
+
+Initially, a search that exhausts its grant can retry at a higher
+growth bound. An empty search with work left ends exploration.
+If publication is blocked, later searches remain eligible even after
+an empty scan. Each retry must pay for rebuilding the index from spare
+work. A policy rejection ends exploration in either state. No clause
+references carry over between passes.
+Only publication enables continued FX. The kernel counts searches in
+`factor_fx_probes` and keeps the decision until the kernel is rebuilt.
+Explicit FX actions remain available throughout.
+
+Disable automatic FX with `--factor-fx=0` or set
 `TACTIX_FACTOR_FX` to `"0"` with `tactix_set_default_option` or
 `tactix_ipasir_set_default_option`.
 

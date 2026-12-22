@@ -229,6 +229,7 @@ TEST(test_shrink) {
 
   assert(analyze_apply(k) == ApplyResult::Ok);
   assert(k.stats.shrunken == 1);
+  assert(k.pending.glue == 1);
   assert_pending_clause(k, {-4, -1}, 1); // -4: negated UIP, -1: shrunken level-1 block
   assert(backjump_apply_to(k, k.pending.jump_level) == ApplyResult::Ok);
   assert(default_solve(k) == 10); // still satisfiable (1 2 3, -4)
@@ -314,6 +315,7 @@ static Kernel singleton_block_fixture() {
 TEST(test_singleton_block_skips_minimization) {
   Kernel k = singleton_block_fixture();
   assert_pending_clause(k, {-4, -3, -1}, 2);
+  assert(k.pending.glue == 2);
   assert(k.stats.minimized == 0);
 }
 
@@ -378,6 +380,7 @@ TEST(test_minimization_depth_matches_kissat) {
   // admits depth 999 and rejects depth 1000 with minimizedepth=1000.
   Kernel admitted = minimization_depth_fixture(1000, false);
   assert(admitted.pending.lits.size() == 3);
+  assert(admitted.pending.glue == 2);
   assert(admitted.stats.minimized == 1);
   assert(admitted.stats.minimize_depth_cutoffs == 0);
   Kernel rejected = minimization_depth_fixture(1001, false);
@@ -410,9 +413,35 @@ static Kernel learned_stable_order_fixture() {
 TEST(test_learned_level_stable_order) {
   Kernel k = learned_stable_order_fixture();
   assert(k.pending.lits.size() == 3);
+  assert(k.pending.glue == 1);
   assert(k.pending.lits[0] == internalize(-4));
   assert(k.pending.lits[1] == internalize(-2));
   assert(k.pending.lits[2] == internalize(-3));
+}
+
+TEST(test_recursive_reason_bumps_visit_the_remaining_parent_literals) {
+  for (unsigned depth : {1u, 2u}) {
+    Kernel k = kernel_with_clauses(7, {{-6, 7}});
+    k.bump_reason_depth = depth;
+    k.bump_reason_limit = 4;
+    const Ref inner = add_external_clause(k, {-1, -2, 3});
+    const Ref outer = add_external_clause(k, {-3, -4, 5});
+    const Ref conflict = add_external_clause(k, {-5, -6, -7});
+    kernel_assign_decision(k, internalize(1));
+    kernel_assign_decision(k, internalize(2));
+    kernel_assign_ref(k, internalize(3), inner);
+    kernel_assign_decision(k, internalize(4));
+    kernel_assign_ref(k, internalize(5), outer);
+    kernel_assign_decision(k, internalize(6));
+    kernel_assign_binary(k, internalize(7), internalize(-6));
+    k.conflict_ref = conflict;
+    k.conflict_valid = true;
+    assert(analyze_apply(k) == ApplyResult::Ok);
+    assert_pending_clause(k, {-6, -5}, 3);
+    // Visit 3 and 4. At depth two, visit 1 and 2 before returning to 4.
+    assert(k.stats.reason_bumped == 2 * depth);
+    assert(k.pending.glue == 1);
+  }
 }
 
 TEST(test_otfs) {

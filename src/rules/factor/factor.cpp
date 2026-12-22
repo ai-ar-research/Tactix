@@ -12,7 +12,6 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <numeric>
 #include <string>
 #include <unordered_set>
 #include <utility>
@@ -169,8 +168,7 @@ struct FactorIndex {
   // initial binary partners stay in the kernel slices (`initial_binary_live`
   // bounds the borrowed prefix). Together they are Kissat's mixed dense stream.
   std::vector<std::vector<FactorWatch>> order;
-  // FX admits learned clauses and unpeeled candidates. Populate its occurrence
-  // view during the same arena pass as the classic AND view, only when enabled.
+  // FX also admits learned clauses and unpeeled candidates.
   std::vector<std::vector<Ref>> fx_order;
   std::vector<uint32_t> initial_binary_live;
   // Exact live size of each dense list (Kissat's O(1) stack size).
@@ -836,7 +834,7 @@ static ApplyResult factor_apply_seeded(Kernel &k, Lit forced_seed) {
   const bool fx_enabled = k.factor_fx && (!fm || fm->fx_allowed);
   const bool seek_first_fx = fm && fm->seek_first_fx;
   FactorIndex fidx;
-  build_factor_index(k, fidx, k.factor_size, fx_enabled || seek_first_fx);
+  build_factor_index(k, fidx, k.factor_size, fx_enabled);
   std::vector<Lit> rem_scratch; // one remainder, sorted
   // Scratch spans `next_factor_limit` (kissat resize_factoring, factor.c:645).
   std::vector<uint32_t> cofactor(next_factor_limit, 0); // co-occurrence counts
@@ -1026,19 +1024,14 @@ static ApplyResult factor_apply_seeded(Kernel &k, Lit forced_seed) {
   const auto seed_is_new = [&](Lit l) {
     return !touch_filter || k.factor_marks[l];
   };
-  // Build the heap in Kissat's first-import order (`tumble=1`) through the
-  // reference order.
-  std::vector<Lit> local_order;
+  // Kissat's first-import order (`tumble=1`), positive sign first. A resumed
+  // pass can rebuild its heap but cannot acquire new selectors.
+  std::vector<Var> local_order;
   auto &schedule_order = continuation ? continuation->order : local_order;
   if (schedule_order.empty()) {
-    const Var selectors = continuation ? std::min(k.nvars, continuation->selectors) : k.nvars;
-    schedule_order.resize(2 * size_t(selectors));
-    std::iota(schedule_order.begin(), schedule_order.end(), Lit{0});
-    std::stable_sort(schedule_order.begin(), schedule_order.end(),
-                     [&](Lit a, Lit b) {
-                       return kernel_import_lit_order(k, a) <
-                              kernel_import_lit_order(k, b);
-                     });
+    kernel_vars_in_import_order(k, schedule_order);
+    if (continuation && continuation->selectors < k.nvars)
+      std::erase_if(schedule_order, [&](Var v) { return v >= continuation->selectors; });
   }
   // A single instance arms the requested literal; the touch filter (a policy
   // narrowing) does not apply (N1).
@@ -1049,7 +1042,8 @@ static ApplyResult factor_apply_seeded(Kernel &k, Lit forced_seed) {
       schedule.update(forced_seed, score_of(forced_seed));
     }
   } else
-  for (const Lit l : schedule_order) {
+  for (const Var v : schedule_order)
+  for (const Lit l : {make_lit(v, false), make_lit(v, true)}) {
 #ifdef TACTIX_ENABLE_EVENT_TRACE
     event_trace_factor_literal_state(
         k, l, k.factor_marks[l], kernel_var_retired(k, var_of(l)), k.value(l),
@@ -1520,14 +1514,31 @@ static ApplyResult factor_apply_seeded(Kernel &k, Lit forced_seed) {
     }
   }
 
-  // Look for the first rewrite after the ordinary sweep, on a separate meter.
-  // Failed discovery cannot change ordinary seed marks or the Factor clock.
-  uint64_t witness_remaining = seek_first_fx ? k.work_budget / 2 : 0;
-  uint64_t witness_spent = 0;
-  if (witness_remaining && !kernel_terminating(k)) {
+  // Keep ordinary seed marks and the Factor clock independent of discovery.
+  // If the index exceeds its share, draw only on unused work. After a
+  // blocked publication that same spare work must also pay for the rebuild.
+  using Probe = Kernel::FxProbe;
+  const uint64_t share = k.work_budget / FactorSelection::first_fx_stages;
+  const uint64_t index_work = k.arena.size() + 2ull * k.nvars;
+  const bool blocked = k.fx_probe == Probe::Blocked;
+  uint64_t witness_remaining = !blocked && index_work <= share
+      ? share : std::min(remaining_work(), share);
+  uint64_t witness_spent = blocked ? index_work : 0;
+  if (seek_first_fx && witness_remaining > witness_spent && !kernel_terminating(k)) {
+    witness_remaining -= witness_spent;
+    ++k.stats.factor_fx_probes;
+    // Only build the probe index when there is work left to use it.
+    // Live arena order already excludes retired parents and puts the
+    // ordinary sweep's new clauses last.
+    if (fidx.fx_order.empty()) {
+      fidx.fx_order.resize(2 * size_t(k.nvars));
+      for (const auto [ref, c] : arena_records(k.arena))
+        fidx.add_fx(k, ref, *c);
+    }
     FactorHeap candidates;
-    for (Lit lit : schedule_order) {
-      if (negated(lit) || k.value(lit) || kernel_var_retired(k, var_of(lit)))
+    for (const Var v : schedule_order) {
+      const Lit lit = make_lit(v, false);
+      if (k.value(lit) || kernel_var_retired(k, v))
         continue;
       const auto positive = fidx.fx_order[lit].size();
       const auto negative = fidx.fx_order[negate(lit)].size();
@@ -1539,6 +1550,14 @@ static ApplyResult factor_apply_seeded(Kernel &k, Lit forced_seed) {
       pending_fx = find_fx(candidates.pop_max(), witness_remaining, &witness_spent);
       if (pending_fx)
         break;
+    }
+    if (pending_fx) {
+      k.fx_probe = Probe::Closed;
+      if (!fm->accept_first_fx(k, *pending_fx, minimum_fx_reduction))
+        pending_fx.reset();
+    } else if (!blocked) {
+      k.fx_probe = witness_remaining ? Probe::Closed : Probe::Exhausted;
+      k.fx_probe_bound = fm->extension_growth_bound();
     }
   }
 
@@ -1569,8 +1588,10 @@ static ApplyResult factor_apply_seeded(Kernel &k, Lit forced_seed) {
       ++applied;
       ++k.stats.factorings;
     } else {
-      if (seek_first_fx)
+      if (seek_first_fx) {
+        k.fx_probe = Probe::Blocked;
         k.factor_completed = ordinary_completed;
+      }
       if (continuation) {
         continuation->heap = {};
         continuation->order.clear();
@@ -1594,8 +1615,8 @@ ApplyResult factor_apply(Kernel &k) {
 }
 
 // `N1-FACTOR-INSTANCES` (implementation-notes §5 Factor): payload is the seed
-// literal; every unassigned, unretired literal is offered. Grids are not
-// addressable; they are swappable through `factor_selection`.
+// literal. Every unassigned, unretired literal is offered. Exact grids
+// use the separate typed interface and bypass the ranked matcher.
 uint32_t factor_instances(Kernel &k, uint64_t *out, uint32_t cap) {
   if (cap == 0)
     return 0;

@@ -759,6 +759,11 @@ struct Kernel {
   // Whether the last Factor drained its schedule (kissat
   // factor.c::run_factorization, `limits.factor.marked`).
   bool factor_completed = false;
+  // Initial FX discovery survives policy changes, but never retains clause
+  // references between passes. Only an exhausted search uses the bound.
+  enum class FxProbe : uint8_t { Open, Exhausted, Blocked, Closed };
+  FxProbe fx_probe = FxProbe::Open;
+  uint32_t fx_probe_bound = 0;
 
   // Kissat's retained Backbone candidate polarities (bit 0 positive, bit 1
   // negative), scheduled first.

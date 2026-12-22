@@ -29,6 +29,10 @@ semantic versioning; the public C API remains source-compatible within the
   automatic conflict ER, startup matching counts, affine quotients and
   BVE gate recognition. Startup parity defaults to arity eight. The public
   action supports widths up to sixteen on eligible inputs.
+- The default strategy budgets initial [XOR/ITE factoring](docs/extended-resolution.md#factor-xor-and-if-then-else-gates)
+  by ordinary factoring work and gate support. The `factor_fx_probes`
+  counter records searches. Only a successful rewrite enables continued
+  gate factoring.
 - Programmable strategies can apply FX, ER nomination, shared definition,
   learned-pair replacement, conflict substitution, and startup proof actions
   directly through the C and Python interfaces.

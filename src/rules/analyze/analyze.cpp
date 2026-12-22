@@ -1,9 +1,8 @@
 // 1-UIP after kissat analyze.c + deduce.c, recursive minimization after
 // minimize.c, all-UIP shrinking after shrink.c (Fleury–Biere SAT'20) and
 // on-the-fly subsumption after deduce.c + strengthen.c (MIT, transliterated).
-// Deviations: analysis runs at the maximum conflict level (an N1 schedule may
-// place a conflict below the current level), and singleton-level literals are
-// still minimized.
+// Analysis runs at the maximum level in the conflict. An N1 schedule may
+// place the conflict below the current level.
 #include "rules/analyze/analyze.hpp"
 #include "rules/analyze/learned_sort.hpp"
 #include "diagnostics/event_trace.hpp"
@@ -44,8 +43,8 @@ static void unwind_after_conflict(Kernel &k, uint32_t target) {
     kernel_backtrack(k, target);
 }
 
-// Affine handles are not clauses; they are certified before the analysis walk
-// takes reason pointers, so every reason here is clausal.
+// Affine ancestors are materialized before analysis. Neither minimization nor
+// reason-side bumping grows the arena, so recursive walks can borrow clauses.
 static Clause *analysis_reason_clause(Kernel &k, Var v) {
   Assigned &a = k.assigned[v];
   assert(!a.affine && !a.binary && a.reason != DECISION_REASON &&
@@ -202,14 +201,10 @@ static void retract_unaffordable_affine_reasons(Kernel &k) {
 
 static bool literal_redundant(Kernel &, Lit, unsigned);
 
-// Every non-root, non-SEEN reason literal of `v` other than `assigned_lit` is
-// redundant at `depth`; stops at the first that is not. A recursive child may
-// certify a lazy affine reason and reallocate the arena, so copy the literals.
+// Stop at the first nonredundant antecedent outside the learned clause.
 [[gnu::always_inline]] static inline bool
 reason_literals_redundant(Kernel &k, Var v, Lit assigned_lit, unsigned depth) {
-  const Clause *reason = analysis_reason_clause(k, v);
-  const std::vector<Lit> reason_lits(reason->begin(), reason->end());
-  for (const Lit m : reason_lits) {
+  for (const Lit m : *analysis_reason_clause(k, v)) {
     if (m == assigned_lit)
       continue;
     const Var mv = var_of(m);
@@ -302,40 +297,6 @@ static bool literal_redundant(Kernel &k, Lit l, unsigned depth) {
   return ok;
 }
 
-// LSD radix sort of a bump set by VMTF stamp, ascending (kissat sort.h
-// RADIX_STACK); stamps are unique, so the order matches a comparison sort.
-static void radix_sort_bumps_by_stamp(Kernel &k, std::vector<Var> &a) {
-  const size_t n = a.size();
-  if (n < 32) { // small sets: std::sort's insertion regime wins
-    std::sort(a.begin(), a.end(), [&](Var x, Var y) {
-      return k.h->links[x].stamp < k.h->links[y].stamp;
-    });
-    return;
-  }
-  std::vector<Var> &b = k.radix_scratch;
-  b.resize(n);
-  std::vector<Var> *src = &a, *dst = &b;
-  for (uint32_t shift = 0; shift < 32; shift += 8) {
-    uint32_t count[257] = {0};
-    const uint32_t first = (k.h->links[(*src)[0]].stamp >> shift) & 0xff;
-    bool constant = true;
-    for (const Var v : *src) {
-      const uint32_t byte = (k.h->links[v].stamp >> shift) & 0xff;
-      constant &= (byte == first);
-      count[byte + 1]++;
-    }
-    if (constant) // all keys share this byte: pass is a no-op
-      continue;
-    for (uint32_t i = 1; i < 257; i++)
-      count[i] += count[i - 1];
-    for (const Var v : *src)
-      (*dst)[count[(k.h->links[v].stamp >> shift) & 0xff]++] = v;
-    std::swap(src, dst);
-  }
-  if (src != &a)
-    a.swap(b);
-}
-
 static void clear_analyzed(Kernel &k) {
   for (const Var v : k.analyzed)
     k.seen[v] = 0;
@@ -392,7 +353,8 @@ static void bump_and_reset_analyzed(Kernel &k) {
       heuristics_scores_decay(k);
     return;
   }
-  radix_sort_bumps_by_stamp(k, k.bump_order);
+  stable_rank_sort(k.bump_order, k.radix_scratch,
+                   [&](Var v) { return k.h->links[v].stamp; });
   for (const Var v : k.bump_order) {
     if (k.seen[v] & BUMPED) {
       count_bump(v);
@@ -445,10 +407,8 @@ static void mark_reason_tree(Kernel &k, Lit false_lit, uint32_t depth,
   }
   event_trace_detail(k, "analysis_tick_reason_bump", 1);
   kernel_charge_ticks(k, 1);
-  const Clause *r = analysis_reason_clause(k, var_of(false_lit));
-  const std::vector<Lit> reason_lits(r->begin(), r->end());
   const Lit self = negate(false_lit);
-  for (const Lit m : reason_lits) {
+  for (const Lit m : *analysis_reason_clause(k, var_of(false_lit))) {
     if (m == self)
       continue;
     if (mark_reason_side(k, m) && depth > 1)
@@ -1295,6 +1255,7 @@ static ApplyResult analyze_apply_internal(Kernel &k, uint32_t requested_target,
 
   // shrink + minimize (kissat analyze.c, shrink=3): collapse each level block
   // to its local UIP, else minimize literals individually.
+  uint32_t glue = learned.size() == 2 ? 1 : 0;
   if (learned.size() > 2) {
     // Group into blocks by descending level while preserving deduction order
     // within each level, matching Kissat's stable bucket sort.
@@ -1317,18 +1278,25 @@ static ApplyResult analyze_apply_internal(Kernel &k, uint32_t requested_target,
       size_t b = e - 1;
       while (b > 1 && k.var_level(var_of(learned[b - 1])) == blevel)
         b--;
-      // shrink=3 opens the pipeline only for blocks of at least two literals.
+      // A singleton or a successful shrink retains this level. Only
+      // individual minimization can remove the entire block.
+      bool survives = true;
       if (e - b >= 2) {
         if (shrink_block(k, learned, b, e, blevel)) {
           k.stats.shrunken += (e - b) - 1;
         } else {
-          for (size_t j = b; j < e; j++)
+          survives = false;
+          for (size_t j = b; j < e; j++) {
             if (literal_redundant(k, learned[j], 0)) {
               learned[j] = INVALID_LIT;
               k.stats.minimized++;
+            } else {
+              survives = true;
             }
+          }
         }
       }
+      glue += survives;
       e = b;
     }
     size_t kept = 1;
@@ -1346,18 +1314,15 @@ static ApplyResult analyze_apply_internal(Kernel &k, uint32_t requested_target,
       event_trace_learned_stage(k, "learned_sorted", learned);
   }
 
-  // glue (LBD) + backjump level from the non-asserting literals
-  uint32_t glue = count_glue(k, learned.data() + 1,
-                             static_cast<uint32_t>(learned.size()) - 1);
-  uint32_t jump = 0;
-  uint32_t high_idx = 0; // index of a literal at the jump level
-  for (uint32_t j = 1; j < learned.size(); j++) {
-    const uint32_t lv = k.var_level(var_of(learned[j]));
-    if (lv > jump) {
-      jump = lv;
-      high_idx = j;
-    }
-  }
+  // Compaction preserves descending level order. A later ER substitution
+  // can change that order and computes its own glue and jump below.
+  uint32_t jump = learned.size() > 1 ? k.var_level(var_of(learned[1])) : 0;
+  uint32_t high_idx = jump ? 1 : 0;
+  assert(std::is_sorted(learned.begin() + 1, learned.end(), [&](Lit a, Lit b) {
+    return k.var_level(var_of(a)) > k.var_level(var_of(b));
+  }));
+  assert(glue == count_glue(k, learned.data() + 1,
+                            static_cast<uint32_t>(learned.size() - 1)));
 
   // Learn a strict subclause of an OTFS replacement; an identical one would
   // only duplicate it.

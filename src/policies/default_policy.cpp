@@ -34,6 +34,7 @@
 #include "rules/bce/bce.hpp"
 #include "rules/bve/bve.hpp"
 #include "rules/decide/decide.hpp"
+#include "rules/factor/fx.hpp"
 #include "rules/lucky/lucky.hpp"
 #include "rules/propagate/propagate.hpp"
 #include "rules/reduce/reduce.hpp"
@@ -5969,6 +5970,38 @@ bool DefaultInprocessScheduler::factor_entry_declines(const Kernel &k, SlotEntry
   return false;
 }
 
+bool DefaultFactorMatch::accept_first_fx(const Kernel &k, const FxPlan &plan,
+                                         uint64_t minimum_reduction) const {
+  // Ordinary Factor indexes only short irredundant parents.
+  bool outside = true;
+  uint64_t pairs[2] = {}, implications = 0, irredundant_pairs = 0;
+  for (const auto &pair : plan.pairs()) {
+    ++pairs[pair.negate_output];
+    if (pair.remainder.size() == 1) implications += 2;
+    const bool positive = !clause_at(k.arena, pair.positive)->redundant();
+    const bool negative = !clause_at(k.arena, pair.negative)->redundant();
+    if (positive && negative) ++irredundant_pairs;
+    if ((positive || negative) && pair.remainder.size() + 2 <= k.factor_size)
+      outside = false;
+  }
+  // Each output sign can pay for its own two defining clauses.
+  if (std::min(pairs[0], pairs[1]) >= 2 + minimum_reduction)
+    return true;
+  // Large quotients are irredundant even when both parents were learned.
+  // Only two irredundant parents guarantee a saving after clause reduction.
+  if (outside && std::max(irredundant_pairs, implications) >= bound)
+    return true;
+  // Each binary quotient adds two directed implications. Require these to
+  // cover the growth bound before using the existing links at each input.
+  if (!implications || implications < bound) return false;
+  const auto connected = [&](Lit l) {
+    return uint64_t(k.watches.binary_size(l)) + k.watches.binary_size(negate(l))
+           >= plan.pairs().size();
+  };
+  return connected(plan.left_literal()) && connected(plan.right_literal()) &&
+         (plan.gate_kind() == FxGate::Xor || connected(plan.else_literal()));
+}
+
 DefaultFactorDose::DefaultFactorDose(Kernel &k, DefaultFactorMatch &selection,
                                      bool configured_fx, bool delayed)
     : kernel_(k), selection_(selection), selectors_(k.nvars),
@@ -5977,7 +6010,10 @@ DefaultFactorDose::DefaultFactorDose(Kernel &k, DefaultFactorMatch &selection,
       previous_continuation_(selection.continuation), factor_ticks_(k.stats.factor_ticks),
       discovery_ticks_(selection.fx_discovery_ticks), publications_(k.stats.factor_fx_publications),
       seeking_(previous_allowed_ && !delayed && !k.factor_fx && configured_fx &&
-               k.stats.conflicts && k.stats.factor_ticks),
+               k.stats.conflicts && k.stats.factor_ticks &&
+               k.fx_probe != Kernel::FxProbe::Closed &&
+               (k.fx_probe != Kernel::FxProbe::Exhausted ||
+                selection.extension_growth_bound() > k.fx_probe_bound)),
       running_(previous_allowed_ && !delayed && (k.factor_fx || seeking_)),
       consumed_delay_(k.factor_fx && delayed) {
   if (running_) selection_.continuation = &continuation_.emplace(selectors_);

@@ -6,6 +6,7 @@
 
 #include "kernel/indexed_max_heap.hpp"
 #include "rules/registry.hpp"
+#include "strategy/factor_selection.hpp"
 
 #include <csignal>
 #include <functional>
@@ -44,30 +45,11 @@ public:
 struct FactorContinuation {
   Var selectors;
   FactorHeap heap;
-  std::vector<Lit> order;
+  std::vector<Var> order;
   uint64_t arena_generation = 0;
   uint32_t root_fixed = 0;
 
   explicit FactorContinuation(Var selector_limit) : selectors(selector_limit) {}
-};
-
-// Grid selection strategy interface; the rule never imports policy types.
-struct FactorSelection {
-  bool fx_allowed = true;
-  bool seek_first_fx = false;
-  uint64_t fx_discovery_ticks = 0;
-  FactorContinuation *continuation = nullptr;
-  virtual ~FactorSelection() = default;
-  virtual void set_bound(uint32_t) {}
-  virtual uint32_t extension_growth_bound() const { return 0; }
-  virtual void begin_sweep(const Kernel &) {}
-  virtual void end_sweep() {}
-  virtual double seed_score(const Kernel &, Lit seed,
-                            double reference_score) = 0;
-  virtual double next_factor_score(const Kernel &, Lit candidate,
-                                   uint32_t cofactor, Lit seed,
-                                   double reference_score) = 0;
-  virtual bool accept(uint32_t rows, uint32_t columns, int delta) = 0;
 };
 
 RuleEligibility factor_guard(const Kernel &); // pure quiescent-root precondition

@@ -18,6 +18,15 @@ int main() {
     assert(actual == expected && actual[0] == input[0]);
     radix_sort_learned_by_level(k, actual);
     assert(actual == expected); // idempotence, including ties
+    // The queue uses the same sorter in ascending order without a UIP.
+    // Include ties here too, even though real queue stamps are distinct.
+    expected.assign(input.begin() + 1, input.end());
+    actual = expected;
+    const auto key = [&](Lit lit) { return k.var_level(var_of(lit)); };
+    std::stable_sort(expected.begin(), expected.end(),
+                     [&](Lit a, Lit b) { return key(a) < key(b); });
+    stable_rank_sort(actual, k.radix_scratch, key);
+    assert(actual == expected);
     for (Var v = 0; v < k.nvars; ++v)
       assert(k.assigned[v].level == assigned[v].level);
     ++cases;

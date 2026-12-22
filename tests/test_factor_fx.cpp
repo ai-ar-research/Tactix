@@ -22,16 +22,22 @@ static std::vector<std::vector<int>> matrix_clauses(FxGate gate, unsigned contex
   return clauses;
 }
 
-static Kernel matrix(FxGate gate, unsigned contexts, unsigned signs = 0,
-                     bool mixed = false) {
-  Kernel k = kernel_with_vars(3 + contexts);
+static void add_matrix(Kernel &k, FxGate gate, unsigned contexts, unsigned signs,
+                       bool mixed, int offset) {
   const auto clauses = matrix_clauses(gate, contexts, signs);
   for (size_t i = 0; i < clauses.size(); ++i) {
     std::vector<Lit> literals;
-    for (int l : clauses[i]) literals.push_back(internalize(l));
+    for (int l : clauses[i])
+      literals.push_back(internalize(l + (l > 0 ? offset : -offset)));
     kernel_add_large_clause(k, literals.data(), literals.size(), mixed && ((i / 2) & 1),
                             0, ++k.next_clause_id);
   }
+}
+
+static Kernel matrix(FxGate gate, unsigned contexts, unsigned signs = 0,
+                     bool mixed = false) {
+  Kernel k = kernel_with_vars(3 + contexts);
+  add_matrix(k, gate, contexts, signs, mixed, 0);
   return k;
 }
 
@@ -168,6 +174,29 @@ TEST(native_fx_competes_with_and_and_respects_budget) {
   assert(factor_apply(k) == ApplyResult::NoOp);
   assert(k.nvars == 9 && k.next_clause_id == ids);
   assert(k.large_watches_connected);
+}
+
+TEST(fx_resume_uses_original_selectors_in_import_order) {
+  auto k = kernel_with_vars(7);
+  for (Var v : {4u, 6u, 1u}) kernel_record_import(k, v);
+  k.factor_fx = true;
+  k.touch_filter = false;
+  FactorContinuation resume(5);
+  struct Seeds : FactorSelection {
+    std::vector<Lit> seen;
+    double seed_score(const Kernel &, Lit l, double) override {
+      seen.push_back(l);
+      return 0;
+    }
+    double next_factor_score(const Kernel &, Lit, uint32_t, Lit, double) override { return 0; }
+    bool accept(uint32_t, uint32_t, int) override { return false; }
+  } seeds;
+  seeds.continuation = &resume;
+  k.factor_selection = &seeds;
+  assert(factor_apply(k) == ApplyResult::NoOp);
+  k.factor_selection = nullptr;
+  // Imported 4 and 1, then unrecorded 0, 2 and 3. Exclude both later variables.
+  assert((seeds.seen == std::vector<Lit>{8, 9, 2, 3, 0, 1, 4, 5, 6, 7}));
 }
 
 TEST(fx_seed_priority_is_local_to_its_polarity) {
@@ -430,14 +459,14 @@ TEST(native_fx_sees_and_quotients_in_same_sweep) {
 }
 
 TEST(first_fx_search_preserves_ordinary_work_until_publication) {
-  const auto apply = [](Kernel &k, bool seek_first) {
+  const auto apply = [](Kernel &k, bool seek_first, uint64_t budget = 1000000) {
     DefaultFactorMatch selection;
     selection.set_bound(1);
     selection.seek_first_fx = seek_first;
     k.factor_selection = &selection;
     k.factor_fx_options.gates = unsigned(FxGate::Xor);
     k.work_budget_bounded = true;
-    k.work_budget = 1000000;
+    k.work_budget = budget;
     const auto &rule = tactix_rules()[tactix_rule_id("Factor")];
     const auto result = apply_rule_structured_preserve_startup(rule, k,
         "first FX witness", [&] { return factor_apply(k); });
@@ -456,11 +485,239 @@ TEST(first_fx_search_preserves_ordinary_work_until_publication) {
 
   auto witness = matrix(FxGate::Xor, 6);
   auto witness_control = matrix(FxGate::Xor, 6);
+  // Three pairs per sign cover the two definition clauses and bound one.
+  witness.factor_fx_options.minimum_reduction = 0;
   (void)apply(witness_control, false);
+  auto marginal = matrix(FxGate::Xor, 6);
+  (void)apply(marginal, true);
+  assert(marginal.stats.factor_fx_publications == 0);
+  assert(marginal.stats.factor_ticks == witness_control.stats.factor_ticks);
+  assert(marginal.arena == witness_control.arena);
+  assert(marginal.factor_marks == witness_control.factor_marks);
   assert(apply(witness, true) == ApplyResult::Ok);
   assert(witness.stats.factor_fx_publications == 1);
   assert(witness.stats.factor_ticks == witness_control.stats.factor_ticks);
   assert(witness.nvars == witness_control.nvars + 1);
+
+  // Exhaust the ID space to block an otherwise legal publication. A later
+  // dose needs enough spare work to rebuild the index before looking again.
+  auto blocked = matrix(FxGate::Xor, 8);
+  blocked.factor_size = 2;
+  const auto saved_id = blocked.next_clause_id;
+  blocked.next_clause_id = INT64_MAX;
+  (void)apply(blocked, true);
+  assert(blocked.fx_probe == Kernel::FxProbe::Blocked);
+  assert(blocked.stats.factor_fx_probes == 1 && !blocked.stats.factor_fx_publications);
+  blocked.next_clause_id = saved_id;
+  (void)apply(blocked, true, 2 * (blocked.arena.size() + 2 * blocked.nvars));
+  assert(blocked.stats.factor_fx_probes == 1);
+  assert(apply(blocked, true) == ApplyResult::Ok);
+  assert(blocked.stats.factor_fx_probes == 2 && blocked.stats.factor_fx_publications == 1);
+  assert(blocked.fx_probe == Kernel::FxProbe::Closed);
+
+  // An exhausted pass with no room for the index leaves the probe open.
+  auto control = matrix(FxGate::Xor, 6);
+  auto exhausted = matrix(FxGate::Xor, 6);
+  (void)apply(control, false, 2);
+  (void)apply(exhausted, true, 2);
+  assert(exhausted.stats.factor_ticks >= 2);
+  assert(!exhausted.stats.factor_fx_probes);
+  assert(exhausted.stats.factor_fx_publications == 0);
+  assert(exhausted.arena == control.arena);
+  assert(exhausted.factor_marks == control.factor_marks);
+  exhausted.stats.conflicts = 1;
+  DefaultFactorMatch retry;
+  DefaultFactorDose later(exhausted, retry, true, false);
+  assert(retry.seek_first_fx);
+}
+
+TEST(first_fx_requires_support_for_each_output_polarity) {
+  DefaultFactorMatch selection;
+  for (auto gate : {FxGate::Xor, FxGate::Ite}) {
+    auto k = matrix(gate, 10);
+    std::vector<Ref> sources;
+    for (auto [ref, clause] : arena_records(k.arena)) sources.push_back(ref);
+    // Eight pairs either way. Removing adjacent pairs leaves 4+4, removing
+    // two of the same sign leaves 3+5. Both remain legal explicit rewrites.
+    for (unsigned skip : {1u, 2u}) {
+      std::vector<Ref> kept;
+      for (unsigned i = 2; i < sources.size(); ++i)
+        if (i / 2 != skip) kept.push_back(sources[i]);
+      uint64_t remaining = UINT64_MAX;
+      FxOptions options;
+      options.gates = unsigned(gate);
+      auto plan = factor_find_fx(k, internalize(1), kept, options, remaining);
+      assert(plan && plan->pairs().size() == 8);
+      assert(selection.accept_first_fx(k, *plan, 2) == (skip == 1));
+      assert(selection.accept_first_fx(k, *plan, 1));
+    }
+  }
+}
+
+TEST(first_fx_recognizes_parents_outside_the_ordinary_index) {
+  DefaultFactorMatch selection;
+  for (auto gate : {FxGate::Xor, FxGate::Ite}) {
+    // Neither the five learned pairs nor the first five pairs (mixed)
+    // can pay three clauses on each side of the definition.
+    for (bool mixed : {false, true}) {
+      auto k = matrix(gate, 10, 0, true);
+      std::vector<Ref> sources;
+      for (auto [ref, clause] : arena_records(k.arena))
+        if (mixed || clause->redundant()) sources.push_back(ref);
+      assert(sources.size() >= 10);
+      sources.resize(10);
+      uint64_t remaining = UINT64_MAX;
+      FxOptions options;
+      options.gates = unsigned(gate);
+      auto plan = factor_find_fx(k, internalize(1), sources, options, remaining);
+      assert(plan && plan->pairs().size() == 5);
+      assert(selection.accept_first_fx(k, *plan, 1) == !mixed);
+      k.factor_size = 2;
+      assert(selection.accept_first_fx(k, *plan, 1));
+    }
+  }
+}
+
+TEST(first_fx_unindexed_pairs_cover_growth_after_clause_reduction) {
+  for (auto gate : {FxGate::Xor, FxGate::Ite})
+    for (unsigned permanent : {0u, 1u, 2u})
+      for (bool binary : {false, true}) {
+        // Eight pairs on one output sign. The wide pairs each yield a
+        // permanent ternary clause. The last learned pair can yield a binary.
+        auto k = kernel_with_vars(27);
+        k.factor_size = 3;
+        const auto rows = matrix_clauses(gate, 16, 0);
+        for (unsigned i = 0; i < 8; ++i)
+          for (unsigned side = 0; side < 2; ++side) {
+            const auto &row = rows[4 * i + side];
+            Lit lits[] = {internalize(row[0]), internalize(row[1]),
+                          internalize(row[2]), internalize(20 + int(i))};
+            // One mixed pair also lies outside the ordinary size limit.
+            const bool learned = i >= permanent && (i != 3 || side);
+            kernel_add_large_clause(k, lits, binary && i == 7 ? 3 : 4, learned,
+                                    0, ++k.next_clause_id);
+          }
+        FxOptions options;
+        options.gates = unsigned(gate);
+        uint64_t remaining = UINT64_MAX;
+        auto plan = find(k, internalize(1), options, remaining);
+        assert(plan && plan->pairs().size() == 8);
+        DefaultFactorMatch selection;
+        assert(selection.accept_first_fx(k, *plan, 1));
+        selection.set_bound(2);
+        assert(selection.accept_first_fx(k, *plan, 3) == (binary || permanent == 2));
+        selection.set_bound(3);
+        assert(!selection.accept_first_fx(k, *plan, 4));
+      }
+}
+
+TEST(first_fx_binary_quotient_requires_connected_inputs) {
+  DefaultFactorMatch selection;
+  for (auto gate : {FxGate::Xor, FxGate::Ite}) {
+    auto k = matrix(gate, 5);
+    uint64_t remaining = UINT64_MAX;
+    FxOptions options;
+    options.gates = unsigned(gate);
+    auto plan = find(k, internalize(1), options, remaining);
+    assert(plan && plan->pairs().size() == 5);
+    const int inputs = gate == FxGate::Xor ? 2 : 3;
+    for (int i = 1; i <= inputs; ++i)
+      for (int j = 4; j <= 8; ++j) {
+        assert(!selection.accept_first_fx(k, *plan, 1));
+        kernel_add_binary_clause(k, internalize(j % 2 ? -i : i), internalize(j),
+                                 ++k.next_clause_id);
+      }
+    assert(selection.accept_first_fx(k, *plan, 1));
+  }
+}
+
+TEST(first_fx_binary_implications_cover_the_growth_bound) {
+  for (auto gate : {FxGate::Xor, FxGate::Ite}) {
+    auto k = kernel_with_vars(19);
+    // Eight pairs save four clauses. Only the first produces a binary.
+    for (const auto &row : matrix_clauses(gate, 8, 0)) {
+      Lit lits[] = {internalize(row[0]), internalize(row[1]),
+                    internalize(row[2]), internalize(row[2] + 8)};
+      kernel_add_large_clause(k, lits, row[2] == 4 ? 3 : 4, false, 0,
+                              ++k.next_clause_id);
+    }
+    const int inputs = gate == FxGate::Xor ? 2 : 3;
+    for (int i = 1; i <= inputs; ++i)
+      for (int j = 4; j <= 11; ++j)
+        kernel_add_binary_clause(k, internalize(i), internalize(j), ++k.next_clause_id);
+    uint64_t remaining = UINT64_MAX;
+    FxOptions options;
+    options.gates = unsigned(gate);
+    auto plan = find(k, internalize(1), options, remaining);
+    assert(plan && plan->pairs().size() == 8);
+    DefaultFactorMatch selection;
+    selection.set_bound(2);
+    assert(selection.accept_first_fx(k, *plan, 3));
+    selection.set_bound(3);
+    assert(!selection.accept_first_fx(k, *plan, 4));
+  }
+}
+
+TEST(automatic_fx_revisits_an_exhausted_search_only_after_growth) {
+  for (auto gate : {FxGate::Xor, FxGate::Ite}) {
+    enum Trial { Exhausted, NoPlan, Published };
+    for (const Trial trial : {Exhausted, NoPlan, Published}) {
+      auto k = matrix(gate, 8);
+      k.factor_size = 2; // Leave the ternary parents for FX.
+      k.factor_fx_options.gates = unsigned(gate);
+      uint64_t remaining = UINT64_MAX;
+      auto plan = find(k, internalize(1), k.factor_fx_options, remaining);
+      assert(plan && plan->pairs().size() == 8);
+      assert(k.stats.factor_ticks); // Prior Factor work, before any conflicts.
+      k.work_budget_bounded = true;
+      // A single unit runs out on the first source. A larger search can
+      // finish with spare credit but still fall short of publication.
+      const bool enough = trial == Published;
+      k.work_budget = enough ? 1000000 : 2 * (plan->publication_work() - 1);
+      if (trial == Exhausted)
+        k.work_budget = 2;
+      DefaultFactorMatch selection;
+      selection.set_bound(1);
+      {
+        DefaultFactorDose startup(k, selection, true, false);
+        assert(!selection.seek_first_fx);
+      }
+      k.stats.conflicts = 1;
+      {
+        DefaultFactorDose skipped(k, selection, true, false);
+        assert(selection.seek_first_fx);
+      }
+      assert(!k.stats.factor_fx_probes);
+      {
+        DefaultFactorDose probe(k, selection, true, false);
+        k.factor_selection = &selection;
+        const auto &rule = tactix_rules()[tactix_rule_id("Factor")];
+        apply_rule_structured_preserve_startup(rule, k,
+            "automatic FX", [&] { return factor_apply(k); });
+        k.factor_selection = nullptr;
+        assert(probe.should_enable_fx() == enough);
+        if (enough) {
+          k.factor_fx = true;
+          probe.enabled_fx();
+        }
+      }
+      assert(k.stats.factor_fx_probes == 1);
+      assert(k.stats.factor_fx_publications == unsigned(enough));
+      assert(k.fx_probe == (trial == Exhausted ? Kernel::FxProbe::Exhausted
+                                             : Kernel::FxProbe::Closed));
+      // A new default client on the same kernel inherits the decision.
+      DefaultFactorMatch next;
+      next.set_bound(1);
+      {
+        DefaultFactorDose later(k, next, true, false);
+        assert(!next.seek_first_fx && next.fx_allowed);
+        assert(bool(next.continuation) == enough);
+      }
+      next.set_bound(2);
+      DefaultFactorDose grown(k, next, true, false);
+      assert(next.seek_first_fx == (trial == Exhausted));
+    }
+  }
 }
 
 TEST(deleted_and_repeated_occurrences) {
