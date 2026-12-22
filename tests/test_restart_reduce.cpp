@@ -296,6 +296,25 @@ TEST(test_collect_reselects_watches_by_assignment) {
          "among false literals Kissat selects the higher level");
 }
 
+TEST(test_collect_watches_latest_false_literal_on_out_of_order_trail) {
+  HeuristicKernel k(4);
+  const Lit lits[4] = {internalize(1), internalize(2), internalize(3),
+                       internalize(4)};
+  kernel_add_large_clause(k, lits, 4, true, 9);
+  kernel_assign_decision(k, internalize(-4)); // false at level 1
+  kernel_assign_decision(k, internalize(-2)); // false at level 2
+  kernel_assign_decision(k, internalize(1));  // true at level 3
+  // Chronological backtracking keeps lower-level literals later on the trail.
+  kernel_assign(k, internalize(-3), 1, internalize(4), true);
+
+  kernel_collect_garbage(k);
+  const Clause *c = clause_at(k.arena, 0);
+  assert(c->lits[0] == internalize(1) && "the satisfied literal stays first");
+  assert(c->lits[1] == internalize(3) &&
+         "below a higher satisfied watch, Kissat 4.0.5 watches the falsified "
+         "literal assigned last, not the one with the highest level");
+}
+
 TEST(test_cadical_arena_order_tracks_search) {
   HeuristicKernel k(6);
   heuristics_queue_bump(k, 0);

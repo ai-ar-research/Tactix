@@ -2109,8 +2109,28 @@ static int8_t move_best_watch_to_front(Kernel &k, Clause *c, uint32_t start,
 
 static void sort_clause_watches_like_kissat(Kernel &k, Clause *c) {
   const int8_t first = move_best_watch_to_front(k, c, 0, false);
-  if (c->size > 2)
-    move_best_watch_to_front(k, c, 1, first >= 0);
+  if (c->size <= 2)
+    return;
+  const int8_t second = move_best_watch_to_front(k, c, 1, first >= 0);
+  // Kissat 4.0.5 sort.c: a satisfied first watch above the level of a
+  // falsified second watch means every other literal is false. Chronological
+  // backtracking can keep a lower-level literal later on the trail, so watch
+  // the falsified literal assigned last; the highest level is not enough.
+  if (first <= 0 || second >= 0 ||
+      k.assigned[var_of(c->lits[0])].level <=
+          k.assigned[var_of(c->lits[1])].level)
+    return;
+  uint32_t latest = 1;
+  uint32_t latest_trail = k.assigned[var_of(c->lits[1])].trail;
+  for (uint32_t i = 2; i < c->size; ++i) {
+    assert(k.values[c->lits[i]] < 0);
+    const uint32_t trail = k.assigned[var_of(c->lits[i])].trail;
+    if (trail > latest_trail) {
+      latest_trail = trail;
+      latest = i;
+    }
+  }
+  std::swap(c->lits[1], c->lits[latest]);
 }
 
 static void unwatch_stashed_clause(Kernel &k, Ref ref) {
