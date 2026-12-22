@@ -62,6 +62,13 @@ programmable strategy interface. The
 contains the logs, figures, container image, benchmarks and experiment runner.
 User-visible release changes are listed in [CHANGELOG.md](CHANGELOG.md).
 
+## Citation
+
+If you use or adapt Tactix in your research, please cite the paper below and
+report the version or commit you used. If you build another tool on Tactix,
+we’d appreciate a link back to [this repository](https://github.com/ai-ar-research/Tactix).
+You can also find the citation in [CITATION.cff](CITATION.cff).
+
 ```bibtex
 @misc{wu2026tactixprogrammablestrategyinterface,
   title={Tactix: Towards a Programmable Strategy Interface for Flexible SAT Solving},

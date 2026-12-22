@@ -1,0 +1,25 @@
+cff-version: 1.2.0
+message: "If you use or adapt Tactix in your research, please cite the paper below and report the version or commit you used."
+type: software
+title: Tactix
+authors:
+  - given-names: Haoze
+    family-names: Wu
+repository-code: "https://github.com/ai-ar-research/Tactix"
+license: MIT
+preferred-citation:
+  type: article
+  title: "Tactix: Towards a Programmable Strategy Interface for Flexible SAT Solving"
+  authors:
+    - given-names: Haoze
+      family-names: Wu
+    - given-names: André
+      family-names: Schidler
+    - given-names: Armin
+      family-names: Biere
+    - given-names: Nina
+      family-names: Narodytska
+  year: 2026
+  status: preprint
+  journal: "arXiv preprint arXiv:2610.24369"
+  url: "https://arxiv.org/abs/2610.24369"
