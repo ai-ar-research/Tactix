@@ -193,24 +193,27 @@ static void record_affine_service(strategy *t, const tactix_affine_service_state
 
 /* One AffineMatrixInitialize operation under the session's or the derived
  * profile, the installed basis restored afterwards. */
-static int affine_profile_operation(strategy *t, const tactix_online_parameters *basis,
-                                    uint32_t admission, uint32_t operation, uint64_t retained,
-                                    uint64_t deletions, uint64_t literal_work) {
-  if (observe(t, TACTIX_OBSERVE_AFFINE_SESSION) & 16)
-    return ds_unported(t, "affine operation over a caller's matrix profile");
+static tactix_affine_matrix_result affine_profile_operation(
+    strategy *t, const tactix_online_affine_consequence_parameters *basis, uint32_t admission,
+    uint32_t operation, uint64_t retained, uint64_t deletions, uint64_t literal_work) {
+  tactix_affine_matrix_result result = {0};
+  if (observe(t, TACTIX_OBSERVE_AFFINE_SESSION) & 16) {
+    ds_unported(t, "affine operation over a caller's matrix profile");
+    return result;
+  }
   const int matrix = ds_rule("AffineMatrixInitialize");
   const tactix_online_parameters held = ds_read_profile(
       t, matrix, TACTIX_ONLINE_PARAMETERS_AFFINE_CONSEQUENCE, TACTIX_PARAMETERS_INSTALLED);
   tactix_online_affine_matrix_initialize_parameters profile;
   memset(&profile, 0, sizeof profile);
-  profile.basis = basis->value.affine_consequence;
+  profile.basis = *basis;
   profile.admission = admission;
   profile.operation = operation;
   profile.maximum_retained_bytes = retained;
   profile.maximum_deferred_deletions = deletions;
   profile.maximum_deferred_literal_work = literal_work;
-  tactix_affine_matrix_result ignored;
-  return ds_affine_operation(t, profile, &held, &ignored);
+  ds_affine_operation(t, profile, &held, &result);
+  return result;
 }
 
 /* initialize_affine_search: startup recognition (refresh 0), or at a restart
@@ -247,7 +250,7 @@ static tactix_affine_search_state initialize_affine_search(strategy *t, int refr
   }
   const int matrix = ds_rule("AffineMatrixInitialize");
   if (tactix_install_parameters(t->s, matrix, &basis)) return none; /* an invalid profile */
-  affine_profile_operation(t, &basis, TACTIX_AFFINE_MATRIX_AUTHENTICATED_SUBIMAGE,
+  affine_profile_operation(t, &basis.value.affine_consequence, TACTIX_AFFINE_MATRIX_AUTHENTICATED_SUBIMAGE,
                            !refresh   ? TACTIX_AFFINE_MATRIX_INITIALIZE
                            : recognize ? TACTIX_AFFINE_MATRIX_REFRESH
                                        : TACTIX_AFFINE_MATRIX_ROOT_MAINTENANCE,
@@ -285,6 +288,28 @@ static tactix_affine_search_state initialize_affine_search(strategy *t, int refr
   return after;
 }
 
+static tactix_affine_matrix_result affine_session_operation(
+    strategy *t, const tactix_affine_search_state *state, uint32_t operation) {
+  const uint32_t admission = operation == TACTIX_AFFINE_MATRIX_SEARCH_STEP && !state->persistent
+                                 ? TACTIX_AFFINE_MATRIX_COMPLETE_SNAPSHOT
+                                 : TACTIX_AFFINE_MATRIX_AUTHENTICATED_SUBIMAGE;
+  return affine_profile_operation(t, &state->basis, admission, operation, state->maximum_retained_bytes,
+                                  state->maximum_deferred_deletions, state->maximum_deferred_literal_work);
+}
+
+/* A deferred implication must have a concrete reason at analysis, model
+ * acceptance or interruption. This operation cannot be budgeted away. */
+int ds_discharge_affine_reason(strategy *t) {
+  const tactix_affine_search_state before = affine_state(t);
+  const tactix_affine_matrix_result result =
+      affine_session_operation(t, &before, TACTIX_AFFINE_MATRIX_MATERIALIZE_REASONS);
+  if (t->unported) return 0;
+  const tactix_affine_search_state after = affine_state(t);
+  record_affine_service(t, &after.service);
+  return result.service_status == TACTIX_AFFINE_SERVICE_APPLIED &&
+         result.reason_materialized && !after.deferred_reason;
+}
+
 /* service_affine_search: one Gaussian step at a restart root (the eager
  * source-support step) or a propagated search fixpoint (the configured reason
  * mode); the service's state, status 0 when not offered. */
@@ -300,20 +325,7 @@ static tactix_affine_service_state service_affine_search(strategy *t, int root) 
   const uint64_t mode = ds_integer_setting(t->s, "affine_search.reason_mode");
   const uint32_t operation = root || mode >= sizeof modes / sizeof modes[0] ? TACTIX_AFFINE_MATRIX_SEARCH_STEP
                                                                             : modes[mode];
-  if (operation == TACTIX_AFFINE_MATRIX_DETACHED_MINIMAL_SEARCH_STEP ||
-      operation == TACTIX_AFFINE_MATRIX_DETACHED_SOURCE_SEARCH_STEP)
-    return ds_unported(t, "detached affine reasons"), none;
-  tactix_online_parameters basis;
-  memset(&basis, 0, sizeof basis);
-  basis.kind = TACTIX_ONLINE_PARAMETERS_AFFINE_CONSEQUENCE;
-  basis.value.affine_consequence = before.basis;
-  affine_profile_operation(t,
-                           &basis,
-                           operation == TACTIX_AFFINE_MATRIX_SEARCH_STEP && !before.persistent
-                               ? TACTIX_AFFINE_MATRIX_COMPLETE_SNAPSHOT
-                               : TACTIX_AFFINE_MATRIX_AUTHENTICATED_SUBIMAGE,
-                           operation, before.maximum_retained_bytes, before.maximum_deferred_deletions,
-                           before.maximum_deferred_literal_work);
+  affine_session_operation(t, &before, operation);
   if (t->unported) return none;
   const tactix_affine_search_state after = affine_state(t);
   const tactix_affine_service_state *service = &after.service;

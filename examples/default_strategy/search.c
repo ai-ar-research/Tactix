@@ -654,6 +654,10 @@ static uint64_t decision_deadline(const strategy *t) {
                                   t->clocks[PROBE].rounds, t->clocks[ELIMINATE].next_conflicts);
 }
 
+static int owes_affine_reason(strategy *t) {
+  return t->affine.live && (observe(t, TACTIX_OBSERVE_AFFINE_SESSION) & 8);
+}
+
 int ds_search(strategy *t) {
   const settings *c = &t->set;
   tactix_schedule_settle(&t->schedule, ds_progress(t));
@@ -663,17 +667,26 @@ int ds_search(strategy *t) {
     const int propagated = ds_propagate(t);
     if (propagated == UNSAT) return UNSAT;
     if (propagated == CONFLICT) {
-      if (t->affine.live && (observe(t, TACTIX_OBSERVE_AFFINE_SESSION) & 8))
-        return ds_unported(t, "affine reason debt");
+      if (owes_affine_reason(t) && !ds_discharge_affine_reason(t)) return 0;
       if (analyze_conflict(t) == UNSAT) return UNSAT;
       continue;
     }
     /* The retained matrix observes a completed propagation prefix; a
      * published conditional reason re-arms ordinary propagation. */
     if (ds_affine_search_step(t)) continue;
-    if (t->affine.live && (observe(t, TACTIX_OBSERVE_AFFINE_SESSION) & 8))
-      return ds_unported(t, "affine reason debt");
-    if (!observe(t, TACTIX_OBSERVE_UNASSIGNED_ACTIVE)) return SAT;
+    const int owed = owes_affine_reason(t);
+    if (!observe(t, TACTIX_OBSERVE_UNASSIGNED_ACTIVE))
+      return !owed || ds_discharge_affine_reason(t) ? SAT : 0;
+    if (owed) {
+      /* As in DefaultPolicy, only decisions and propagation can continue
+       * across a deferred reason. Leave all optional clocks untouched. */
+      if (t->stop && *t->stop) {
+        ds_discharge_affine_reason(t);
+        return 0;
+      }
+      decide(t);
+      continue;
+    }
     if (t->cc_deferred && t->cc_applications && *t->conflicts >= t->cc_release_conflicts)
       t->cc_deferred = 0;
     if (t->cc_walk && *t->conflicts >= t->cc_next_conflicts &&

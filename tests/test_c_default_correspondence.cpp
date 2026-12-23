@@ -202,10 +202,66 @@ void shipped_stages(DefaultStrategyConfig &c, Kernel &) {
       DefaultStrategyConfig::bounded_backtracking_structured_root_preprocessing_stages();
 }
 
+// Keep the input intact through preprocessing so search must exercise
+// the requested action in both ports.
+void search_fixture(DefaultStrategyConfig &c) {
+  without_startup_models(c);
+  c.affine_root_closure.enabled = false;
+  c.inprocess.program.clear();
+  c.inprocess.append_unlisted_rules = false;
+  c.inprocess.structured_root_large_domain_stages.clear();
+  c.inprocess.initial_fast_elimination = false;
+  c.rephase.walk_warmup = c.rephase.late_lucky = false;
+}
+
+Fixture early_walk() {
+  Fixture f;
+  f.name = "early-walk";
+  constexpr int n = 500;
+  for (int i = 0; i < n; ++i)
+    for (int s : {1, -1})
+      f.dimacs.push_back({s * (i + 5), s * (5 + (i + 1) % n), s * (5 + (i + 2) % n)});
+  // A uniform lucky sweep fails in either order. The first two signs at
+  // each end must differ, but only the next assignment reveals this.
+  for (int s : {1, -1})
+    for (int t : {s, -s}) {
+      f.dimacs.push_back({s, 3 * s, 4 * t});
+      f.dimacs.push_back({2 * s, -3 * s, 4 * t});
+      f.dimacs.push_back({(n + 8) * s, (n + 6) * s, (n + 5) * t});
+      f.dimacs.push_back({(n + 7) * s, -(n + 6) * s, (n + 5) * t});
+    }
+  f.configure = [](DefaultStrategyConfig &c, Kernel &) {
+    search_fixture(c);
+    c.graph_labeling_model.enabled = false;
+  };
+  return f;
+}
+
 // Routine coverage includes the shared, FX and small public-session fixtures.
 // Extended coverage adds larger generated, profile, structured and session fixtures.
 std::vector<Fixture> all_fixtures(bool extended) {
   std::vector<Fixture> out = correspondence::fixtures();
+  out.push_back(early_walk());
+  Fixture two;
+  two.dimacs = xors({{{1, 3, 4}, false}, {{2, 3, 4, 5}, false}});
+  delayed_gates(two, 5);
+  // Exercise pending reasons through search, model acceptance and analysis.
+  using Mode = DefaultStrategyConfig::AffineSearch::ReasonMode;
+  for (const Fixture &base : {two, mixed_affine(4), mixed_affine(6)})
+    for (const auto mode : {Mode::EagerSourceSupport, Mode::Deferred, Mode::DetachedMinimal,
+                            Mode::DetachedSource, Mode::LazySource, Mode::LazyMinimal}) {
+      Fixture f = base;
+      f.name = "affine-reasons-" + std::to_string(max_variable(f)) + "-" +
+               std::to_string(static_cast<int>(mode));
+      f.configure = [mode](DefaultStrategyConfig &c, Kernel &) {
+        search_fixture(c);
+        c.affine_search.reason_mode = mode;
+        c.mode.force = 1;
+        c.branching.focused_phase_switch_span = 1;
+        c.branching.focused_phase_pattern = {-1};
+      };
+      out.push_back(std::move(f));
+    }
   Fixture fx;
   fx.name = "default-fx";
   fx.dimacs = pigeonhole_dimacs(6, 5);
@@ -460,7 +516,15 @@ int main(int argc, char **argv) {
         settings.inprocess.adaptive_schedule = adaptive;
         const int verdict = solve(s, settings);
         const auto &stats = api_detail::kernel_for_fixed_testing(s).stats;
-        if (fixture.name.starts_with("first-fx-"))
+        if (fixture.name.starts_with("early-walk"))
+          reached = verdict == 10 && !stats.conflicts && stats.walks && stats.walk_steps &&
+                    stats.walk_improved;
+        else if (fixture.name.starts_with("graph-labeling-permutation"))
+          reached = stats.graph_labeling_recognized && stats.graph_labeling_calls > 1 &&
+                    stats.graph_labeling_work;
+        else if (fixture.name.starts_with("affine-reasons-"))
+          reached = (verdict == 10 || verdict == 20) && stats.affine_matrix_service_applied;
+        else if (fixture.name.starts_with("first-fx-"))
           reached = stats.factor_fx_probes == 1 &&
                     stats.factor_fx_publications == fixture.name.starts_with("first-fx-accept");
         else if (fixture.name.starts_with("default-fx"))

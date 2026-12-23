@@ -139,8 +139,10 @@ It offers Rephase, Probe and Eliminate when their clocks and material
 guards allow them. Walk can also run before an early search or as part of
 Rephase. Root discovery, retained algebraic and graph work, factoring
 (including FX) and conflict-clause extended resolution have their own
-legal boundaries. The controller can give time back to CDCL. A pending
-reason must still be delivered.
+legal boundaries. The controller can give time back to CDCL. With deferred
+algebraic reasons, both strategies allow decisions and propagation while
+an explanation is pending. They materialize it before conflict analysis,
+model acceptance or interruption.
 
 To use the controller in a strategy, zero-initialize one `tactix_schedule`
 per solver. Set `adaptive` to 1 for feedback. At each decision point, do

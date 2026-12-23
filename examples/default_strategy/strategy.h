@@ -340,6 +340,7 @@ int ds_run_graph_labeling(strategy *);
 void ds_reset_affine_search(strategy *);
 int ds_start_affine_search(strategy *);
 int ds_affine_search_step(strategy *);
+int ds_discharge_affine_reason(strategy *);
 int ds_affine_restart_service(strategy *);
 
 #endif
