@@ -361,13 +361,9 @@ static uint64_t ledger_remaining(const strategy *t, const slot_entry *e, uint64_
  * floored at mineffort, Substitute unfloored). */
 static void set_entry_limit(strategy *t, slot_entry *e) {
   const settings *c = &t->set;
-  const uint64_t now = *t->search_ticks, anchor = t->clocks[e->group].anchor;
   const int substitute = !strcmp(e->name, "Substitute");
-  uint64_t reference = now >= anchor ? now - anchor : 0;
-  if (!*t->conflicts)
-    reference = c->inprocess.preprocess_initial_ticks;
-  else if (!substitute && reference < c->inprocess.minimum_effort_ticks)
-    reference = c->inprocess.minimum_effort_ticks;
+  const uint64_t reference = tactix_schedule_reference(ds_progress(t), t->clocks[e->group].anchor,
+      c->inprocess.preprocess_initial_ticks, substitute ? 0 : c->inprocess.minimum_effort_ticks);
   const uint64_t permille =
       t->fastel_active ? c->inprocess.initial_fast_elimination_bve_permille : e->permille;
   const uint64_t spent = meter(t, e);
@@ -1213,13 +1209,9 @@ void ds_inprocess_build(strategy *t) {
 void ds_update_phase_limit(strategy *t, int group) {
   const settings *c = &t->set;
   const int split = (int)c->inprocess.split_clocks;
-  uint64_t n = split ? t->clocks[group].rounds : max_u64(t->clocks[PROBE].rounds, t->clocks[ELIMINATE].rounds);
-  if (!n) n = 1;
-  const double lg = log10((double)n + c->inprocess.logarithm_offset);
-  const double base = split && group == PROBE
-                          ? (double)c->inprocess.probe_interval * (double)n * lg
-                          : (double)c->inprocess.eliminate_interval * (double)n * lg * lg;
-  t->clocks[group].next_conflicts = *t->conflicts + ds_scale_inprocessing_delta(t, (uint64_t)base);
+  const uint64_t n = split ? t->clocks[group].rounds : max_u64(t->clocks[PROBE].rounds, t->clocks[ELIMINATE].rounds);
+  t->clocks[group].next_conflicts = *t->conflicts +
+      tactix_schedule_interval(ds_reasoning_curve(t), n, split && group == PROBE);
 }
 
 int ds_want_phase(strategy *t, int group) {

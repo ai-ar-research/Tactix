@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cinttypes>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 
@@ -120,6 +121,31 @@ tactix_schedule_sample reasoning_sample(const Kernel &k, tactix_schedule_arm arm
 
 } // namespace tactix
 
+uint64_t tactix_schedule_interval(tactix_schedule_curve c, uint64_t rounds, int probe) {
+  // Preserve both truncations of kimits.h UPDATE_CONFLICT_LIMIT and
+  // both additions of kissat_scale_delta, including on the first run.
+  const double n = static_cast<double>(rounds ? rounds : 1);
+  const double lg = std::log10(n + c.offset);
+  const auto ticks = [](double v) -> uint64_t {
+    if (!(v >= 0 && v < 0x1p64)) return UINT64_MAX;
+    return static_cast<uint64_t>(v);
+  };
+  const auto base = ticks(probe ? c.probe * n * lg : c.eliminate * n * lg * lg);
+  const double f = std::log10(static_cast<double>(c.clauses) + 1.0 + c.offset) - c.shift;
+  return ticks((c.quadratic * f * f + c.constant) * static_cast<double>(base));
+}
+
+void tactix_schedule_advance(tactix_schedule_service *s, tactix_schedule_curve c, uint64_t conflicts) {
+  s->next_conflicts = add(conflicts, tactix_schedule_interval(c, ++s->occurrences, false));
+}
+
+void tactix_schedule_judge(tactix_schedule_service *s, int fruitful) {
+  auto &delay = s->delay_current;
+  if (fruitful) delay /= 2;
+  else delay = !delay ? 1 : delay > UINT32_MAX / 2 ? UINT32_MAX : 2 * delay;
+  s->delay_count = delay;
+}
+
 uint64_t tactix_schedule_renew(const tactix_schedule *s, uint64_t hard, uint64_t window,
     uint64_t granted, uint64_t consumed, uint64_t units, int effective, int required) {
   const auto progress = add(units, !!effective + !!required);
@@ -224,12 +250,13 @@ tactix_schedule_arm tactix_schedule_select(tactix_schedule *s, unsigned offers,
     bool wait = false, announce = true;
     if (s->adaptive && a.share && a.share < whole && !a.blocked) {
       if (arm == TACTIX_SCHED_PROBE || arm == TACTIX_SCHED_ELIMINATE) {
-        // A compound pass has fixed entry costs. Let CDCL recover the
-        // released fraction of one interval. Never move a live deadline.
-        if (!a.resume) {
+        // A pass above the root also supplies a restart. A zero-output
+        // pass tells us nothing about the value of dropping the trail.
+        // Only release time at a natural root. Keep a live deadline fixed.
+        if (!a.resume && !p.level) {
           const auto gap = scaled(delta(p.conflicts, a.last_conflict), whole - a.share);
           if (gap) a.resume = add(p.conflicts, gap);
-        } else announce = p.conflicts >= a.resume;
+        } else if (a.resume) announce = p.conflicts >= a.resume;
         wait = p.conflicts < a.resume;
       } else if (arm == TACTIX_SCHED_ER || arm == TACTIX_SCHED_FX ||
                  arm == TACTIX_SCHED_AFFINE_STEP || arm == TACTIX_SCHED_REPHASE) {
@@ -248,8 +275,8 @@ tactix_schedule_arm tactix_schedule_select(tactix_schedule *s, unsigned offers,
     if (wait && announce) ++a.skipped;
     if (s->trace && announce && (wait || trace_call(arm, a.calls + 1)))
       std::fprintf(stderr, "[schedule] %s arm=%s offers=%x conflicts=%" PRIu64
-          " ticks=%" PRIu64 " resume=%" PRIu64 "\n",
-          wait ? "decline" : "timeline", names[i], offers, p.conflicts, p.ticks, a.resume);
+          " ticks=%" PRIu64 " level=%u resume=%" PRIu64 "\n",
+          wait ? "decline" : "timeline", names[i], offers, p.conflicts, p.ticks, p.level, a.resume);
     if (!wait) return arm;
     if (announce && s->trace && !(offers & ~((TACTIX_OFFER(i) << 1) - 1)))
       std::fprintf(stderr, "[schedule] resume arm=CDCL conflicts=%" PRIu64 " ticks=%" PRIu64 "\n",
@@ -290,7 +317,9 @@ tactix_schedule_dose tactix_schedule_factor(tactix_schedule *s, tactix_schedule_
   // atomic continuations rely on the native Factor ceiling. An ordinary
   // Factor decision cannot reduce that ceiling, or vice versa.
   tactix_schedule_dose dose{{TACTIX_SCHED_FACTOR, remaining, remaining}, {TACTIX_SCHED_SEARCH, 0, 0}};
-  if (!p.conflicts) return dose;
+  // An existing FX publication can enable a dose before the first conflict.
+  // The owner guards first-witness discovery, including the startup exclusion.
+  if (!p.conflicts && !offer_fx) return dose;
   const auto factor = TACTIX_SCHED_FACTOR, fx = TACTIX_SCHED_FX;
   const auto selected = tactix_schedule_select(s, TACTIX_OFFER(factor) |
       (offer_fx ? TACTIX_OFFER(fx) : 0), p);

@@ -142,10 +142,7 @@ struct DefaultGraphLabelingDiagnostics {
 // NLOG2N interval with kissat_scale_delta, `last_ticks` anchors
 // SET_EFFORT_LIMIT, and the delay doubles after a fruitless run and halves
 // after a fruitful one (plan §9.5).
-struct DefaultRootServiceSchedule {
-  uint64_t occurrences = 0, next_conflicts = 0, last_ticks = 0;
-  uint32_t delay_current = 0, delay_count = 0;
-};
+using DefaultRootServiceSchedule = tactix_schedule_service;
 
 class DefaultBranching final : public BranchingPolicy {
 public:
@@ -313,7 +310,7 @@ private:
   uint64_t affine_refresh_ticks_ = 0, affine_refresh_work_ = 0;
   uint64_t affine_service_allowance_ = 0;
   AffineMatrixInputCursor affine_inputs_;
-  DefaultRootServiceSchedule affine_schedule_;
+  DefaultRootServiceSchedule affine_schedule_{};
   uint64_t affine_usefulness_calls_ = 0, affine_usefulness_yield_ = 0;
   uint64_t affine_usefulness_checks_ = 0;
   bool affine_usefulness_paused_ = false;
@@ -341,7 +338,7 @@ private:
                                uint64_t permille) const;
 
   DefaultGraphLabelingDiagnostics graph_labeling_diagnostics_;
-  DefaultRootServiceSchedule graph_labeling_schedule_;
+  DefaultRootServiceSchedule graph_labeling_schedule_{};
   GraphLabelingAuthenticationResult authenticate_graph_labeling(Kernel &);
   GraphLabelingSliceResult service_graph_labeling(Kernel &, uint64_t ceiling = UINT64_MAX);
   GraphLabelingSliceResult run_graph_labeling(Kernel &);

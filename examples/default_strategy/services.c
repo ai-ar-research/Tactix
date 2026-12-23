@@ -12,12 +12,7 @@
 /* kimits.h UPDATE_CONFLICT_LIMIT(eliminate, NLOG2N): eliminateint * n *
  * log10(n + 9)^2, scaled by kissat_scale_delta. */
 static void schedule_occurrence(strategy *t, root_service_schedule *s) {
-  ++s->occurrences;
-  const double n = (double)s->occurrences;
-  const double lg = log10(n + t->set.inprocess.logarithm_offset);
-  const uint64_t delta = ds_scale_inprocessing_delta(
-      t, (uint64_t)((double)t->set.inprocess.eliminate_interval * n * lg * lg));
-  s->next_conflicts = saturated_sum(*t->conflicts, delta);
+  tactix_schedule_advance(s, ds_reasoning_curve(t), *t->conflicts);
 }
 
 /* kimits.c kissat_delaying: a delayed occurrence still advances the count. */
@@ -26,17 +21,6 @@ static int delaying(strategy *t, root_service_schedule *s) {
   --s->delay_count;
   schedule_occurrence(t, s);
   return 1;
-}
-
-/* Halve the delay after a fruitful run, double it after a fruitless one. */
-static void judge_run(root_service_schedule *s, int fruitful) {
-  if (fruitful)
-    s->delay_current /= 2;
-  else
-    s->delay_current = !s->delay_current ? 1
-                       : s->delay_current > UINT32_MAX / 2 ? UINT32_MAX
-                                                           : 2 * s->delay_current;
-  s->delay_count = s->delay_current;
 }
 
 /* Graph labeling. */
@@ -105,7 +89,7 @@ int ds_run_graph_labeling(strategy *t) {
   if (sliced) {
     /* A run without a model exhausted its owner dose; an interrupted run
      * defers the verdict. */
-    if (result != SLICE_INTERRUPTED) judge_run(&t->graph_schedule, result == SLICE_SAT);
+    if (result != SLICE_INTERRUPTED) tactix_schedule_judge(&t->graph_schedule, result == SLICE_SAT);
     schedule_occurrence(t, &t->graph_schedule);
     t->graph_schedule.last_ticks = *t->search_ticks;
   }
@@ -342,14 +326,8 @@ static tactix_affine_service_state service_affine_search(strategy *t, int root) 
  * ticks since its last run, floored at mineffort (the preprocessing reference
  * before the first conflict). */
 static uint64_t root_service_effort(strategy *t, const root_service_schedule *s, uint64_t permille) {
-  uint64_t reference;
-  if (!*t->conflicts) {
-    reference = t->set.inprocess.preprocess_initial_ticks;
-  } else {
-    const uint64_t now = *t->search_ticks;
-    reference = max_u64(now >= s->last_ticks ? now - s->last_ticks : 0, t->set.inprocess.minimum_effort_ticks);
-  }
-  return scale_permille(reference, permille);
+  return scale_permille(tactix_schedule_reference(ds_progress(t), s->last_ticks,
+      t->set.inprocess.preprocess_initial_ticks, t->set.inprocess.minimum_effort_ticks), permille);
 }
 
 /* affine_additional_recognition_due: elapsed search work earns another
@@ -407,7 +385,7 @@ static int run_affine_search(strategy *t, int startup) {
   if (!startup)
     tactix_schedule_complete(&t->schedule, choice, before_run, ds_sample(t, arm));
   /* Fruitful = the run published output; a cut run defers the verdict. */
-  if (published || !more) judge_run(&t->affine_schedule, published != 0);
+  if (published || !more) tactix_schedule_judge(&t->affine_schedule, published != 0);
   schedule_occurrence(t, &t->affine_schedule);
   t->affine_schedule.last_ticks = *t->search_ticks;
   /* A run that reached its fixpoint has consumed its own support facts. */

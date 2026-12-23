@@ -42,7 +42,7 @@ tactix_schedule history(tactix_schedule_arm arm, bool changed = false, unsigned 
   tactix_schedule_settle(&s, {});
   for (unsigned i : {1, 2}) {
     tactix_schedule_sample sample{};
-    sample.search = {10 * i, 100 * i, 0, 0};
+    sample.search = {10 * i, 100 * i, 0, 0, 0};
     assert(tactix_schedule_select(&s, TACTIX_OFFER(arm), sample.search) == arm);
     const auto choice = tactix_schedule_budget(&s, arm, 100, sample.search.conflicts);
     assert(choice.grant == 100);
@@ -52,7 +52,7 @@ tactix_schedule history(tactix_schedule_arm arm, bool changed = false, unsigned 
     after.edits = changed;
     tactix_schedule_complete(&s, choice, sample, after);
   }
-  tactix_schedule_settle(&s, {30, ticks, 0, 0});
+  tactix_schedule_settle(&s, {30, ticks, 0, 0, 0});
   return s;
 }
 } // namespace
@@ -67,19 +67,40 @@ TEST(cost_immediate_and_subsequent_value) {
     assert(tactix_schedule_budget(&useful, arm, 100, 30).grant == 100);
     assert(tactix_schedule_budget(&faster, arm, 100, 30).grant == 100);
     tactix_schedule_sample sample{};
-    sample.search = {30, 300, 0, 0};
+    sample.search = {30, 300, 0, 0, 0};
     tactix_schedule_complete(&s, tactix_schedule_budget(&s, arm, 100, 30), sample, sample);
-    tactix_schedule_settle(&s, {40, 451, 0, 0});
+    tactix_schedule_settle(&s, {40, 451, 0, 0, 0});
     assert(s.accounts[arm].blocked);
   }
+}
+
+TEST(phase_and_root_service_cadence) {
+  tactix_schedule_curve curve{100, 13, 25, 9., 5., 0., 1.};
+  assert(tactix_schedule_interval(curve, 0, true) == 13);
+  assert(tactix_schedule_interval(curve, 1, false) == 25);
+  tactix_schedule_service clock{};
+  tactix_schedule_advance(&clock, curve, 10);
+  assert(clock.occurrences == 1 && clock.next_conflicts == 35);
+  tactix_schedule_advance(&clock, curve, UINT64_MAX - 10);
+  assert(clock.next_conflicts == UINT64_MAX);
+  tactix_schedule_judge(&clock, false);
+  tactix_schedule_judge(&clock, false);
+  assert(clock.delay_count == 2);
+  tactix_schedule_judge(&clock, true);
+  assert(clock.delay_count == 1);
+  assert(tactix_schedule_reference({}, 100, 300, 50) == 300);
+  assert(tactix_schedule_reference({1, 20, 0, 0, 0}, 100, 300, 50) == 50);
+  assert(tactix_schedule_reference({1, 200, 0, 0, 0}, 100, 300, 50) == 100);
 }
 
 TEST(timing_and_atomicity) {
   auto s = history(TACTIX_SCHED_PROBE);
   const unsigned probe = TACTIX_OFFER(TACTIX_SCHED_PROBE);
-  assert(tactix_schedule_select(&s, probe, {30, 300, 0, 0}) == TACTIX_SCHED_SEARCH);
-  assert(tactix_schedule_select(&s, probe, {34, 340, 0, 0}) == TACTIX_SCHED_SEARCH);
-  assert(tactix_schedule_select(&s, probe, {35, 350, 0, 0}) == TACTIX_SCHED_PROBE);
+  assert(tactix_schedule_select(&s, probe, {30, 300, 0, 0, 10}) == TACTIX_SCHED_PROBE);
+  assert(!s.accounts[TACTIX_SCHED_PROBE].resume);
+  assert(tactix_schedule_select(&s, probe, {30, 300, 0, 0, 0}) == TACTIX_SCHED_SEARCH);
+  assert(tactix_schedule_select(&s, probe, {34, 340, 0, 0, 0}) == TACTIX_SCHED_SEARCH);
+  assert(tactix_schedule_select(&s, probe, {35, 350, 0, 0, 0}) == TACTIX_SCHED_PROBE);
   auto &a = s.accounts[TACTIX_SCHED_ER];
   a.share = 500;
   a.price = 100;
@@ -99,9 +120,12 @@ TEST(timing_and_atomicity) {
 
 TEST(independent_shared_meters_and_renewals) {
   auto s = history(TACTIX_SCHED_FACTOR);
-  const tactix_schedule_progress p = {30, 300, 0, 0};
+  const tactix_schedule_progress p = {30, 300, 0, 0, 0};
   const auto plain = tactix_schedule_factor(&s, p, 120, false);
   assert(plain.factor.grant == 60 && plain.fx.arm == TACTIX_SCHED_SEARCH);
+  const auto resumed = tactix_schedule_factor(&s, {}, 120, true);
+  assert(resumed.factor.grant == 120 && resumed.fx.arm == TACTIX_SCHED_FX);
+  assert(tactix_schedule_factor(&s, {}, 120, false).fx.arm == TACTIX_SCHED_SEARCH);
   const auto full = tactix_schedule_factor(&s, p, 120, true);
   assert(full.factor.grant == 120 && full.fx.arm == TACTIX_SCHED_FX);
   auto &fx = s.accounts[TACTIX_SCHED_FX];

@@ -129,10 +129,7 @@ typedef struct {
 } mode_averages;
 
 /* DefaultRootServiceSchedule: Kissat's root-service occurrences and delay. */
-typedef struct {
-  uint64_t occurrences, next_conflicts, last_ticks;
-  uint32_t delay_current, delay_count;
-} root_service_schedule;
+typedef tactix_schedule_service root_service_schedule;
 
 /* StructuredFastelOwnership: the external variables the structured-root
  * program and its coupled startup Factor introduced, which FastEl leaves to
@@ -294,7 +291,8 @@ static inline int setting_mode(uint64_t enabled) {
 }
 
 static inline tactix_schedule_progress ds_progress(const strategy *t) {
-  const tactix_schedule_progress p = {*t->conflicts, *t->search_ticks, *t->switches, t->stable};
+  const tactix_schedule_progress p = {*t->conflicts, *t->search_ticks, *t->switches, t->stable,
+      tactix_schedule_observing(&t->schedule) ? (uint32_t)tactix_stat(t->s, TACTIX_STAT_LEVEL) : 0};
   return p;
 }
 
@@ -314,7 +312,7 @@ uint64_t ds_integer_setting(tactix *, const char *key);
 double ds_real_setting(tactix *, const char *key);
 void ds_read_settings(tactix *, settings *);
 /* search.c */
-uint64_t ds_scale_inprocessing_delta(strategy *, uint64_t delta);
+tactix_schedule_curve ds_reasoning_curve(strategy *);
 tactix_online_parameters ds_read_profile(strategy *, int rule_id, int kind, int source);
 void ds_install(strategy *, int rule_id, const tactix_online_parameters *profile);
 void ds_install_configured(strategy *, const char *rule_name, int kind);

@@ -1902,17 +1902,9 @@ static void default_publish_substitute_round(Kernel &k, size_t trail_begin) {
   heuristics_consume_retirements(k);
 }
 
-static uint64_t scale_inprocessing_delta(
-    const Kernel &k, uint64_t delta,
-    const DefaultStrategyConfig::Inprocess &config) {
-  // kimits.c kissat_logn(C + 1) = log10(C + 10); keep both additions.
-  const double f =
-      std::log10(static_cast<double>(kernel_irredundant_clauses(k)) + 1.0 +
-                 config.logarithm_offset) -
-      config.scale_log_shift;
-  return static_cast<uint64_t>((config.scale_quadratic * f * f +
-                                config.scale_constant) *
-                               static_cast<double>(delta));
+static tactix_schedule_curve reasoning_curve(const Kernel &k, const DefaultStrategyConfig::Inprocess &c) {
+  return {kernel_irredundant_clauses(k), c.probe_interval, c.eliminate_interval, c.logarithm_offset,
+          c.scale_log_shift, c.scale_quadratic, c.scale_constant};
 }
 
 namespace {
@@ -2618,19 +2610,9 @@ void DefaultInprocessScheduler::update_limit(const Kernel &k, SlotGroup g) {
   const auto &cfg = config();
   SlotClock &c = g == SlotGroup::Probe ? probe_clock : elim_clock;
   const bool split = slot_clocks_split_;
-  uint64_t n = split ? c.rounds
-                     : std::max(probe_clock.rounds, elim_clock.rounds);
-  if (!n)
-    n = 1;
-  const double lg =
-      std::log10(static_cast<double>(n) + cfg.logarithm_offset);
-  const double base = split && g == SlotGroup::Probe
-                          ? cfg.probe_interval * static_cast<double>(n) * lg
-                          : cfg.eliminate_interval * static_cast<double>(n) *
-                                lg * lg;
+  const auto n = split ? c.rounds : std::max(probe_clock.rounds, elim_clock.rounds);
   c.next_conflicts = k.stats.conflicts +
-                     scale_inprocessing_delta(k, static_cast<uint64_t>(base),
-                                              cfg);
+      tactix_schedule_interval(reasoning_curve(k, cfg), n, split && g == SlotGroup::Probe);
 }
 
 void DefaultPolicy::update_reduce_limit(const Kernel &k) {
@@ -3653,15 +3635,7 @@ bool DefaultPolicy::record_affine_service_result(Kernel &kernel,
 
 void DefaultPolicy::schedule_root_service_occurrence(
     const Kernel &k, DefaultRootServiceSchedule &s) const {
-  // kimits.h UPDATE_CONFLICT_LIMIT(eliminate, eliminations, NLOG2N, true).
-  ++s.occurrences;
-  const auto &config = config_.inprocess;
-  const double n = static_cast<double>(s.occurrences);
-  const double lg = std::log10(n + config.logarithm_offset);
-  const uint64_t delta = scale_inprocessing_delta(
-      k, static_cast<uint64_t>(static_cast<double>(config.eliminate_interval) * n * lg * lg),
-      config);
-  s.next_conflicts = saturated_sum(k.stats.conflicts, delta);
+  tactix_schedule_advance(&s, reasoning_curve(k, config_.inprocess), k.stats.conflicts);
 }
 
 bool DefaultPolicy::root_service_delaying(const Kernel &k,
@@ -3673,32 +3647,11 @@ bool DefaultPolicy::root_service_delaying(const Kernel &k,
   return true;
 }
 
-static void judge_root_service_run(DefaultRootServiceSchedule &s, bool fruitful) {
-  if (fruitful) {
-    s.delay_current /= 2; // kimits.c kissat_reduce_delay
-  } else {
-    // Plan §9.5: doubling, more aggressive than kissat_bump_delay's +1.
-    s.delay_current = !s.delay_current ? 1
-        : s.delay_current > UINT32_MAX / 2 ? UINT32_MAX : 2 * s.delay_current;
-  }
-  s.delay_count = s.delay_current;
-}
-
 uint64_t DefaultPolicy::root_service_effort(const Kernel &k,
     const DefaultRootServiceSchedule &s, uint64_t permille) const {
-  // kimits.h SET_EFFORT_LIMIT: per-mille share of search ticks since the last
-  // run, floored at mineffort; the preprocessing reference matches
-  // DefaultInprocessScheduler::set_entry_limit at zero conflicts.
-  uint64_t reference;
-  if (!k.stats.conflicts) {
-    reference = config_.inprocess.preprocess_initial_ticks;
-  } else {
-    const uint64_t now = search_ticks(k);
-    reference = now >= s.last_ticks ? now - s.last_ticks : 0;
-    if (reference < config_.inprocess.minimum_effort_ticks)
-      reference = config_.inprocess.minimum_effort_ticks;
-  }
-  return scale_permille(reference, static_cast<uint32_t>(permille));
+  const auto &c = config_.inprocess;
+  return scale_permille(tactix_schedule_reference(search_progress(k), s.last_ticks,
+      c.preprocess_initial_ticks, c.minimum_effort_ticks), static_cast<uint32_t>(permille));
 }
 
 ApplyResult DefaultPolicy::run_affine_search(Kernel &k, bool startup) {
@@ -3754,7 +3707,7 @@ ApplyResult DefaultPolicy::run_affine_search(Kernel &k, bool startup) {
   d.run_effort_total = saturated_sum(d.run_effort_total, effort);
   // Fruitful = output published; an effort cut without output defers.
   if (published || !more) {
-    judge_root_service_run(affine_schedule_, published != 0);
+    tactix_schedule_judge(&affine_schedule_, published != 0);
     ++(published ? d.fruitful_runs : d.fruitless_runs);
   }
   schedule_root_service_occurrence(k, affine_schedule_);
@@ -3829,7 +3782,7 @@ void DefaultPolicy::schedule_graph_labeling(
   ++d.runs;
   const bool fruitful = result.status == GraphLabelingSliceStatus::Sat;
   if (result.status != GraphLabelingSliceStatus::Interrupted) {
-    judge_root_service_run(graph_labeling_schedule_, fruitful);
+    tactix_schedule_judge(&graph_labeling_schedule_, fruitful);
     ++(fruitful ? d.fruitful_runs : d.fruitless_runs);
   }
   schedule_root_service_occurrence(kernel, graph_labeling_schedule_);
@@ -7226,17 +7179,10 @@ void DefaultInprocessScheduler::set_entry_limit(SlotEntry &e, Kernel &k) {
   const SlotClock &clock =
       e.group == SlotGroup::Probe ? probe_clock : elim_clock;
   const uint64_t now = search_ticks(k);
-  uint64_t reference = 0;
-  if (now >= clock.anchor)
-    reference = now - clock.anchor;
-  else
-    e.tm.wrapped++; // see Telem::wrapped
-  const bool substitute =
-      !std::strcmp(rules[e.rule].name, "Substitute");
-  if (k.stats.conflicts == 0)
-    reference = config().preprocess_initial_ticks;
-  else if (!substitute && reference < config().minimum_effort_ticks)
-    reference = config().minimum_effort_ticks;
+  if (now < clock.anchor) e.tm.wrapped++;
+  const bool substitute = !std::strcmp(rules[e.rule].name, "Substitute");
+  const uint64_t reference = tactix_schedule_reference(search_progress(k), clock.anchor,
+      config().preprocess_initial_ticks, substitute ? 0 : config().minimum_effort_ticks);
   const bool startup_fast_bve =
       initial_fast_elimination_active_ &&
       !std::strcmp(rules[e.rule].name, "BVE");

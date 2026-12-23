@@ -22,6 +22,7 @@ typedef enum {
 typedef struct {
   uint64_t conflicts, ticks, switches;
   int stable;
+  uint32_t level;
 } tactix_schedule_progress;
 
 /* Cost is cumulative variable work priced in search ticks. Setup is
@@ -111,6 +112,28 @@ static inline int tactix_schedule_nominate(const tactix_schedule *s,
 
 static inline int tactix_schedule_observing(const tactix_schedule *s) {
   return s->adaptive || s->trace;
+}
+
+/* Shared Kissat curve for phase clocks and natural-root services. */
+typedef struct {
+  uint64_t clauses, probe, eliminate;
+  double offset, shift, quadratic, constant;
+} tactix_schedule_curve;
+
+typedef struct {
+  uint64_t occurrences, next_conflicts, last_ticks;
+  uint32_t delay_current, delay_count;
+} tactix_schedule_service;
+
+uint64_t tactix_schedule_interval(tactix_schedule_curve, uint64_t rounds, int probe);
+void tactix_schedule_advance(tactix_schedule_service *, tactix_schedule_curve, uint64_t conflicts);
+void tactix_schedule_judge(tactix_schedule_service *, int fruitful);
+
+static inline uint64_t tactix_schedule_reference(tactix_schedule_progress p, uint64_t anchor,
+                                                  uint64_t startup, uint64_t minimum) {
+  if (!p.conflicts) return startup;
+  const uint64_t span = p.ticks > anchor ? p.ticks - anchor : 0;
+  return span < minimum ? minimum : span;
 }
 
 typedef struct {

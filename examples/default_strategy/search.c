@@ -8,14 +8,13 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* kimits.c kissat_scale_delta: log10(C + 1 + offset) with C the irredundant
- * clauses (DefaultPolicy scale_inprocessing_delta). */
-uint64_t ds_scale_inprocessing_delta(strategy *t, uint64_t delta) {
-  const double f =
-      log10((double)stat(t, TACTIX_STAT_IRREDUNDANT_CLAUSES) + 1.0 + t->set.inprocess.logarithm_offset) -
-      t->set.inprocess.scale_log_shift;
-  return (uint64_t)((t->set.inprocess.scale_quadratic * f * f + t->set.inprocess.scale_constant) *
-                    (double)delta);
+tactix_schedule_curve ds_reasoning_curve(strategy *t) {
+  const settings *c = &t->set;
+  const tactix_schedule_curve curve = {
+      stat(t, TACTIX_STAT_IRREDUNDANT_CLAUSES), c->inprocess.probe_interval, c->inprocess.eliminate_interval,
+      c->inprocess.logarithm_offset, c->inprocess.scale_log_shift,
+      c->inprocess.scale_quadratic, c->inprocess.scale_constant};
+  return curve;
 }
 
 /* DefaultRestartControl, DefaultModeControl, DefaultDatabaseControl and

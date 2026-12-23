@@ -8,7 +8,7 @@
 namespace tactix {
 
 inline tactix_schedule_progress search_progress(const Kernel &k) {
-  return {k.stats.conflicts, k.stats.search_ticks, k.stats.switched, k.h && k.h->stable};
+  return {k.stats.conflicts, k.stats.search_ticks, k.stats.switched, k.h && k.h->stable, k.level};
 }
 
 tactix_schedule_sample reasoning_sample(const Kernel &, tactix_schedule_arm);
