@@ -361,20 +361,24 @@ void tactix_schedule_complete(tactix_schedule *s, tactix_schedule_choice choice,
   const bool binding = (arm != TACTIX_SCHED_WALK && arm != TACTIX_SCHED_FACTOR) ||
                        (choice.native && units >= choice.native);
   auto &a = s->accounts[arm];
-  const bool delayed = a.resume > 0;
-  a.trial = choice.native != choice.grant || delayed;
+  // Fixpoint rounds with no intervening search share one observation.
+  // An empty tail cannot erase a publication or establish a second miss.
+  const bool first = !(s->pending & TACTIX_OFFER(arm));
+  const bool adjusted = choice.native != choice.grant || a.resume;
+  a.trial = adjusted || (!first && a.trial);
   ++a.calls;
-  a.adjusted += a.trial;
+  a.adjusted += adjusted;
   a.work = add(a.work, units);
   a.cost = add(a.cost, cost);
   if (!a.trial) {
     ++a.runs;
     a.observed_cost = add(a.observed_cost, cost);
     a.observed_search = add(a.observed_search, delta(before.search.ticks, a.last_tick));
-    a.saving = changed || !binding ? 0 : std::min(a.idle, cost);
-  }
+    const uint64_t idle = changed || !binding ? 0 : cost;
+    a.saving = std::min(first ? a.idle : a.saving, idle);
+    a.idle = first ? idle : std::min(a.idle, idle);
+  } else a.idle = 0;
   a.price = cost;
-  a.idle = changed || !binding || a.trial ? 0 : cost;
   if (changed) a.credit = 0;
   a.last_tick = p.ticks;
   a.last_conflict = p.conflicts;
@@ -386,5 +390,5 @@ void tactix_schedule_complete(tactix_schedule *s, tactix_schedule_choice choice,
   if (s->trace && trace_call(arm, a.calls))
     std::fprintf(stderr, "[schedule] result arm=%s conflicts=%" PRIu64
         " cost=%" PRIu64 " work=%" PRIu64 " changed=%d adjusted=%d\n",
-        names[arm], p.conflicts, cost, units, changed, a.trial);
+        names[arm], p.conflicts, cost, units, changed, adjusted);
 }

@@ -74,6 +74,38 @@ TEST(cost_immediate_and_subsequent_value) {
   }
 }
 
+TEST(one_observation_per_search_interval) {
+  tactix_schedule s{};
+  s.adaptive = 1;
+  tactix_schedule_settle(&s, {});
+  const auto arm = TACTIX_SCHED_FACTOR;
+  auto run = [&](unsigned conflict, bool productive, uint64_t grant = 100) {
+    tactix_schedule_sample before{};
+    before.search = {conflict, 10 * conflict, 0, 0, 0};
+    tactix_schedule_settle(&s, before.search);
+    auto after = before;
+    after.results = productive;
+    after.work = after.cost = grant;
+    tactix_schedule_complete(&s, {arm, 100, grant}, before, after);
+  };
+  run(10, true);
+  run(10, false);
+  run(20, false);
+  run(20, false);
+  tactix_schedule_settle(&s, {30, 300, 0, 0, 0});
+  assert(tactix_schedule_budget(&s, arm, 100, 30).grant == 100);
+  run(30, false);
+  tactix_schedule_settle(&s, {40, 400, 0, 0, 0});
+  const auto cut = tactix_schedule_budget(&s, arm, 100, 40);
+  assert(cut.grant < cut.native);
+  run(40, false, cut.grant);
+  run(40, false);
+  const auto &a = s.accounts[arm];
+  assert(a.trial && a.adjusted == 1 && a.calls == 7 && !a.idle);
+  tactix_schedule_settle(&s, {50, 600, 0, 0, 0});
+  assert(a.blocked);
+}
+
 TEST(phase_and_root_service_cadence) {
   tactix_schedule_curve curve{100, 13, 25, 9., 5., 0., 1.};
   assert(tactix_schedule_interval(curve, 0, true) == 13);
