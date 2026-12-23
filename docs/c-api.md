@@ -239,6 +239,8 @@ controls how a particular application runs.
 | Setting | Example value | Effect |
 | --- | --- | --- |
 | `TACTIX_FORCE_MODE` | `auto`, `focused` or `stable` | Schedule modes automatically or force one mode |
+| `TACTIX_SCHEDULE_POLICY` | `kissat` (default) or `adaptive` | Choose the [reasoning scheduler](strategies.md#schedule-optional-reasoning) |
+| `TACTIX_SCHEDULE_TRACE` | `0` or `1` | Trace scheduling decisions to standard error |
 | `TACTIX_SLOT_DISABLE` | `Backbone,Sweep` | Disable those scheduled rules |
 | `TACTIX_SLOT_ENABLE` | `Vivify` | Enable that rule in the built-in schedule |
 | `TACTIX_SLOT_PERMILLE` | `Vivify:200` | Set the rule's effort share in parts per thousand of its work measure |

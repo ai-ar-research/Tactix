@@ -200,6 +200,34 @@ An explicit CLI or session option overrides the environment. The last
 explicit value wins. See [session options](c-api.md#configure-the-built-in-strategy)
 and [extended resolution](extended-resolution.md).
 
+### Schedule optional reasoning
+
+`--schedule-policy=kissat` is the default. To let the controller adjust
+the timing and effort of optional work during a solve, use
+`--schedule-policy=adaptive`. Both policies use the same rule guards,
+proof routes and branching seed.
+
+```sh
+status=0
+TACTIX_SCHEDULE_TRACE=1 build/release/tactix --schedule-policy=adaptive \
+  "$cnf/random3sat-sat.cnf" > adaptive.out 2>schedule.log || status=$?
+test "$status" -eq 10
+python3 tools/fuzz/checkmodel "$cnf/random3sat-sat.cnf" adaptive.out
+head schedule.log
+```
+
+`--schedule-trace=1` also enables the diagnostic stream. Look for
+`[schedule]` on standard error. A `timeline` entry shows a selection,
+`decline` records a skipped opportunity, and `budget` or `rule-budget`
+compares the native allowance with the grant. A `result` gives the work
+actually done. A `feedback` record compares subsequent search with earlier
+intervals in the same mode. Frequent affine steps and
+restart events are sampled. A solve that finishes before the first
+optional action can leave the trace empty. The native CLI prints totals
+on `c schedule` lines when tracing or adapting. Use untraced runs for timing.
+
+See [how to reuse the controller](strategies.md#schedule-optional-reasoning).
+
 ## Reproduce a solver run
 
 Record the Tactix revision and build, executable, input hash, arguments,

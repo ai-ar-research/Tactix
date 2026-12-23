@@ -127,6 +127,54 @@ For example, try `x1 = true` in `(¬x1 ∨ x2) ∧ (¬x1 ∨ ¬x2)`. Propagation
 would have to make `x2` both true and false. Conflict analysis learns
 `¬x1` and returns to the root. Search can continue with `x1 = false`.
 
+## Schedule optional reasoning
+
+The built-in strategy and the [standalone C example](../examples/default_strategy/)
+use the same controller in [tactix_schedule.h](../include/tactix_schedule.h).
+Select a [policy on the CLI](cli.md#schedule-optional-reasoning) or use
+the [session settings](c-api.md#configure-the-built-in-strategy).
+
+The executor owns legal actions, propagation, interruption and certificates.
+It offers Rephase, Probe and Eliminate when their clocks and material
+guards allow them. Walk can also run before an early search or as part of
+Rephase. Root discovery, retained algebraic and graph work, factoring
+(including FX) and conflict-clause extended resolution have their own
+legal boundaries. The controller can give time back to CDCL. A pending
+reason must still be delivered.
+
+To use the controller in a strategy, zero-initialize one `tactix_schedule`
+per solver. Set `adaptive` to 1 for feedback. At each decision point, do
+the following.
+
+1. Read progress with `tactix_schedule_read`. Pass the observation's
+   `search` field and a bit mask of legal `TACTIX_OFFER` values to
+   `tactix_schedule_select`. Resume search on `TACTIX_SCHED_SEARCH`.
+2. At execution, use `tactix_schedule_budget` to turn the native effort
+   into a grant in the action's own units. Use `tactix_schedule_factor`
+   for the shared Factor and FX ceiling. Renew a structural discovery
+   window with `tactix_schedule_renew` on progress. Keep atomic operations
+   intact, including any required propagation.
+3. For a completed repeatable action, give `tactix_schedule_complete`
+   the choice and the before and after samples. Keep interrupted work
+   with its owner. Call `tactix_schedule_settle` at search boundaries.
+   Selection also settles pending feedback.
+
+The controller uses fitted search ticks for cost comparisons. Native
+rule meters can count very different operations. For instance, a Walk
+step and a resolution have different prices. Adaptation looks for repeated
+idle work, protects immediate results and compares subsequent ticks per
+conflict with earlier search in the same mode. Actions run together share
+the following search interval. After an isolated trial, the controller
+restores the native allowance for the rest of the solve if the extra
+search cost exceeds the predicted saving.
+
+The state contains values only. To compare two choices, copy the controller
+and use the same progress, offers and native allowances. Selection and
+settlement can change the copy. Observations and decisions are separate
+from applying a rule, so an experimental planner can evaluate legal choices
+without modifying the solver. The supplied planner is deterministic and
+uses no wall clock or proof data.
+
 ## Run the teaching examples
 
 From the repository root, build and run the DPLL demo. It contains its own
