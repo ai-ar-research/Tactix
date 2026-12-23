@@ -539,6 +539,11 @@ int main(int argc, char **argv) {
     printf("c propagations %llu (%llu search, %llu inprocess)\n", (ull)s.propagations,
            (ull)(s.propagations - s.inprocess_propagations), (ull)s.inprocess_propagations);
     printf("c learned     %llu (%llu units)\n", (ull)s.learned, (ull)s.learned_units);
+    if (tactix_schedule_observing(&default_policy.inprocess().schedule)) {
+      tactix_schedule_report(&default_policy.inprocess().schedule);
+      printf("c schedule nominations clauses=%llu literals=%llu\n",
+             (ull)s.conflict_er_observations, (ull)s.conflict_er_observed_literals);
+    }
     if (default_policy.strategy_config().analysis.conflict_er_auto) {
       printf("c conflict-er-policy factor-learned\n");
       stat_line("c conflict-er factoring ", {{s.conflict_er_factored_pairs, "pairs"},

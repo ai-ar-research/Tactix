@@ -489,6 +489,7 @@ static int restart(strategy *t) {
   t->reluctant.trigger = 0;
   if (!t->stable) ds_update_restart_limit(t); /* focused only */
   if (code == UNSAT) return UNSAT;
+  tactix_schedule_resume(&t->schedule, ds_progress(t), (uint64_t)keep);
   /* The retained root services run only in a natural full restart's root
    * window (graph_labeling_due is consulted twice, as there). */
   if (!stat(t, TACTIX_STAT_LEVEL)) {
@@ -577,8 +578,11 @@ static int rephase(strategy *t) {
   if (prepare_rephase_root(t) == UNSAT) return UNSAT;
   const uint8_t slot = c->rephase.rotation[t->rephase.count % c->rephase.rotations];
   t->rephase.count++; /* one rephase event, whatever it is composed of */
-  const int walking = slot == 1 && tactix_rule_applicable(t->s, t->walk) == 1;
-  const tactix_schedule_arm arm = walking ? TACTIX_SCHED_WALK : TACTIX_SCHED_REPHASE;
+  const int eligible = slot == 1 && tactix_rule_applicable(t->s, t->walk) == 1;
+  const tactix_schedule_arm arm = eligible ? tactix_schedule_select(&t->schedule,
+      TACTIX_OFFER(TACTIX_SCHED_WALK) | TACTIX_OFFER(TACTIX_SCHED_REPHASE),
+      ds_progress(t)) : TACTIX_SCHED_REPHASE;
+  const int walking = arm == TACTIX_SCHED_WALK;
   const tactix_schedule_sample before = ds_sample(t, arm);
   tactix_schedule_choice choice;
   if (walking) {

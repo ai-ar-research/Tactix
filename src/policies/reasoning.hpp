@@ -2,6 +2,7 @@
 
 #include "kernel/kernel.hpp"
 #include "policies/heuristics.hpp"
+#include "strategy/factor_selection.hpp"
 #include "tactix_schedule.h"
 
 namespace tactix {
@@ -11,6 +12,12 @@ inline tactix_schedule_progress search_progress(const Kernel &k) {
 }
 
 tactix_schedule_sample reasoning_sample(const Kernel &, tactix_schedule_arm);
+
+inline bool fx_probe_open(const Kernel &k, const FactorSelection &selection) {
+  return k.stats.conflicts && k.stats.factor_ticks && k.fx_probe != Kernel::FxProbe::Closed &&
+         (k.fx_probe != Kernel::FxProbe::Exhausted ||
+          selection.extension_growth_bound() > k.fx_probe_bound);
+}
 
 // An executor reads the grant after preparation (walk warmup, for example,
 // can change the reference). A stop can abandon a grant without feedback.

@@ -380,8 +380,8 @@ static void set_entry_limit(strategy *t, slot_entry *e) {
   if (!e->doses && e->budget_aware && !strcmp(e->name, "Factor"))
     delta = c->inprocess.factor_initial_ticks;
   const tactix_schedule_arm arm = e->group == PROBE ? TACTIX_SCHED_PROBE : TACTIX_SCHED_ELIMINATE;
-  e->grant = tactix_schedule_rule(&t->schedule, arm, e->name, delta, *t->conflicts);
-  e->limit = spent + e->grant.grant;
+  e->limit = spent + tactix_schedule_rule(&t->schedule, arm, e->name, delta,
+                                           *t->conflicts, e->exhausted);
   /* One forward-steps ceiling per elimination round, shared by C1 and C2. */
   if (e->shared_meter) {
     if (t->forward_pair_limit)
@@ -549,15 +549,19 @@ static int run_budgeted_batch(strategy *t, slot_entry *e, uint64_t limit, int fa
 }
 
 static int run_factor_dose(strategy *t, slot_entry *e, uint64_t limit) {
+  const tactix_schedule_sample factor = ds_sample(t, TACTIX_SCHED_FACTOR);
   const tactix_schedule_sample before = ds_sample(t, TACTIX_SCHED_FX);
-  const tactix_schedule_choice fx = tactix_schedule_fx(&t->schedule, ds_progress(t),
-      limit - meter(t, e), 1, e->delay_count != 0);
-  limit = meter(t, e) + fx.grant;
-  const int started = factor_dose_control(t, fx.arm == TACTIX_SCHED_FX ? TACTIX_FACTOR_DOSE_BEGIN
-                                                                      : TACTIX_FACTOR_DOSE_BEGIN_DELAYED);
+  const int available = t->set.factor_fx && !e->delay_count &&
+                        (!tactix_schedule_observing(&t->schedule) || before.available);
+  const tactix_schedule_dose plan = tactix_schedule_factor(&t->schedule, ds_progress(t),
+                                                           limit - meter(t, e), available);
+  limit = meter(t, e) + plan.factor.grant;
+  const int started = t->set.factor_fx && factor_dose_control(t,
+      plan.fx.arm == TACTIX_SCHED_FX ? TACTIX_FACTOR_DOSE_BEGIN : TACTIX_FACTOR_DOSE_BEGIN_DELAYED);
   if (started && e->delay_count) --e->delay_count;
   int code = run_budgeted_batch(t, e, limit, 1);
-  while (code == OK && meter(t, e) < limit && factor_dose_control(t, TACTIX_FACTOR_DOSE_RESUME)) {
+  while (t->set.factor_fx && code == OK && meter(t, e) < limit &&
+         factor_dose_control(t, TACTIX_FACTOR_DOSE_RESUME)) {
     if (ds_propagate(t) == UNSAT) {
       code = UNSAT;
       break;
@@ -567,8 +571,11 @@ static int run_factor_dose(strategy *t, slot_entry *e, uint64_t limit) {
     if (next == UNSAT) code = UNSAT;
     if (next != OK || meter(t, e) <= spent) break;
   }
-  const int productivity = factor_dose_control(t, TACTIX_FACTOR_DOSE_FINISH);
-  tactix_schedule_complete(&t->schedule, fx, before, ds_sample(t, TACTIX_SCHED_FX));
+  const int productivity = t->set.factor_fx ? factor_dose_control(t, TACTIX_FACTOR_DOSE_FINISH) : 0;
+  if (*t->conflicts) {
+    tactix_schedule_complete(&t->schedule, plan.fx, before, ds_sample(t, TACTIX_SCHED_FX));
+    tactix_schedule_complete(&t->schedule, plan.factor, factor, ds_sample(t, TACTIX_SCHED_FACTOR));
+  }
   if (productivity) update_delay(e, productivity == TACTIX_FACTOR_DOSE_UNPRODUCTIVE);
   return code;
 }
@@ -592,10 +599,7 @@ static int batch_application(strategy *t, slot_entry *e, phase_context *ctx, uin
   if (budgeted && !strcmp(e->name, "Vivify")) {
     code = run_vivify_dose(t, e, limit);
   } else if (budgeted && factor_entry) {
-    const tactix_schedule_sample before = ds_sample(t, TACTIX_SCHED_FACTOR);
-    code = c->factor_fx ? run_factor_dose(t, e, limit) : run_budgeted_batch(t, e, limit, 1);
-    if (*t->conflicts)
-      tactix_schedule_complete(&t->schedule, e->grant, before, ds_sample(t, TACTIX_SCHED_FACTOR));
+    code = run_factor_dose(t, e, limit);
   } else if (budgeted) {
     code = run_budgeted_batch(t, e, limit, factor_entry);
   } else if (substitute) {
@@ -1162,7 +1166,7 @@ static int run_slots(strategy *t, phase_context *ctx) {
     if (t->stop && *t->stop) break;
     if (!followup_admissible(t, e, ctx->congruence_changed, ctx->sweep_changed) ||
         !slot_entry_admissible(t, e, ctx->phase_unsat)) {
-      if (t->schedule.trace) tactix_schedule_slot(&t->schedule, e->name, *t->conflicts, 0, 0, 0);
+      if (t->schedule.trace) tactix_schedule_slot(&t->schedule, e->name, *t->conflicts, 0, 0, 0, NULL);
       continue;
     }
     e->admitted = 0;
@@ -1171,9 +1175,9 @@ static int run_slots(strategy *t, phase_context *ctx) {
         (substitute || ctx->group == PROBE || ctx->outer == 0 || e->shared_meter))
       set_entry_limit(t, e);
     const int stop = e->dosed && e->instances ? run_dosed_entry(t, e, ctx) : run_batch_entry(t, e, ctx);
-    if (t->schedule.trace)
+    if (tactix_schedule_observing(&t->schedule))
       tactix_schedule_slot(&t->schedule, e->name, *t->conflicts, e->metered ? meter(t, e) : 0,
-                           e->limit, e->admitted);
+                           e->limit, e->admitted, &e->exhausted);
     if (!strcmp(e->name, "Congruence")) ctx->congruence_changed = ctx->last_result == OK;
     if (!strcmp(e->name, "Sweep")) {
       ctx->sweep_changed = ctx->last_result == OK;
@@ -1246,8 +1250,10 @@ static int structured_stages(strategy *t, int list) {
     window = max_u64(c->inprocess.structured_root_progress_minimum_ticks,
                      saturated_product(scale, variables));
   }
-  uint64_t granted = hard;
-  if (window && (unlimited || hard > window)) granted = window;
+  const tactix_schedule_arm arm = TACTIX_SCHED_STRUCTURE;
+  if (tactix_schedule_select(&t->schedule, TACTIX_OFFER(arm), ds_progress(t)) != arm) return 0;
+  const uint64_t initial = window && window < hard ? window : hard;
+  uint64_t granted = tactix_schedule_budget(&t->schedule, arm, initial, *t->conflicts).grant;
   tactix_sr_discovery_begin(t->s, granted);
   int prior_progress = 0;
   const uint64_t amo_before = *t->meters.sr_unique_literal_amo_binaries;
@@ -1267,12 +1273,10 @@ static int structured_stages(strategy *t, int list) {
       tactix_stage_advance(t->s, window, hard, &advanced);
       effective += advanced.made_rule_progress;
       /* Progress (and a required discovery entry) earns the window again. */
-      uint64_t units = saturated_sum(advanced.discovery_progress_units, (uint64_t)advanced.made_rule_progress);
-      if (advanced.discovery_entry_required && units != UINT64_MAX) ++units;
-      if (window && units && !observe(t, TACTIX_OBSERVE_SR_DISCOVERY_OVERFLOW)) {
-        const uint64_t consumed = observe(t, TACTIX_OBSERVE_SR_DISCOVERY_CONSUMED);
-        uint64_t renewed = saturated_sum(max_u64(granted, consumed), saturated_product(units, window));
-        if (!unlimited && renewed > hard) renewed = hard;
+      if (window && !observe(t, TACTIX_OBSERVE_SR_DISCOVERY_OVERFLOW)) {
+        const uint64_t renewed = tactix_schedule_renew(&t->schedule, hard, window, granted,
+            observe(t, TACTIX_OBSERVE_SR_DISCOVERY_CONSUMED), advanced.discovery_progress_units,
+            advanced.made_rule_progress, advanced.discovery_entry_required);
         if (renewed > granted) {
           granted = renewed;
           tactix_sr_discovery_limit(t->s, renewed);

@@ -4816,7 +4816,9 @@ int DefaultPolicy::solve_impl(Kernel &k, volatile sig_atomic_t *stop,
   if (startup != ApplyResult::Ok)
     return finish(20);
   // CryptoMiniSat finds XORs after BVE ("occ-bve,occ-xor", solverconf.cpp).
-  if(config_.affine_search.enabled) {
+  if (config_.affine_search.enabled &&
+      tactix_schedule_select(&inprocess_.schedule, TACTIX_OFFER(TACTIX_SCHED_AFFINE),
+                             search_progress(k)) == TACTIX_SCHED_AFFINE) {
     (void)initialize_affine_search(k);
     if(k.affine_matrix_search_session && k.affine_matrix_search_session->enabled() &&
        run_affine_search(k,true)==ApplyResult::Unsat)
@@ -4981,8 +4983,14 @@ int DefaultPolicy::run_search(Kernel &k, SearchContext &c) {
     if (k.level && config_.affine_search.enabled &&
         k.affine_matrix_search_session &&
         k.affine_matrix_search_session->enabled() &&
-        !affine_usefulness_paused_) {
+        !affine_usefulness_paused_ &&
+        tactix_schedule_step(&schedule, search_progress(k),
+                             k.affine_matrix_search_session->has_deferred_reason())) {
+      const auto arm = TACTIX_SCHED_AFFINE_STEP;
+      const auto before = sample_if_enabled(schedule, k, arm);
       const auto algebraic = service_affine_search(k, false);
+      if (tactix_schedule_observing(&schedule))
+        tactix_schedule_complete(&schedule, {arm, 1, 1}, before, reasoning_sample(k, arm));
       if (algebraic.status == AffineMatrixServiceStatus::Applied)
         continue;
     }
@@ -5161,6 +5169,7 @@ int DefaultPolicy::run_search(Kernel &k, SearchContext &c) {
       progress_.event(k, 'r');
       if (restart_result == ApplyResult::Unsat)
         return 20;
+      tactix_schedule_resume(&schedule, search_progress(k), keep);
       c.restart_keep = keep;
       return SEARCH_RESTARTED;
       }
@@ -5202,8 +5211,11 @@ int DefaultPolicy::run_search(Kernel &k, SearchContext &c) {
         return 20;
       const DefaultRephaseSlot slot = current_rephase_slot();
       rephase.count++; // ONE rephase event, whatever it is composed of
-      const bool walk = slot == DefaultRephaseSlot::Walk && walk_guard(k);
-      const auto arm = walk ? TACTIX_SCHED_WALK : TACTIX_SCHED_REPHASE;
+      const bool eligible = slot == DefaultRephaseSlot::Walk && walk_guard(k);
+      const auto arm = eligible ? tactix_schedule_select(&schedule,
+          TACTIX_OFFER(TACTIX_SCHED_WALK) | TACTIX_OFFER(TACTIX_SCHED_REPHASE),
+          search_progress(k)) : TACTIX_SCHED_REPHASE;
+      const bool walk = arm == TACTIX_SCHED_WALK;
       const auto before = sample_if_enabled(schedule, k, arm);
       tactix_schedule_choice choice{};
       if (walk) {
@@ -6056,10 +6068,7 @@ DefaultFactorDose::DefaultFactorDose(Kernel &k, DefaultFactorMatch &selection,
       previous_continuation_(selection.continuation), factor_ticks_(k.stats.factor_ticks),
       discovery_ticks_(selection.fx_discovery_ticks), publications_(k.stats.factor_fx_publications),
       seeking_(previous_allowed_ && !delayed && !k.factor_fx && configured_fx &&
-               k.stats.conflicts && k.stats.factor_ticks &&
-               k.fx_probe != Kernel::FxProbe::Closed &&
-               (k.fx_probe != Kernel::FxProbe::Exhausted ||
-                selection.extension_growth_bound() > k.fx_probe_bound)),
+               fx_probe_open(k, selection)),
       running_(previous_allowed_ && !delayed && (k.factor_fx || seeking_)),
       consumed_delay_(k.factor_fx && delayed) {
   if (running_) selection_.continuation = &continuation_.emplace(selectors_);
@@ -6386,11 +6395,13 @@ DefaultInprocessScheduler::run_batch_entry(Kernel &k, SlotEntry &e, const RuleVT
   } else if (budgeted && factor_entry) {
     const auto factor = sample_if_enabled(schedule, k, TACTIX_SCHED_FACTOR);
     const auto before_fx = sample_if_enabled(schedule, k, TACTIX_SCHED_FX);
-    const auto fx = tactix_schedule_fx(&schedule, search_progress(k), limit - e.meter(k),
-                                       config().factor_parameters.fx, e.delay_count != 0);
-    const auto ceiling = e.meter(k) + fx.grant;
+    const bool available = (config().factor_parameters.fx || k.factor_fx) && !e.delay_count &&
+                           (!tactix_schedule_observing(&schedule) || before_fx.available);
+    const auto plan = tactix_schedule_factor(&schedule, search_progress(k),
+                                             limit - e.meter(k), available);
+    const auto ceiling = e.meter(k) + plan.factor.grant;
     DefaultFactorDose dose(k, default_factor_match_, config().factor_parameters.fx,
-                           fx.arm != TACTIX_SCHED_FX);
+                           plan.fx.arm != TACTIX_SCHED_FX);
     if (dose.consumed_delay() && e.delay_count) --e.delay_count;
     ar = run_budgeted_batch(k, e, r, ceiling, true, ctx.completion);
     if (dose.should_enable_fx()) {
@@ -6419,8 +6430,8 @@ DefaultInprocessScheduler::run_batch_entry(Kernel &k, SlotEntry &e, const RuleVT
         break;
     }
     if (k.stats.conflicts) {
-      tactix_schedule_complete(&schedule, fx, before_fx, sample_if_enabled(schedule, k, TACTIX_SCHED_FX));
-      tactix_schedule_complete(&schedule, e.grant, factor, sample_if_enabled(schedule, k, TACTIX_SCHED_FACTOR));
+      tactix_schedule_complete(&schedule, plan.fx, before_fx, sample_if_enabled(schedule, k, TACTIX_SCHED_FX));
+      tactix_schedule_complete(&schedule, plan.factor, factor, sample_if_enabled(schedule, k, TACTIX_SCHED_FACTOR));
     }
     const auto productivity = dose.productivity();
     if (productivity != DefaultFactorDose::Productivity::Unchanged)
@@ -6614,15 +6625,15 @@ int DefaultInprocessScheduler::run_structured_root(
         std::max(config().structured_root_progress_minimum_ticks,
                  variable_window);
   }
-  strategy::WorkLimit initial_discovery_limit = hard_discovery_limit;
-  if (progress_window &&
-      (hard_discovery_limit.is_unlimited() ||
-       hard_discovery_limit.amount() > progress_window))
-    initial_discovery_limit = strategy::WorkLimit::bounded(progress_window);
-  uint64_t granted_discovery_limit =
-      initial_discovery_limit.is_unlimited()
-          ? UINT64_MAX
-          : initial_discovery_limit.amount();
+  const uint64_t hard = hard_discovery_limit.is_unlimited() ? UINT64_MAX : hard_discovery_limit.amount();
+  const auto arm = TACTIX_SCHED_STRUCTURE;
+  if (tactix_schedule_select(&schedule, TACTIX_OFFER(arm), search_progress(k)) != arm)
+    return 0;
+  const auto choice = tactix_schedule_budget(&schedule, arm,
+      progress_window ? std::min(progress_window, hard) : hard, k.stats.conflicts);
+  uint64_t granted_discovery_limit = choice.grant;
+  const auto initial_discovery_limit = choice.grant < hard || (progress_window && hard_discovery_limit.is_unlimited())
+      ? strategy::WorkLimit::bounded(choice.grant) : hard_discovery_limit;
   strategy::Allowance sr_discovery_allowance(
       strategy::WorkUnit::SrDiscoveryTicks, initial_discovery_limit);
   structured_root.sr_discovery_progress_window = progress_window;
@@ -6696,29 +6707,10 @@ int DefaultInprocessScheduler::run_structured_root(
       structured_root.applications += advanced.applications;
       telem.effective += advanced.made_rule_progress;
       structured_root.effective += advanced.made_rule_progress;
-      uint64_t discovery_credit_units =
-          advanced.discovery_progress_units >
-                  UINT64_MAX - uint64_t(advanced.made_rule_progress)
-              ? UINT64_MAX
-              : advanced.discovery_progress_units +
-                    uint64_t(advanced.made_rule_progress);
-      if (advanced.discovery_entry_required &&
-          discovery_credit_units != UINT64_MAX)
-        ++discovery_credit_units;
-      if (progress_window && discovery_credit_units &&
-          !sr_discovery_allowance.accounting_overflow()) {
-        const uint64_t consumed = sr_discovery_allowance.consumed();
-        const uint64_t base = std::max(granted_discovery_limit, consumed);
-        const uint64_t credit =
-            discovery_credit_units &&
-                    progress_window > UINT64_MAX / discovery_credit_units
-                ? UINT64_MAX
-                : progress_window * discovery_credit_units;
-        uint64_t renewed = credit > UINT64_MAX - base
-                               ? UINT64_MAX
-                               : base + credit;
-        if (!hard_discovery_limit.is_unlimited())
-          renewed = std::min(renewed, hard_discovery_limit.amount());
+      if (progress_window && !sr_discovery_allowance.accounting_overflow()) {
+        const uint64_t renewed = tactix_schedule_renew(&schedule, hard, progress_window,
+            granted_discovery_limit, sr_discovery_allowance.consumed(), advanced.discovery_progress_units,
+            advanced.made_rule_progress, advanced.discovery_entry_required);
         if (renewed > granted_discovery_limit) {
           granted_discovery_limit = renewed;
           sr_discovery_allowance.set_limit(
@@ -6976,7 +6968,7 @@ int DefaultInprocessScheduler::run_phase(Kernel &k, SlotGroup group,
       if (!followup) e.tm.dec_preprocess++;
       if (!followup || !slot_entry_admissible(e, k, ctx)) {
         if (schedule.trace)
-          tactix_schedule_slot(&schedule, r.name, k.stats.conflicts, 0, 0, false);
+          tactix_schedule_slot(&schedule, r.name, k.stats.conflicts, 0, 0, false, nullptr);
         continue;
       }
       const bool substitute = !std::strcmp(r.name, "Substitute");
@@ -7020,9 +7012,9 @@ int DefaultInprocessScheduler::run_phase(Kernel &k, SlotGroup group,
       const uint64_t admitted_before = e.tm.admitted;
       const SlotStep step = dosed_instance ? run_dosed_entry(k, e, r, ctx)
                                            : run_batch_entry(k, e, r, ctx);
-      if (schedule.trace)
+      if (tactix_schedule_observing(&schedule))
         tactix_schedule_slot(&schedule, r.name, k.stats.conflicts, e.meter ? e.meter(k) : 0,
-                             e.limit, e.tm.admitted != admitted_before);
+                             e.limit, e.tm.admitted != admitted_before, &e.exhausted);
       // Kissat's root assignment removes a variable from both rankings at once;
       // publish that lifecycle at the rule boundary before
       // eliminated/substituted events. Substitute consumed roots per SCC round,
@@ -7261,8 +7253,8 @@ void DefaultInprocessScheduler::set_entry_limit(SlotEntry &e, Kernel &k) {
   const bool factor = e.budget_aware && !std::strcmp(rules[e.rule].name, "Factor");
   if (factor && !e.doses) delta = factor_init_ticks_;
   const auto arm = e.group == SlotGroup::Probe ? TACTIX_SCHED_PROBE : TACTIX_SCHED_ELIMINATE;
-  e.grant = tactix_schedule_rule(&schedule, arm, rules[e.rule].name, delta, k.stats.conflicts);
-  e.limit = e.meter(k) + e.grant.grant;
+  e.limit = e.meter(k) + tactix_schedule_rule(&schedule, arm, rules[e.rule].name,
+                                               delta, k.stats.conflicts, e.exhausted);
 #ifdef TACTIX_ENABLE_RULE_JOURNAL
   e.journal_reference = reference;
 #endif

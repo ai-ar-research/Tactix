@@ -336,6 +336,8 @@ void conflict_er_refresh_applied_outputs(Kernel &k, bool improved_lbd) {
 }
 
 void conflict_er_observe(Kernel &k, const std::vector<Lit> &clause, bool factor_learned) {
+  ++k.stats.conflict_er_observations;
+  k.stats.conflict_er_observed_literals += clause.size();
   if (!k.conflict_er)
     k.conflict_er.emplace();
   auto &er = *k.conflict_er;

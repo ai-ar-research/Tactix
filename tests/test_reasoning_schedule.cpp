@@ -88,7 +88,38 @@ TEST(timing_and_atomicity) {
   assert(tactix_schedule_select(&s, er, {}) == TACTIX_SCHED_ER);
   assert(tactix_schedule_select(&s, er, {}) == TACTIX_SCHED_SEARCH);
   assert(tactix_schedule_select(&s, er, {}) == TACTIX_SCHED_ER);
-  assert(tactix_schedule_fx(&s, {}, 120, 1, 1).arm == TACTIX_SCHED_SEARCH);
-  assert(tactix_schedule_fx(&s, {}, 120, 1, 0).arm == TACTIX_SCHED_FX);
-  assert(tactix_schedule_rule(&s, TACTIX_SCHED_ELIMINATE, "BVE", 120, 30).grant == 120);
+  assert(tactix_schedule_rule(&s, TACTIX_SCHED_ELIMINATE, "BVE", 120, 30, 2) == 120);
+  assert(tactix_schedule_budget(&s, TACTIX_SCHED_COUNT, 87, 0).grant == 0);
+  s.accounts[TACTIX_SCHED_AFFINE_STEP] = a;
+  s.accounts[TACTIX_SCHED_AFFINE_STEP].share = 500;
+  s.accounts[TACTIX_SCHED_AFFINE_STEP].saving = a.price;
+  assert(tactix_schedule_step(&s, {}, true));
+  assert(!tactix_schedule_step(&s, {}, false));
+}
+
+TEST(independent_shared_meters_and_renewals) {
+  auto s = history(TACTIX_SCHED_FACTOR);
+  const tactix_schedule_progress p = {30, 300, 0, 0};
+  const auto plain = tactix_schedule_factor(&s, p, 120, false);
+  assert(plain.factor.grant == 60 && plain.fx.arm == TACTIX_SCHED_SEARCH);
+  const auto full = tactix_schedule_factor(&s, p, 120, true);
+  assert(full.factor.grant == 120 && full.fx.arm == TACTIX_SCHED_FX);
+  auto &fx = s.accounts[TACTIX_SCHED_FX];
+  fx.share = 500;
+  fx.saving = fx.price = 50;
+  const auto ordinary = tactix_schedule_factor(&s, p, 120, true);
+  assert(ordinary.factor.grant == 120 && ordinary.fx.arm == TACTIX_SCHED_SEARCH);
+  assert(tactix_schedule_renew(&s, 100, 15, 30, 42, 1, 1, 1) == 87);
+  assert(tactix_schedule_renew(&s, 100, 15, 30, 42, 0, 0, 0) == 30);
+  assert(tactix_schedule_renew(&s, 100, 15, 30, 42, UINT64_MAX, 1, 1) == 100);
+  assert(tactix_schedule_renew(&s, UINT64_MAX, UINT64_MAX, 30, 42, 1, 0, 0) == UINT64_MAX);
+  s = history(TACTIX_SCHED_PROBE);
+  unsigned hits = 0;
+  for (int i = 0; i < 2; ++i) {
+    assert(tactix_schedule_rule(&s, TACTIX_SCHED_PROBE, "Vivify", 120, 30, hits) == 120);
+    tactix_schedule_slot(&s, "Vivify", 30, 120, 120, true, &hits);
+  }
+  assert(tactix_schedule_rule(&s, TACTIX_SCHED_PROBE, "Vivify", 120, 30, hits) == 60);
+  tactix_schedule_slot(&s, "Vivify", 30, 33, 120, true, &hits);
+  assert(!hits);
 }

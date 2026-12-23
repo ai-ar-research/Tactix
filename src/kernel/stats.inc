@@ -908,3 +908,5 @@ TACTIX_STATS_U64(region_invalidated)
 TACTIX_STATS_U64(factor_fx_probes)
 TACTIX_STATS_U64(factor_fx_discovery_ticks) // Includes the separately funded first witness
 TACTIX_STATS_U64(conflict_er_batch_work) // Nominations, arena scan and indexed pair work
+TACTIX_STATS_U64(conflict_er_observations)
+TACTIX_STATS_U64(conflict_er_observed_literals)

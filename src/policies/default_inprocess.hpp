@@ -203,7 +203,7 @@ public:
     bool closure = false;
     strategy::InprocessParameters parameters;
     uint64_t limit = 0;
-    tactix_schedule_choice grant{};
+    unsigned exhausted = 0;
     bool defer_preprocess = false;
     bool preprocess = false;
     FollowupKind followup = FollowupKind::None;

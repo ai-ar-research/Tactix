@@ -149,7 +149,7 @@ enum { PROBE, ELIMINATE };
 /* DefaultInprocessScheduler::SlotEntry: one occurrence of the program. */
 typedef struct {
   uint64_t limit, cursor;
-  tactix_schedule_choice grant;
+  unsigned exhausted;
   int rule, group, enabled, preprocess, defer_preprocess, dosed, budget_aware;
   int instances, cursor_enabled, followup, order, tick_stat, admitted;
   int metered, shared_meter, delayed, delay_delta; /* tactix_strategy_read_rule */

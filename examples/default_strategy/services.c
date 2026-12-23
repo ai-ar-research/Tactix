@@ -417,7 +417,9 @@ static int run_affine_search(strategy *t, int startup) {
 
 /* Startup: CryptoMiniSat's XOR detection after elimination, then one run. */
 int ds_start_affine_search(strategy *t) {
-  if (!t->set.enabled.affine_search) return OK;
+  if (!t->set.enabled.affine_search ||
+      tactix_schedule_select(&t->schedule, TACTIX_OFFER(TACTIX_SCHED_AFFINE),
+                             ds_progress(t)) != TACTIX_SCHED_AFFINE) return OK;
   initialize_affine_search(t, 0, 0);
   if (t->unported || !affine_state(t).enabled) return OK;
   return run_affine_search(t, 1);
@@ -429,11 +431,19 @@ int ds_affine_search_step(strategy *t) {
   if (!t->set.enabled.affine_search || !t->affine.live || t->affine.paused ||
       !stat(t, TACTIX_STAT_LEVEL))
     return 0;
-  if (!(observe(t, TACTIX_OBSERVE_AFFINE_SESSION) & 2)) {
+  const uint64_t session = observe(t, TACTIX_OBSERVE_AFFINE_SESSION);
+  if (!(session & 2)) {
     t->affine.live = 0;
     return 0;
   }
-  return service_affine_search(t, 0).status == TACTIX_AFFINE_SERVICE_APPLIED;
+  if (!tactix_schedule_step(&t->schedule, ds_progress(t), session & 8)) return 0;
+  const tactix_schedule_arm arm = TACTIX_SCHED_AFFINE_STEP;
+  const tactix_schedule_sample before = ds_sample(t, arm);
+  const int applied = service_affine_search(t, 0).status == TACTIX_AFFINE_SERVICE_APPLIED;
+  if (tactix_schedule_observing(&t->schedule))
+    tactix_schedule_complete(&t->schedule, (tactix_schedule_choice){arm, 1, 1},
+                             before, ds_sample(t, arm));
+  return applied;
 }
 
 /* affine_restart_service: a natural full-restart root window, due at the

@@ -11,10 +11,10 @@ extern "C" {
 #endif
 
 typedef enum {
-  TACTIX_SCHED_SEARCH, TACTIX_SCHED_REPHASE, TACTIX_SCHED_WALK,
+  TACTIX_SCHED_SEARCH, TACTIX_SCHED_WALK, TACTIX_SCHED_REPHASE,
   TACTIX_SCHED_PROBE, TACTIX_SCHED_ELIMINATE, TACTIX_SCHED_AFFINE,
-  TACTIX_SCHED_GRAPH, TACTIX_SCHED_FACTOR, TACTIX_SCHED_FX,
-  TACTIX_SCHED_ER, TACTIX_SCHED_COUNT
+  TACTIX_SCHED_GRAPH, TACTIX_SCHED_FX, TACTIX_SCHED_FACTOR,
+  TACTIX_SCHED_ER, TACTIX_SCHED_AFFINE_STEP, TACTIX_SCHED_STRUCTURE, TACTIX_SCHED_COUNT
 } tactix_schedule_arm;
 
 #define TACTIX_OFFER(arm) (1u << (arm))
@@ -29,6 +29,7 @@ typedef struct {
 typedef struct {
   tactix_schedule_progress search;
   uint64_t cost, setup, work, edits, roots, results;
+  int available;
 } tactix_schedule_sample;
 
 typedef struct {
@@ -38,6 +39,7 @@ typedef struct {
 
 typedef struct {
   uint64_t runs, last_tick, last_conflict, price, idle, saving, credit;
+  uint64_t calls, adjusted, skipped, work, cost;
   uint64_t observed_cost, observed_search, resume;
   unsigned share;
   int trial, blocked;
@@ -50,6 +52,7 @@ typedef struct {
   tactix_schedule_account accounts[TACTIX_SCHED_COUNT];
   tactix_schedule_progress start;
   uint64_t ticks[2], conflicts[2];
+  uint64_t full_restarts, partial_restarts;
   unsigned pending;
   int started;
 } tactix_schedule;
@@ -67,15 +70,37 @@ void tactix_schedule_complete(tactix_schedule *, tactix_schedule_choice,
                               tactix_schedule_sample before, tactix_schedule_sample after);
 void tactix_schedule_settle(tactix_schedule *, tactix_schedule_progress);
 
+/* One optional propagation service at an authenticated fixpoint. Existing
+ * reasons must always be delivered, even if future work is deferred. */
+static inline int tactix_schedule_step(tactix_schedule *s, tactix_schedule_progress p, int owed) {
+  return owed || (!s->adaptive && !s->trace) ||
+         tactix_schedule_select(s, TACTIX_OFFER(TACTIX_SCHED_AFFINE_STEP), p) ==
+             TACTIX_SCHED_AFFINE_STEP;
+}
+
 /* Rule meters are not interchangeable. The first Factor grant, the FX
  * effort floor, the shared forward meter and the BVE ramp retain their
  * native meanings. Pass the allowance remaining on this occurrence. */
-tactix_schedule_choice tactix_schedule_rule(tactix_schedule *, tactix_schedule_arm phase,
-    const char *rule, uint64_t native, uint64_t conflicts);
-tactix_schedule_choice tactix_schedule_fx(tactix_schedule *, tactix_schedule_progress,
-                                         uint64_t remaining, int enabled, int delayed);
+uint64_t tactix_schedule_rule(tactix_schedule *, tactix_schedule_arm phase,
+    const char *rule, uint64_t native, uint64_t conflicts, unsigned exhausted);
 void tactix_schedule_slot(const tactix_schedule *, const char *rule, uint64_t conflicts,
-                          uint64_t meter, uint64_t limit, int admitted);
+                          uint64_t meter, uint64_t limit, int admitted, unsigned *exhausted);
+
+/* A dose is offered after the ordinary budget, material and delay guards.
+ * FX uses the owner's shared meter. It can be withheld as a unit, never
+ * by shrinking the budget of another technique. */
+typedef struct {
+  tactix_schedule_choice factor, fx;
+} tactix_schedule_dose;
+tactix_schedule_dose tactix_schedule_factor(tactix_schedule *, tactix_schedule_progress,
+                                           uint64_t remaining, int offer_fx);
+void tactix_schedule_resume(tactix_schedule *, tactix_schedule_progress, uint64_t keep);
+void tactix_schedule_report(const tactix_schedule *);
+
+/* A structural discovery window renews on progress at a stage boundary.
+ * 'granted' and 'consumed' are cumulative, including step overshoot. */
+uint64_t tactix_schedule_renew(const tactix_schedule *, uint64_t hard, uint64_t window,
+    uint64_t granted, uint64_t consumed, uint64_t units, int effective, int required);
 
 /* An ER nomination has no consumer once the automatic policy's window
  * for a first definition has closed. Explicit/eager ER is independent. */
