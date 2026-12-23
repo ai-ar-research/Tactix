@@ -378,6 +378,10 @@ int tactix_default_solve(tactix *s, volatile sig_atomic_t *stop) {
   tactix_set_guidance_publication(s, TACTIX_GUIDANCE_NATIVE);
   tactix_set_interrupt(s, stop);
   ds_read_settings(s, &t->set);
+  t->schedule.adaptive = t->set.adaptive_schedule;
+  t->schedule.trace = t->set.schedule_trace;
+  t->er_definitions = ds_counter(s, "conflict_er_definitions");
+  t->switches = ds_counter(s, "switched");
   t->propagate = ds_rule("Propagate");
   t->conflict_analysis = ds_rule("ConflictAnalysis");
   t->restart_rule = ds_rule("Restart");

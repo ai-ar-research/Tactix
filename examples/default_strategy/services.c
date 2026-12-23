@@ -53,7 +53,7 @@ int ds_graph_labeling_due(strategy *t) {
 
 /* One Lucky 26 slice within the session's recommended continuation dose and
  * any caller budget: its status (SLICE_NONE when not offered). */
-static int graph_labeling_slice(strategy *t) {
+static int graph_labeling_slice(strategy *t, uint64_t ceiling) {
   if (!t->set.enabled.graph_labeling_model || !(observe(t, TACTIX_OBSERVE_GRAPH_LABELING) & 1) ||
       stat(t, TACTIX_STAT_LEVEL) ||
       tactix_instance_applicable(t->s, t->lucky, TACTIX_LUCKY_GRAPH_CONTINUE) != 1)
@@ -62,8 +62,8 @@ static int graph_labeling_slice(strategy *t) {
   tactix_work_settings work;
   tactix_read_work_settings(t->s, &work);
   const int budgeted = work.bounded || work.budget;
-  const uint64_t allowance =
-      budgeted ? (suggested && suggested < work.budget ? suggested : work.budget) : suggested;
+  const uint64_t allowance = min_u64(ceiling,
+      budgeted ? (suggested && suggested < work.budget ? suggested : work.budget) : suggested);
   if (suggested) {
     tactix_work_settings scoped;
     memset(&scoped, 0, sizeof scoped);
@@ -84,13 +84,19 @@ static int graph_labeling_slice(strategy *t) {
 /* run_graph_labeling: LymphoSAT's matched solver runs its trajectory to
  * completion, slice by slice: SAT, or 0. */
 int ds_run_graph_labeling(strategy *t) {
+  const tactix_schedule_arm arm = TACTIX_SCHED_GRAPH;
+  if (tactix_schedule_select(&t->schedule, TACTIX_OFFER(arm), ds_progress(t)) != arm) return 0;
+  const tactix_schedule_sample before = ds_sample(t, arm);
+  const tactix_schedule_choice choice = tactix_schedule_budget(&t->schedule, arm,
+      observe(t, TACTIX_OBSERVE_GRAPH_LABELING_CONTINUATION), *t->conflicts);
+  const int yield = choice.grant < choice.native;
   int result = SLICE_NONE, sliced = 0;
   for (;;) {
-    const int slice = graph_labeling_slice(t);
+    const int slice = graph_labeling_slice(t, yield ? choice.grant : UINT64_MAX);
     if (sliced && slice == SLICE_NONE) break;
     result = slice;
     sliced = 1;
-    if (result != SLICE_PENDING) break;
+    if (result != SLICE_PENDING || yield) break;
     if (t->stop && *t->stop) {
       result = SLICE_INTERRUPTED;
       break;
@@ -103,6 +109,8 @@ int ds_run_graph_labeling(strategy *t) {
     schedule_occurrence(t, &t->graph_schedule);
     t->graph_schedule.last_ticks = *t->search_ticks;
   }
+  if (sliced && *t->conflicts)
+    tactix_schedule_complete(&t->schedule, choice, before, ds_sample(t, arm));
   return result == SLICE_SAT ? SAT : 0;
 }
 
@@ -361,7 +369,12 @@ static int additional_recognition_due(strategy *t) {
  * each published consequence followed by root BCP, until a fixpoint, an
  * unfinished slice or the run's effort limit (checked between steps). */
 static int run_affine_search(strategy *t, int startup) {
-  const uint64_t effort = root_service_effort(t, &t->affine_schedule, ds_integer_setting(t->s, "inprocess.sweep_permille"));
+  const tactix_schedule_arm arm = TACTIX_SCHED_AFFINE;
+  const tactix_schedule_sample before_run = ds_sample(t, arm);
+  const tactix_schedule_choice choice = tactix_schedule_budget(&t->schedule, arm,
+      root_service_effort(t, &t->affine_schedule, ds_integer_setting(t->s, "inprocess.sweep_permille")),
+      *t->conflicts);
+  const uint64_t effort = choice.grant;
   uint64_t spent = 0, published = 0;
   int more = 1;
   if (!startup) {
@@ -391,6 +404,8 @@ static int run_affine_search(strategy *t, int startup) {
     }
     more = service.status == TACTIX_AFFINE_SERVICE_PENDING;
   }
+  if (!startup)
+    tactix_schedule_complete(&t->schedule, choice, before_run, ds_sample(t, arm));
   /* Fruitful = the run published output; a cut run defers the verdict. */
   if (published || !more) judge_run(&t->affine_schedule, published != 0);
   schedule_occurrence(t, &t->affine_schedule);
@@ -430,6 +445,9 @@ int ds_affine_restart_service(strategy *t) {
     return NOOP;
   if (tactix_affine_inputs_changed(t->s, &t->affine.inputs) != 1) return NOOP;
   if (delaying(t, &t->affine_schedule)) return NOOP;
+  if (tactix_schedule_select(&t->schedule, TACTIX_OFFER(TACTIX_SCHED_AFFINE),
+                             ds_progress(t)) != TACTIX_SCHED_AFFINE)
+    return NOOP;
   /* The cursor keeps the run's own support facts visible unless it reaches
    * a fixpoint. */
   tactix_affine_inputs_consume(t->s, &t->affine.inputs);

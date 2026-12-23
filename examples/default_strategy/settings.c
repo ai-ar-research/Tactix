@@ -66,6 +66,8 @@ void ds_read_settings(tactix *s, settings *c) {
   DS_INPROCESS(I, R, inprocess)
   c->startup_matching = optional_integer(s, "startup_count.matching");
   c->startup_affine_quotient = optional_integer(s, "startup_count.affine_quotient");
+  c->adaptive_schedule = optional_integer(s, "schedule.adaptive") != 0;
+  c->schedule_trace = optional_integer(s, "schedule.trace") != 0;
   c->factor_fx = optional_integer(s, "factor_fx.enabled");
   c->factor_fx_effort_floor = optional_integer(s, "factor_fx.effort_floor_permille");
 #undef I

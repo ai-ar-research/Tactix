@@ -456,6 +456,8 @@ add_test(NAME c_default_correspondence COMMAND test_c_default_correspondence)
 # The generated, profile and structured fixture families (extended).
 add_test(NAME c_default_correspondence_extended
          COMMAND test_c_default_correspondence --extended)
+add_test(NAME c_default_adaptive COMMAND test_c_default_correspondence --adaptive)
+add_test(NAME c_default_adaptive_extended COMMAND test_c_default_correspondence --extended --adaptive)
 
 # Qualification random strategy: an external client compiled only against the
 # installed C header. It drives one public action at a time and never includes

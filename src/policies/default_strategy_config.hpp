@@ -271,6 +271,8 @@ struct DefaultStrategyConfig {
       return p;
     }();
     // Explicit CaDiCaL VMTF/phase-order arm; Kissat order is the default.
+    bool adaptive_schedule = false;
+    bool schedule_trace = false;
     bool cadical_arena_ordering_enabled = false;
     // The shipped pipeline; callers may reorder, omit or repeat occurrences.
     std::vector<strategy::InprocessStep> program =

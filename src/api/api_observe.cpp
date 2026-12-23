@@ -10,6 +10,7 @@
 #include "api/parameter_encoding.hpp"
 #include "kernel/kernel.hpp"
 #include "policies/default_policy.hpp"
+#include "policies/reasoning.hpp"
 #include "policies/default_strategy_config.hpp"
 #include "policies/heuristics.hpp"
 #include "policies/ops/reorder/reorder.hpp"
@@ -181,6 +182,10 @@ bool lucky_instance_admissible(const Kernel &k, uint64_t instance) {
 }
 
 } // namespace
+
+tactix_schedule_sample tactix_schedule_read(tactix_c_handle *s, tactix_schedule_arm arm) {
+  return s ? reasoning_sample(kernel_of(s), arm) : tactix_schedule_sample{};
+}
 
 int tactix_counter_id(const char *name) {
   if (!name) return -1;

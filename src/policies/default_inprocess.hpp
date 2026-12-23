@@ -4,6 +4,7 @@
 #include "policies/policy.hpp"
 #include "rules/registry.hpp"
 #include "strategy/bve_schedule.hpp"
+#include "tactix_schedule.h"
 
 #include <cstdlib>
 #include <optional>
@@ -202,6 +203,7 @@ public:
     bool closure = false;
     strategy::InprocessParameters parameters;
     uint64_t limit = 0;
+    tactix_schedule_choice grant{};
     bool defer_preprocess = false;
     bool preprocess = false;
     FollowupKind followup = FollowupKind::None;
@@ -241,22 +243,13 @@ public:
 #endif
   };
 
-  struct SlotClock {
-    uint64_t next_conflicts = 0;
-    uint64_t rounds = 0;
-    uint64_t reductions_mark = 0;
-    uint64_t marks_mark = 0;
-    uint64_t fixed_mark = 0;
-    uint64_t material_mark = 0;
-    bool blocked = false;
-    uint64_t blocked_episodes = 0;
-    uint64_t anchor = 0;
-  };
+  using SlotClock = tactix_schedule_clock;
 
   BveBoundPolicy *bve_bound = nullptr;
   CandidateOrderPolicy *candidate_order = nullptr;
   std::vector<SlotEntry> entries;
-  SlotClock probe_clock, elim_clock;
+  SlotClock probe_clock{}, elim_clock{};
+  tactix_schedule schedule{};
   struct StructuredRootStageTelem {
     uint64_t runs = 0;
     uint64_t advances = 0;

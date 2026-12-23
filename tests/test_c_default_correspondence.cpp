@@ -442,6 +442,7 @@ int solve_c(tactix_c_handle *s, const DefaultStrategyConfig &config) {
 
 int main(int argc, char **argv) {
   const bool extended = argc > 1 && !std::strcmp(argv[1], "--extended");
+  const bool adaptive = argc > 1 && !std::strcmp(argv[argc - 1], "--adaptive");
   const std::string scratch = scratch_dir();
   int mismatches = 0, matched = 0;
   double policy_seconds = 0, c_seconds = 0;
@@ -455,7 +456,9 @@ int main(int argc, char **argv) {
     bool native_reached = false, c_reached = false;
     const auto record_reach = [&](const Solver &solve, bool &reached) -> Solver {
       return [&, solve](tactix_c_handle *s, const DefaultStrategyConfig &config) {
-        const int verdict = solve(s, config);
+        auto settings = config;
+        settings.inprocess.adaptive_schedule = adaptive;
+        const int verdict = solve(s, settings);
         const auto &stats = api_detail::kernel_for_fixed_testing(s).stats;
         if (fixture.name.starts_with("first-fx-"))
           reached = stats.factor_fx_probes == 1 &&

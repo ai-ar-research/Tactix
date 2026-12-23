@@ -387,7 +387,9 @@ static int analyze_conflict(strategy *t) {
   const uint64_t backjumps = *t->backjumps;
   const uint64_t rounds = *t->reason_bump_rounds, aborted = *t->reason_bump_aborted;
   uint64_t target = TACTIX_ANALYZE_TARGET_CHRONO;
-  if (t->set.analysis.conflict_er)
+  if (t->set.analysis.conflict_er &&
+      (!t->set.analysis.conflict_er_auto ||
+       tactix_schedule_nominate(&t->schedule, t->clocks[ELIMINATE].rounds, *t->er_definitions)))
     target = t->set.analysis.conflict_er_auto ? TACTIX_ANALYZE_TARGET_CHRONO_ER_AUTO
                                              : TACTIX_ANALYZE_TARGET_CHRONO_ER;
   const int code = tactix_apply_semantic_instance(t->s, t->conflict_analysis, target);
@@ -451,13 +453,29 @@ static int reduce(strategy *t) {
 }
 
 static void switch_mode(strategy *t) {
+  tactix_schedule_settle(&t->schedule, ds_progress(t));
   (void)tactix_apply(t->s, t->switchmode);
   t->mode.count++;
   t->stable = (int)stat(t, TACTIX_STAT_STABLE);
+  tactix_schedule_settle(&t->schedule, ds_progress(t));
   t->averages[t->stable].saved_decisions = *t->decisions;
   if (t->stable) ds_reset_reluctant(t); /* kissat_init_reluctant */
   update_mode_limits(t);
   start_random_sequence(t); /* kissat mode.c, after every transition */
+}
+
+int ds_scheduled_er(strategy *t, int consume) {
+  const uint64_t initial = t->clocks[ELIMINATE].rounds ? 0 : TACTIX_CONFLICT_ER_BEFORE_ELIMINATION;
+  if (!initial && !*t->er_definitions) return 1;
+  const tactix_schedule_arm arm = TACTIX_SCHED_ER;
+  if (tactix_schedule_select(&t->schedule, TACTIX_OFFER(arm), ds_progress(t)) != arm) return 0;
+  const tactix_schedule_choice choice = tactix_schedule_budget(&t->schedule, arm, 1, *t->conflicts);
+  const tactix_schedule_sample before = ds_sample(t, arm);
+  const int result = support(t, TACTIX_SUPPORT_CONFLICT_ER_BATCH,
+                             initial | (consume ? TACTIX_CONFLICT_ER_CONSUME_NOMINATIONS : 0));
+  if (result == 0 || result == 2)
+    tactix_schedule_complete(&t->schedule, choice, before, ds_sample(t, arm));
+  return result;
 }
 
 /* A scheduled restart keeping the decision prefix that outranks the next
@@ -480,8 +498,7 @@ static int restart(strategy *t) {
     if (ds_graph_labeling_due(t) && ds_run_graph_labeling(t) == SAT) return SAT;
     if (t->er_restart_epoch != t->inprocess_epoch && t->er_restart_reduction != *t->reductions &&
         tactix_conflict_er_nominations(t->s, NULL, 0) > 0) {
-      const uint64_t flags = t->clocks[ELIMINATE].rounds ? 0 : TACTIX_CONFLICT_ER_BEFORE_ELIMINATION;
-      const int batch = support(t, TACTIX_SUPPORT_CONFLICT_ER_BATCH, flags);
+      const int batch = ds_scheduled_er(t, 0);
       if (batch == 0 || batch == 2) t->er_restart_reduction = *t->reductions;
       if (batch == 2) t->er_restart_epoch = t->inprocess_epoch;
     }
@@ -560,7 +577,11 @@ static int rephase(strategy *t) {
   if (prepare_rephase_root(t) == UNSAT) return UNSAT;
   const uint8_t slot = c->rephase.rotation[t->rephase.count % c->rephase.rotations];
   t->rephase.count++; /* one rephase event, whatever it is composed of */
-  if (slot == 1 /* Walk */ && tactix_rule_applicable(t->s, t->walk) == 1) {
+  const int walking = slot == 1 && tactix_rule_applicable(t->s, t->walk) == 1;
+  const tactix_schedule_arm arm = walking ? TACTIX_SCHED_WALK : TACTIX_SCHED_REPHASE;
+  const tactix_schedule_sample before = ds_sample(t, arm);
+  tactix_schedule_choice choice;
+  if (walking) {
     /* Kissat warmup.c: a temporary assignment in the active ranking whose
      * assignment-time phase saving seeds the walker. */
     if (c->rephase.walk_warmup) {
@@ -572,14 +593,18 @@ static int rephase(strategy *t) {
     }
     /* Kissat seeds the walker from the search's shared generator. */
     const uint64_t seed = c->rephase.walk_use_branch_seed ? t->randec_rng : c->rephase.walk_random_seed;
-    walk(t, walk_profile(t, scale_permille(ds_walk_effort_reference(t), c->rephase.walk_permille), seed));
+    choice = tactix_schedule_budget(&t->schedule, arm,
+        scale_permille(ds_walk_effort_reference(t), c->rephase.walk_permille), *t->conflicts);
+    walk(t, walk_profile(t, choice.grant, seed));
   } else {
+    choice = tactix_schedule_budget(&t->schedule, arm, 1, *t->conflicts);
     const uint8_t effective = slot == 1 ? (uint8_t)c->rephase.walk_inapplicable_fallback : slot;
     const uint64_t type = effective == 2   ? TACTIX_REPHASE_INVERTED
                           : effective == 3 ? TACTIX_REPHASE_ORIGINAL
                                            : TACTIX_REPHASE_BEST;
     (void)tactix_apply_instance(t->s, t->rephase_rule, type);
   }
+  tactix_schedule_complete(&t->schedule, choice, before, ds_sample(t, arm));
   update_rephase_limit(t);
   return OK;
 }
@@ -592,8 +617,11 @@ static int configuration_checking_walk(strategy *t) {
   const uint64_t scaled =
       scale_permille(ds_walk_effort_reference(t), c->rephase.configuration_checking_walk_permille);
   const uint64_t allowance = max_u64(scaled, c->rephase.configuration_checking_minimum_step_budget);
+  const tactix_schedule_sample before = ds_sample(t, TACTIX_SCHED_WALK);
+  const tactix_schedule_choice choice =
+      tactix_schedule_budget(&t->schedule, TACTIX_SCHED_WALK, allowance, *t->conflicts);
   tactix_online_parameters profile =
-      walk_profile(t, allowance, c->rephase.configuration_checking_random_seed);
+      walk_profile(t, choice.grant, c->rephase.configuration_checking_random_seed);
   tactix_online_walk_parameters *w = &profile.value.walk;
   w->algorithm = TACTIX_WALK_ALGORITHM_CONFIGURATION_CHECKING;
   w->initialization = TACTIX_WALK_INITIALIZATION_NEGATIVE;
@@ -604,6 +632,7 @@ static int configuration_checking_walk(strategy *t) {
   w->smoothing_denominator = (uint32_t)c->rephase.configuration_checking_smoothing_denominator;
   w->aspiration_mode = setting_mode(c->rephase.configuration_checking_aspiration);
   walk(t, profile);
+  tactix_schedule_complete(&t->schedule, choice, before, ds_sample(t, choice.arm));
   /* The first run gets one undisturbed search trajectory before generic
    * preprocessing is released; later retries back off geometrically. */
   if (!t->cc_applications) t->cc_release_conflicts = saturated_sum(*t->conflicts, 1);
@@ -617,8 +646,15 @@ static int configuration_checking_walk(strategy *t) {
 
 /* Search. */
 
+static uint64_t decision_deadline(const strategy *t) {
+  return tactix_schedule_deadline(t->rephase.next_conflicts, t->clocks[PROBE].next_conflicts,
+                                  t->clocks[PROBE].rounds, t->clocks[ELIMINATE].next_conflicts);
+}
+
 int ds_search(strategy *t) {
   const settings *c = &t->set;
+  tactix_schedule_settle(&t->schedule, ds_progress(t));
+  uint64_t due = decision_deadline(t);
   for (;;) {
     if (t->unported) return 0;
     const int propagated = ds_propagate(t);
@@ -637,7 +673,9 @@ int ds_search(strategy *t) {
     if (!observe(t, TACTIX_OBSERVE_UNASSIGNED_ACTIVE)) return SAT;
     if (t->cc_deferred && t->cc_applications && *t->conflicts >= t->cc_release_conflicts)
       t->cc_deferred = 0;
-    if (t->cc_walk && *t->conflicts >= t->cc_next_conflicts) {
+    if (t->cc_walk && *t->conflicts >= t->cc_next_conflicts &&
+        tactix_schedule_select(&t->schedule, TACTIX_OFFER(TACTIX_SCHED_WALK),
+                               ds_progress(t)) == TACTIX_SCHED_WALK) {
       ds_end_search_interval(t);
       if (configuration_checking_walk(t) == UNSAT) return UNSAT;
       continue;
@@ -665,19 +703,29 @@ int ds_search(strategy *t) {
       reorder(t);
       continue;
     }
-    if (want_rephase(t) && tactix_rule_applicable(t->s, t->rephase_rule) == 1) {
+    tactix_schedule_arm action = TACTIX_SCHED_SEARCH;
+    if (*t->conflicts >= due) {
+      unsigned offers = 0;
+      if (want_rephase(t) && tactix_rule_applicable(t->s, t->rephase_rule) == 1)
+        offers |= TACTIX_OFFER(TACTIX_SCHED_REPHASE);
+      if (!t->cc_deferred) {
+        if (ds_want_phase(t, PROBE)) offers |= TACTIX_OFFER(TACTIX_SCHED_PROBE);
+        if (ds_want_phase(t, ELIMINATE)) offers |= TACTIX_OFFER(TACTIX_SCHED_ELIMINATE);
+      }
+      if (offers) action = tactix_schedule_select(&t->schedule, offers, ds_progress(t));
+    }
+    if (action == TACTIX_SCHED_REPHASE) {
       ds_end_search_interval(t);
       if (rephase(t) == UNSAT) return UNSAT;
+      due = decision_deadline(t);
       continue;
     }
-    const int group = t->cc_deferred               ? -1
-                      : ds_want_phase(t, PROBE)     ? PROBE
-                      : ds_want_phase(t, ELIMINATE) ? ELIMINATE
-                                                    : -1;
-    if (group >= 0) {
+    if (action == TACTIX_SCHED_PROBE || action == TACTIX_SCHED_ELIMINATE) {
+      const int group = action == TACTIX_SCHED_PROBE ? PROBE : ELIMINATE;
       ds_end_search_interval(t);
       const int verdict = ds_run_phase(t, group);
       if (verdict) return verdict;
+      due = decision_deadline(t);
       ds_update_formula_classification(t);
       continue;
     }

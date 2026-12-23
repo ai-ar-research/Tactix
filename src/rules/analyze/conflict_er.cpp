@@ -151,6 +151,7 @@ using LearnedGroups = std::map<std::pair<Lit, Lit>, std::vector<IndexedLearnedPa
 
 LearnedGroups complete_live_sources(Kernel &k, std::vector<std::pair<int, int>> &seeds,
                                     LearnedRows &rows) {
+  k.stats.conflict_er_batch_work += seeds.size();
   std::sort(seeds.begin(), seeds.end());
   seeds.erase(std::unique(seeds.begin(), seeds.end()), seeds.end());
 
@@ -174,6 +175,7 @@ LearnedGroups complete_live_sources(Kernel &k, std::vector<std::pair<int, int>> 
   for (const auto [ref, clause] : arena_records(k.arena)) {
     if (kernel_terminating(k))
       return {};
+    k.stats.conflict_er_batch_work += clause_words(clause->size);
     if (clause->garbage() || clause->detached_reason() || !clause->redundant() ||
         clause->size <= minimum_replacement_tail_words)
       continue;
@@ -210,6 +212,7 @@ LearnedGroups complete_live_sources(Kernel &k, std::vector<std::pair<int, int>> 
   for (const auto &[left, right] : candidates) {
     const auto &other = rows.at(right);
     for (const auto &[remainder, first] : rows.at(left)) {
+      k.stats.conflict_er_batch_work += remainder.size() + 1;
       const auto second = other.find(remainder);
       if (second != other.end())
         groups[std::minmax(left, right)].push_back({{first, second->second}, remainder});
@@ -450,6 +453,7 @@ bool conflict_er_factor_learned_pairs(Kernel &k, bool consume_seeds) {
     bool has_protected_quotient = false;
     const uint32_t tier2 = std::max(k.tier1, k.tier2);
     for (const auto &pair : pairs) {
+      k.stats.conflict_er_batch_work += pair.tail.size() + 1;
       const Clause *first = live_learned_source(k, pair.sources.first);
       const Clause *second = live_learned_source(k, pair.sources.second);
       if (!first || !second || !learned_pair_fits(k, pair.tail.size()))

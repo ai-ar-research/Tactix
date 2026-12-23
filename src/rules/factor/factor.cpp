@@ -995,8 +995,10 @@ static ApplyResult factor_apply_seeded(Kernel &k, Lit forced_seed) {
     options.minimum_reduction = static_cast<uint32_t>(minimum_fx_reduction);
     const uint64_t before = k.stats.factor_ticks;
     auto plan = factor_find_fx(k, seed, fx_sources, options, remaining, meter);
-    if (fm && !meter)
+    if (fm && !meter) {
       fm->fx_discovery_ticks += k.stats.factor_ticks - before;
+      k.stats.factor_fx_discovery_ticks += k.stats.factor_ticks - before;
+    }
     return plan;
   };
   FactorContinuation *continuation = fx_enabled && fm && forced_seed == INVALID_LIT
@@ -1527,6 +1529,7 @@ static ApplyResult factor_apply_seeded(Kernel &k, Lit forced_seed) {
   if (seek_first_fx && witness_remaining > witness_spent && !kernel_terminating(k)) {
     witness_remaining -= witness_spent;
     ++k.stats.factor_fx_probes;
+    k.stats.factor_fx_discovery_ticks += witness_spent;
     // Only build the probe index when there is work left to use it.
     // Live arena order already excludes retired parents and puts the
     // ordinary sweep's new clauses last.
@@ -1546,11 +1549,13 @@ static ApplyResult factor_apply_seeded(Kernel &k, Lit forced_seed) {
         candidates.update(lit, static_cast<uint32_t>(std::min<uint64_t>(
                                    std::max(positive, negative), UINT32_MAX)));
     }
+    const uint64_t discovery_budget = witness_remaining;
     while (witness_remaining && !candidates.empty() && !kernel_terminating(k)) {
       pending_fx = find_fx(candidates.pop_max(), witness_remaining, &witness_spent);
       if (pending_fx)
         break;
     }
+    k.stats.factor_fx_discovery_ticks += discovery_budget - witness_remaining;
     if (pending_fx) {
       k.fx_probe = Probe::Closed;
       if (!fm->accept_first_fx(k, *pending_fx, minimum_fx_reduction))
