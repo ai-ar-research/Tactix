@@ -1016,7 +1016,6 @@ static int run_dosed_entry(strategy *t, slot_entry *e, phase_context *ctx) {
     bound.value.bve.growth_bound = (uint32_t)t->bve_level;
     ds_install(t, e->rule, &bound);
   }
-  e->admitted = 1;
   /* The BVE pass poses its profile for the pass (BveInvocationSession). */
   tactix_online_parameters saved_bve, pass_bve;
   if (bve) {
@@ -1140,8 +1139,9 @@ static int run_dosed_entry(strategy *t, slot_entry *e, phase_context *ctx) {
     ds_install(t, e->rule, &saved_bve);
     if (!ctx->phase_unsat && !fastel) t->bve_ran_this_phase = 1;
   }
-  if (fastel) return 0;
 finished:
+  e->admitted = 1;
+  if (fastel) return 0;
   if (bve && ctx->outer == 0) t->bve_rounds_run++;
   if (bve && !ctx->phase_unsat) {
     /* Kissat collects after every completed elimination round; the phase's

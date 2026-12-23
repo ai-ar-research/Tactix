@@ -494,12 +494,49 @@ int solve_c(tactix_c_handle *s, const DefaultStrategyConfig &config) {
   return verdict;
 }
 
+// Discovery can exhaust the startup budget before BVE sees a candidate.
+// A false admission here leaves the verdict and trajectory unchanged.
+void check_discovery_decline(const std::string &scratch, bool adaptive) {
+  Fixture f;
+  f.name = "discovery-budget";
+  f.dimacs = pigeonhole_dimacs(5, 4);
+  f.configure = [adaptive](DefaultStrategyConfig &c, Kernel &) {
+    search_fixture(c);
+    c.inprocess.program = {{92, "BVE", strategy::InprocessPhase::Eliminate, true}};
+    c.inprocess.initial_fast_elimination = true;
+    c.inprocess.preprocess_initial_ticks = 10;
+    c.inprocess.schedule_trace = true;
+    c.inprocess.adaptive_schedule = adaptive;
+  };
+  const auto transcript = [&](const Solver &solve) {
+    FILE *log = std::tmpfile();
+    const int saved = dup(STDERR_FILENO);
+    std::fflush(stderr);
+    assert(log && saved >= 0 && dup2(fileno(log), STDERR_FILENO) >= 0);
+    std::string result = emit(f, scratch, solve);
+    std::fflush(stderr);
+    assert(dup2(saved, STDERR_FILENO) >= 0);
+    close(saved);
+    std::rewind(log);
+    char line[1024];
+    while (std::fgets(line, sizeof line, log))
+      if (!std::strncmp(line, "[schedule] ", 11)) result += line;
+    std::fclose(log);
+    return result;
+  };
+  const std::string reference = transcript(solve_policy);
+  assert(reference.find("[schedule] decline rule=BVE conflicts=0 meter=0 limit=1\n") !=
+         std::string::npos);
+  assert(transcript(solve_c) == reference && unported.empty());
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
   const bool extended = argc > 1 && !std::strcmp(argv[1], "--extended");
   const bool adaptive = argc > 1 && !std::strcmp(argv[argc - 1], "--adaptive");
   const std::string scratch = scratch_dir();
+  if (!extended) check_discovery_decline(scratch, adaptive);
   int mismatches = 0, matched = 0;
   double policy_seconds = 0, c_seconds = 0;
   const auto timed = [&](double &seconds, const Fixture &fixture, const Solver &solve) {
