@@ -141,8 +141,11 @@ Rephase. Root discovery, retained algebraic and graph work, factoring
 (including FX) and conflict-clause extended resolution have their own
 legal boundaries. The controller can give time back to CDCL. With deferred
 algebraic reasons, both strategies allow decisions and propagation while
-an explanation is pending. They materialize it before conflict analysis,
-model acceptance or interruption.
+an explanation is pending. They require it before conflict analysis or
+model acceptance. On a stop, they attempt to deliver it. If the stop
+also interrupts delivery, they return UNKNOWN and leave the explanation
+with the session. Clear the interrupt before retrying the required
+`TACTIX_AFFINE_MATRIX_MATERIALIZE_REASONS` operation.
 
 To use the controller in a strategy, zero-initialize one `tactix_schedule`
 per solver. Set `adaptive` to 1 for feedback. At each decision point, do
