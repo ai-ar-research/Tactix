@@ -59,7 +59,7 @@ tactix_schedule history(tactix_schedule_arm arm, bool changed = false, unsigned 
 
 TEST(cost_immediate_and_subsequent_value) {
   for (const auto arm : {TACTIX_SCHED_WALK, TACTIX_SCHED_AFFINE, TACTIX_SCHED_GRAPH,
-                         TACTIX_SCHED_FACTOR, TACTIX_SCHED_PROBE, TACTIX_SCHED_ELIMINATE}) {
+                         TACTIX_SCHED_PROBE, TACTIX_SCHED_ELIMINATE}) {
     auto s = history(arm), useful = history(arm, true), faster = history(arm, false, 250);
     assert(tactix_schedule_budget(&s, arm, 100, 30).grant == 50);
     assert(tactix_schedule_budget(&s, arm, 0, 30).grant == 0);
@@ -78,7 +78,7 @@ TEST(one_observation_per_search_interval) {
   tactix_schedule s{};
   s.adaptive = 1;
   tactix_schedule_settle(&s, {});
-  const auto arm = TACTIX_SCHED_FACTOR;
+  const auto arm = TACTIX_SCHED_WALK;
   auto run = [&](unsigned conflict, bool productive, uint64_t grant = 100) {
     tactix_schedule_sample before{};
     before.search = {conflict, 10 * conflict, 0, 0, 0};
@@ -157,8 +157,10 @@ TEST(timing_and_atomicity) {
 TEST(independent_shared_meters_and_renewals) {
   auto s = history(TACTIX_SCHED_FACTOR);
   const tactix_schedule_progress p = {30, 300, 0, 0, 0};
+  assert(!s.accounts[TACTIX_SCHED_FACTOR].saving);
+  assert(tactix_schedule_budget(&s, TACTIX_SCHED_FACTOR, 120, 30).grant == 120);
   const auto plain = tactix_schedule_factor(&s, p, 120, false);
-  assert(plain.factor.grant == 60 && plain.fx.arm == TACTIX_SCHED_SEARCH);
+  assert(plain.factor.grant == 120 && plain.fx.arm == TACTIX_SCHED_SEARCH);
   const auto resumed = tactix_schedule_factor(&s, {}, 120, true);
   assert(resumed.factor.grant == 120 && resumed.fx.arm == TACTIX_SCHED_FX);
   assert(tactix_schedule_factor(&s, {}, 120, false).fx.arm == TACTIX_SCHED_SEARCH);

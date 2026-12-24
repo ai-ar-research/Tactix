@@ -313,9 +313,8 @@ uint64_t tactix_schedule_rule(tactix_schedule *s, tactix_schedule_arm phase,
 
 tactix_schedule_dose tactix_schedule_factor(tactix_schedule *s, tactix_schedule_progress p,
                                            uint64_t remaining, int offer_fx) {
-  // Once the owner has admitted an FX opportunity, both discovery and
-  // atomic continuations rely on the native Factor ceiling. An ordinary
-  // Factor decision cannot reduce that ceiling, or vice versa.
+  // An unfinished scan leaves unpopped seeds marked for the next pass.
+  // Keep that frontier and the shared FX continuation ceiling intact.
   tactix_schedule_dose dose{{TACTIX_SCHED_FACTOR, remaining, remaining}, {TACTIX_SCHED_SEARCH, 0, 0}};
   // An existing FX publication can enable a dose before the first conflict.
   // The owner guards first-witness discovery, including the startup exclusion.
@@ -323,13 +322,12 @@ tactix_schedule_dose tactix_schedule_factor(tactix_schedule *s, tactix_schedule_
   const auto factor = TACTIX_SCHED_FACTOR, fx = TACTIX_SCHED_FX;
   const auto selected = tactix_schedule_select(s, TACTIX_OFFER(factor) |
       (offer_fx ? TACTIX_OFFER(fx) : 0), p);
-  if (offer_fx) {
-    if (selected == fx)
-      dose.fx = tactix_schedule_budget(s, fx, 1, p.conflicts);
-    if (s->trace)
-      std::fprintf(stderr, "[schedule] budget arm=Factor conflicts=%" PRIu64
-          " native=%" PRIu64 " grant=%" PRIu64 " shared=1\n", p.conflicts, remaining, remaining);
-  } else dose.factor = tactix_schedule_budget(s, factor, remaining, p.conflicts);
+  if (selected == fx)
+    dose.fx = tactix_schedule_budget(s, fx, 1, p.conflicts);
+  if (s->trace)
+    std::fprintf(stderr, "[schedule] budget arm=Factor conflicts=%" PRIu64
+        " native=%" PRIu64 " grant=%" PRIu64 "%s\n", p.conflicts, remaining, remaining,
+        offer_fx ? " shared=1" : "");
   return dose;
 }
 
@@ -358,8 +356,8 @@ void tactix_schedule_complete(tactix_schedule *s, tactix_schedule_choice choice,
   }
   const bool changed = after.results != before.results || (arm != TACTIX_SCHED_FX &&
       (after.edits != before.edits || after.roots != before.roots));
-  const bool binding = (arm != TACTIX_SCHED_WALK && arm != TACTIX_SCHED_FACTOR) ||
-                       (choice.native && units >= choice.native);
+  const bool reclaimable = arm != TACTIX_SCHED_FACTOR &&
+      (arm != TACTIX_SCHED_WALK || (choice.native && units >= choice.native));
   auto &a = s->accounts[arm];
   // Fixpoint rounds with no intervening search share one observation.
   // An empty tail cannot erase a publication or establish a second miss.
@@ -374,7 +372,7 @@ void tactix_schedule_complete(tactix_schedule *s, tactix_schedule_choice choice,
     ++a.runs;
     a.observed_cost = add(a.observed_cost, cost);
     a.observed_search = add(a.observed_search, delta(before.search.ticks, a.last_tick));
-    const uint64_t idle = changed || !binding ? 0 : cost;
+    const uint64_t idle = changed || !reclaimable ? 0 : cost;
     a.saving = std::min(first ? a.idle : a.saving, idle);
     a.idle = first ? idle : std::min(a.idle, idle);
   } else a.idle = 0;
