@@ -23,12 +23,12 @@ namespace {
 
 // Factor work currency (kissat factor.c:274, kissat_cache_lines): 1 + one tick
 // per 128 bytes, i.e. 1 + (4·words)/128 (parity-ledger §13).
-inline uint64_t factor_cache_lines(uint64_t watches) {
-  return watches ? (watches + 31) >> 5 : 0;
+inline uint64_t factor_watch_charge(uint64_t watches) {
+  return 1 + ((watches + 31) >> 5);
 }
 
 inline void charge_factor_watch_scan(Kernel &k, uint64_t watches) {
-  k.stats.factor_ticks += 1 + factor_cache_lines(watches);
+  k.stats.factor_ticks += factor_watch_charge(watches);
 }
 
 // After the null-stack dense entry, pre-existing slices are binary-only: walk
@@ -914,8 +914,13 @@ static ApplyResult factor_apply_seeded(Kernel &k, Lit forced_seed) {
   // new clause with that polarity (`flags->factor`). Scalars come from
   // `Kernel::factor_selection` when attached. Watch sizes ≤ 2^24 keep the
   // double round-trip exact (`docs/design/s2a-factor-matcher-design.md`).
-  if (fm)
+  if (fm) {
     fm->begin_sweep(k);
+    fm->discarded_ticks = fm->discarded_columns = 0;
+  }
+  const uint64_t preview = fm && forced_seed == INVALID_LIT && kernel_has_work_budget(k)
+      ? fm->preview_grant : 0;
+  uint64_t credit = preview;
   // Kissat scores dense Factor lists: one entry per binary partner plus one per
   // candidate large clause.
   const auto reference_score_of = [&](Lit l) -> uint32_t {
@@ -927,11 +932,11 @@ static ApplyResult factor_apply_seeded(Kernel &k, Lit forced_seed) {
   // Kissat's match scan: exactly one factor literal, the first least-watched
   // remainder literal; INVALID_LIT rejects.
   const auto grid_clause_scan_literal = [&](Ref current_ref,
-                                            const Clause *&current) -> Lit {
+                                            const Clause *&current, uint64_t &meter) -> Lit {
     if (current_ref == INVALID_REF)
       return INVALID_LIT;
     current = clause_at(k.arena, current_ref);
-    k.stats.factor_ticks++;
+    ++meter;
     Lit scan = INVALID_LIT;
     uint32_t scan_size = 0;
     uint32_t factors_in_clause = 0;
@@ -949,7 +954,7 @@ static ApplyResult factor_apply_seeded(Kernel &k, Lit forced_seed) {
     if (factors_in_clause != 1 || scan == INVALID_LIT ||
         scan >= fidx.order.size())
       return INVALID_LIT;
-    charge_factor_watch_scan(k, reference_score_of(scan));
+    meter += factor_watch_charge(scan_size);
     return scan;
   };
   const auto score_of = [&](Lit l) -> uint32_t {
@@ -975,6 +980,43 @@ static ApplyResult factor_apply_seeded(Kernel &k, Lit forced_seed) {
     if (!kernel_has_work_budget(k)) return UINT64_MAX;
     const uint64_t spent = k.stats.factor_ticks - tick_start;
     return spent < k.work_budget ? k.work_budget - spent : 0;
+  };
+  // An overrun discards the entire count before candidate selection.
+  // Predict only the stopping column. Reservations and quotient marks
+  // affect matches, but neither the dense degree nor the charge.
+  const auto growth_cutoff = [&]() -> size_t {
+    if (credit <= R.size() || remaining_work() / R.size() >= fm->preview_price)
+      return 0;
+    --credit;
+    uint64_t projected = k.stats.factor_ticks;
+    for (size_t i = 0; i < R.size(); ++i) {
+      const auto id = R[i];
+      const auto width = pool.size_of(id);
+      const auto reads = factor_watch_charge(width);
+      if (reads > credit) break;
+      credit -= reads;
+      if (width == 1) {
+        const Lit q = pool.lit0(id);
+        if (q >= static_cast<Lit>(2 * k.nvars)) continue;
+        projected += factor_watch_charge(reference_score_of(q));
+      } else {
+        const Clause *current = nullptr;
+        const Lit scan = grid_clause_scan_literal(grid_refs.back()[i], current, projected);
+        if (scan == INVALID_LIT) continue;
+        // The dense stream contains every live binary and large entry.
+        // Only other large clauses pay the per-occurrence tick.
+        const auto degree = reference_score_of(scan);
+        const auto binaries = k.watches.binary_size(scan);
+        if (degree <= binaries) return 0;
+        projected += degree - binaries - 1;
+      }
+      if (kernel_work_budget_exceeded(k, projected - tick_start)) {
+        k.stats.factor_skipped_ticks += projected - k.stats.factor_ticks;
+        k.stats.factor_ticks = projected;
+        return i + 1;
+      }
+    }
+    return 0;
   };
   const uint64_t minimum_fx_reduction = fx_enabled || seek_first_fx
       ? uint64_t(k.factor_fx_options.minimum_reduction) +
@@ -1155,10 +1197,12 @@ static ApplyResult factor_apply_seeded(Kernel &k, Lit forced_seed) {
         cofactor[candidate]++;
         return true;
       };
+      const uint64_t step_start = k.stats.factor_ticks;
       charge_factor_watch_scan(k, R.size());
-      bool next_factor_budget_hit = false;
       clear_marks(reserved_marked, Clause::FACTOR_RESERVED);
-      for (size_t column = 0; column < R.size(); column++) {
+      size_t stopped = growth_cutoff();
+      const auto columns = stopped ? 0 : R.size();
+      for (size_t column = 0; column < columns; column++) {
         const uint32_t rid = R[column];
         const uint32_t rn = pool.size_of(rid);
         const Lit *remainder = pool.lits_of(rid);
@@ -1179,7 +1223,7 @@ static ApplyResult factor_apply_seeded(Kernel &k, Lit forced_seed) {
             }
           });
           if (over_budget()) {
-            next_factor_budget_hit = true;
+            stopped = column + 1;
             break;
           }
           continue;
@@ -1187,7 +1231,7 @@ static ApplyResult factor_apply_seeded(Kernel &k, Lit forced_seed) {
 
         const Ref current_ref = grid_refs.back()[column];
         const Clause *current = nullptr;
-        const Lit scan = grid_clause_scan_literal(current_ref, current);
+        const Lit scan = grid_clause_scan_literal(current_ref, current, k.stats.factor_ticks);
         if (scan == INVALID_LIT)
           continue;
         clear_nounted();
@@ -1236,12 +1280,16 @@ static ApplyResult factor_apply_seeded(Kernel &k, Lit forced_seed) {
           }
         }
         if (over_budget()) {
-          next_factor_budget_hit = true;
+          stopped = column + 1;
           break;
         }
       }
 
-      if (next_factor_budget_hit) {
+      if (stopped) {
+        if (fm) {
+          fm->discarded_ticks = k.stats.factor_ticks - step_start;
+          fm->discarded_columns = stopped;
+        }
 #ifdef TACTIX_ENABLE_EVENT_TRACE
         diagnostic_next_ticks += k.stats.factor_ticks - diagnostic_next_before;
 #endif
@@ -1331,7 +1379,7 @@ static ApplyResult factor_apply_seeded(Kernel &k, Lit forced_seed) {
           // clauses keep identity.
           const Ref current_ref = grid_refs.back()[column];
           const Clause *current = nullptr;
-          const Lit scan = grid_clause_scan_literal(current_ref, current);
+          const Lit scan = grid_clause_scan_literal(current_ref, current, k.stats.factor_ticks);
           if (scan == INVALID_LIT)
             continue;
           const Lit *expected = pool.lits_of(rid);
@@ -1573,6 +1621,7 @@ static ApplyResult factor_apply_seeded(Kernel &k, Lit forced_seed) {
   // A budget cut needs no tail repair: unpopped literal bits remain set in
   // `factor_marks`, exactly as Kissat leaves them for the next occasion.
 
+  k.stats.factor_preview_ticks += preview - credit;
   if (fm)
     fm->end_sweep();
 

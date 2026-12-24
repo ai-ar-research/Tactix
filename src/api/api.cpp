@@ -3319,10 +3319,13 @@ int default_factor_dose(tactix_solver *s, uint64_t operation) {
   switch (operation) {
   case TACTIX_FACTOR_DOSE_BEGIN:
   case TACTIX_FACTOR_DOSE_BEGIN_DELAYED:
+  case TACTIX_FACTOR_DOSE_BEGIN | TACTIX_FACTOR_DOSE_PREVIEW:
+  case TACTIX_FACTOR_DOSE_BEGIN_DELAYED | TACTIX_FACTOR_DOSE_PREVIEW:
     if (dose) return -1;
     dose = std::make_unique<DefaultFactorDose>(
         k, s->phase_factor_selection, configured.fx,
-        operation == TACTIX_FACTOR_DOSE_BEGIN_DELAYED);
+        (operation & TACTIX_FACTOR_DOSE_BEGIN_DELAYED) != 0,
+        (operation & TACTIX_FACTOR_DOSE_PREVIEW) != 0);
     return dose->consumed_delay();
   case TACTIX_FACTOR_DOSE_RESUME:
   case TACTIX_FACTOR_DOSE_FINISH: {

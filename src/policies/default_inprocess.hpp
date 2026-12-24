@@ -34,6 +34,12 @@ public:
   // A native FX occasion may resume several atomic publications. Match the
   // reference's delayed activation: only its original variables are selectors.
   Var selector_limit = INVALID_VAR;
+  bool preview = false;
+  void begin_sweep(const Kernel &) override {
+    const auto plan = tactix_schedule_growth(preview, discarded_ticks, discarded_columns);
+    preview_grant = plan.grant;
+    preview_price = plan.per_column;
+  }
   double seed_score(const Kernel &, Lit seed, double reference_score) override {
     return var_of(seed) < selector_limit ? reference_score : 0;
   }
@@ -54,7 +60,7 @@ public:
 class DefaultFactorDose {
 public:
   DefaultFactorDose(Kernel &, DefaultFactorMatch &, bool configured_fx,
-                    bool delayed);
+                    bool delayed, bool preview = false);
   ~DefaultFactorDose();
   DefaultFactorDose(const DefaultFactorDose &) = delete;
   DefaultFactorDose &operator=(const DefaultFactorDose &) = delete;
@@ -70,7 +76,7 @@ private:
   Kernel &kernel_;
   DefaultFactorMatch &selection_;
   Var selectors_, previous_selector_limit_;
-  bool previous_allowed_, previous_probe_;
+  bool previous_allowed_, previous_probe_, previous_preview_;
   FactorContinuation *previous_continuation_;
   uint64_t factor_ticks_, discovery_ticks_, publications_;
   bool seeking_, running_, consumed_delay_;

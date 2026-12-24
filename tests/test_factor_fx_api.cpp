@@ -64,6 +64,42 @@ TEST(fx_profile_public_round_trip) {
   tactix_release(solver);
 }
 
+TEST(public_preview_is_scoped_to_one_pass) {
+  auto *s = tactix_init();
+  assert(!tactix_set_default_option(s, "TACTIX_FACTOR_FX", "0"));
+  for (int a : {1, 2})
+    for (int b : {3, 4, 5})
+      for (int lit : {a, b, 0}) tactix_add(s, lit);
+  const auto dose = [&](int op) {
+    return tactix_support(s, TACTIX_SUPPORT_DEFAULT_FACTOR_DOSE, op);
+  };
+  const int begin = TACTIX_FACTOR_DOSE_BEGIN | TACTIX_FACTOR_DOSE_PREVIEW;
+  assert(dose(begin) == -1);
+  assert(!tactix_support(s, TACTIX_SUPPORT_ROOT_PREPARATION, 0));
+  assert(!tactix_support(s, TACTIX_SUPPORT_ENTER_INPROCESS_PHASE, 0));
+  assert(!tactix_support(s, TACTIX_SUPPORT_OPEN_OCCURRENCE_SESSION, 0));
+  auto &k = api_detail::kernel_for_fixed_testing(s);
+  assert(!dose(TACTIX_FACTOR_DOSE_CONFIGURE));
+  assert(dose(TACTIX_FACTOR_DOSE_PREVIEW) == -1);
+  assert(!dose(begin));
+  assert(dose(begin) == -1);
+  auto &match = static_cast<DefaultFactorMatch &>(*k.factor_selection);
+  assert(match.preview && !k.factor_fx);
+  match.discarded_ticks = 100;
+  match.discarded_columns = 1;
+  k.work_budget = 18;
+  assert(tactix_apply(s, tactix_rule_id("Factor")) == 0);
+  k.work_budget = 0;
+  assert(k.stats.factor_skipped_ticks && k.stats.factor_preview_ticks);
+  assert(dose(TACTIX_FACTOR_DOSE_FINISH | TACTIX_FACTOR_DOSE_PREVIEW) == -1);
+  assert(!dose(TACTIX_FACTOR_DOSE_FINISH));
+  assert(!match.preview && !k.factor_fx);
+  assert(!dose(TACTIX_FACTOR_DOSE_BEGIN_DELAYED | TACTIX_FACTOR_DOSE_PREVIEW));
+  assert(!tactix_support(s, TACTIX_SUPPORT_LEAVE_INPROCESS_PHASE, 0));
+  assert(!match.preview && !k.factor_selection);
+  tactix_release(s);
+}
+
 TEST(public_factor_applies_configured_fx) {
   auto *solver = tactix_init();
   for (int context = 4; context <= 9; ++context) {

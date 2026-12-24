@@ -552,8 +552,10 @@ static int run_factor_dose(strategy *t, slot_entry *e, uint64_t limit) {
   const tactix_schedule_dose plan = tactix_schedule_factor(&t->schedule, ds_progress(t),
                                                            limit - meter(t, e), available);
   limit = meter(t, e) + plan.factor.grant;
-  const int started = t->set.factor_fx && factor_dose_control(t,
-      plan.fx.arm == TACTIX_SCHED_FX ? TACTIX_FACTOR_DOSE_BEGIN : TACTIX_FACTOR_DOSE_BEGIN_DELAYED);
+  const int scoped = t->set.factor_fx || plan.preview;
+  const int started = scoped && factor_dose_control(t,
+      (plan.fx.arm == TACTIX_SCHED_FX ? TACTIX_FACTOR_DOSE_BEGIN : TACTIX_FACTOR_DOSE_BEGIN_DELAYED) |
+      (plan.preview ? TACTIX_FACTOR_DOSE_PREVIEW : 0));
   if (started && e->delay_count) --e->delay_count;
   int code = run_budgeted_batch(t, e, limit, 1);
   while (t->set.factor_fx && code == OK && meter(t, e) < limit &&
@@ -567,7 +569,7 @@ static int run_factor_dose(strategy *t, slot_entry *e, uint64_t limit) {
     if (next == UNSAT) code = UNSAT;
     if (next != OK || meter(t, e) <= spent) break;
   }
-  const int productivity = t->set.factor_fx ? factor_dose_control(t, TACTIX_FACTOR_DOSE_FINISH) : 0;
+  const int productivity = scoped ? factor_dose_control(t, TACTIX_FACTOR_DOSE_FINISH) : 0;
   if (*t->conflicts) {
     tactix_schedule_complete(&t->schedule, plan.fx, before, ds_sample(t, TACTIX_SCHED_FX));
     tactix_schedule_complete(&t->schedule, plan.factor, factor, ds_sample(t, TACTIX_SCHED_FACTOR));

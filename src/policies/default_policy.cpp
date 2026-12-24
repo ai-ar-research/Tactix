@@ -6012,16 +6012,18 @@ bool DefaultFactorMatch::accept_first_fx(const Kernel &k, const FxPlan &plan,
 }
 
 DefaultFactorDose::DefaultFactorDose(Kernel &k, DefaultFactorMatch &selection,
-                                     bool configured_fx, bool delayed)
+                                     bool configured_fx, bool delayed, bool preview)
     : kernel_(k), selection_(selection), selectors_(k.nvars),
       previous_selector_limit_(selection.selector_limit),
       previous_allowed_(selection.fx_allowed), previous_probe_(selection.seek_first_fx),
+      previous_preview_(selection.preview),
       previous_continuation_(selection.continuation), factor_ticks_(k.stats.factor_ticks),
       discovery_ticks_(selection.fx_discovery_ticks), publications_(k.stats.factor_fx_publications),
       seeking_(previous_allowed_ && !delayed && !k.factor_fx && configured_fx &&
                fx_probe_open(k, selection)),
       running_(previous_allowed_ && !delayed && (k.factor_fx || seeking_)),
       consumed_delay_(k.factor_fx && delayed) {
+  selection_.preview = preview;
   if (running_) selection_.continuation = &continuation_.emplace(selectors_);
   if (consumed_delay_) selection_.fx_allowed = false;
   if (seeking_) selection_.seek_first_fx = true;
@@ -6029,6 +6031,7 @@ DefaultFactorDose::DefaultFactorDose(Kernel &k, DefaultFactorMatch &selection,
 }
 
 DefaultFactorDose::~DefaultFactorDose() {
+  selection_.preview = previous_preview_;
   selection_.fx_allowed = previous_allowed_;
   selection_.seek_first_fx = previous_probe_;
   selection_.selector_limit = previous_selector_limit_;
@@ -6352,7 +6355,7 @@ DefaultInprocessScheduler::run_batch_entry(Kernel &k, SlotEntry &e, const RuleVT
                                              limit - e.meter(k), available);
     const auto ceiling = e.meter(k) + plan.factor.grant;
     DefaultFactorDose dose(k, default_factor_match_, config().factor_parameters.fx,
-                           plan.fx.arm != TACTIX_SCHED_FX);
+                           plan.fx.arm != TACTIX_SCHED_FX, plan.preview);
     if (dose.consumed_delay() && e.delay_count) --e.delay_count;
     ar = run_budgeted_batch(k, e, r, ceiling, true, ctx.completion);
     if (dose.should_enable_fx()) {

@@ -88,13 +88,31 @@ void tactix_schedule_slot(const tactix_schedule *, const char *rule, uint64_t co
                           uint64_t meter, uint64_t limit, int admitted, unsigned *exhausted);
 
 /* A dose is offered after the ordinary budget, material and delay guards.
- * FX uses the owner's shared meter. It can be withheld as a unit, never
- * by shrinking the budget of another technique. */
+ * FX uses the owner's shared meter. Discovery and atomic continuations
+ * keep the same ceiling as the ordinary candidate queue. */
 typedef struct {
   tactix_schedule_choice factor, fx;
+  int preview;
 } tactix_schedule_dose;
 tactix_schedule_dose tactix_schedule_factor(tactix_schedule *, tactix_schedule_progress,
                                            uint64_t remaining, int offer_fx);
+
+/* At each sweep the last abandoned growth step can fund a read-only
+ * estimate. Price a column by the last observed mean, rounded up. */
+typedef struct {
+  uint64_t grant, per_column;
+} tactix_schedule_forecast;
+
+static inline tactix_schedule_forecast tactix_schedule_growth(
+    int enabled, uint64_t discarded, uint64_t columns) {
+  tactix_schedule_forecast plan = {0, 0};
+  if (enabled && discarded && columns) {
+    plan.grant = discarded;
+    plan.per_column = 1 + (discarded - 1) / columns;
+  }
+  return plan;
+}
+
 void tactix_schedule_resume(tactix_schedule *, tactix_schedule_progress, uint64_t keep);
 void tactix_schedule_report(const tactix_schedule *);
 

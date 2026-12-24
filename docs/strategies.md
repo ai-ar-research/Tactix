@@ -156,9 +156,10 @@ the following.
    `tactix_schedule_select`. Resume search on `TACTIX_SCHED_SEARCH`.
 2. At execution, use `tactix_schedule_budget` to turn the native effort
    into a grant in the action's own units. Use `tactix_schedule_factor`
-   for the shared Factor and FX ceiling. Renew a structural discovery
-   window with `tactix_schedule_renew` on progress. Keep atomic operations
-   intact, including any required propagation.
+   for the shared Factor and FX ceiling and `tactix_schedule_er` for
+   a conflict-clause batch. Renew a structural discovery window with
+   `tactix_schedule_renew` on progress. Keep atomic operations intact,
+   including any required propagation.
 3. For a completed repeatable action, give `tactix_schedule_complete`
    the choice and the before and after samples. Keep interrupted work
    with its owner. Call `tactix_schedule_settle` at search boundaries.
@@ -172,6 +173,25 @@ conflict with earlier search in the same mode. Actions run together share
 the following search interval. After an isolated trial, the controller
 restores the native allowance for the rest of the solve if the extra
 search cost exceeds the predicted saving.
+
+Exhausting a Factor allowance can leave unvisited seeds marked for the
+next pass. A pass with no publication can still advance that queue.
+The controller preserves the ordinary ceiling and decides separately
+whether to admit FX. For a dose with `preview` set, add
+`TACTIX_FACTOR_DOSE_PREVIEW` to the begin operation. An abandoned
+growth step funds a read-only estimate in the next sweep. Its mean
+cost per column determines when to try. The executor skips matching
+only if the exact watch degrees prove the count would be discarded
+before candidate selection. The same logical charge still protects
+the seed queue, FX and any earlier profitable prefix. The planner
+prices executed work, including unsuccessful estimates.
+
+An ER batch uses one grant for its entire census.
+When the ER plan sets `smaller_row`, pass
+`TACTIX_CONFLICT_ER_SMALLER_ROW` to `TACTIX_SUPPORT_CONFLICT_ER_BATCH`.
+The executor then bounds lookups by the smaller live row for each pair.
+It checks literal equality on every possible match and publishes the
+surviving pairs in the same order in both directions.
 
 The state contains values only. To compare two choices, copy the controller
 and use the same progress, offers and native allowances. Selection and

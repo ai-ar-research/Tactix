@@ -2195,6 +2195,9 @@ int tactix_affine_inputs_consume(tactix *, tactix_affine_inputs *);
 #define TACTIX_FACTOR_DOSE_BEGIN_DELAYED 2
 #define TACTIX_FACTOR_DOSE_RESUME 3
 #define TACTIX_FACTOR_DOSE_FINISH 4
+/* Combine with BEGIN or BEGIN_DELAYED to fund growth previews from
+ * the preceding sweep's unfinished work. */
+#define TACTIX_FACTOR_DOSE_PREVIEW 8
 #define TACTIX_FACTOR_DOSE_UNPRODUCTIVE 1
 #define TACTIX_FACTOR_DOSE_PRODUCTIVE 2
 /* Conflict-ER actions for a caller-owned default schedule. The scope actions

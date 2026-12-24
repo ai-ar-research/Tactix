@@ -730,6 +730,9 @@ int main(int argc, char **argv) {
                                  {s.factor_ticks, "ticks"}});
     stat_line("c factor-rem  ", {{s.factor_remainders_materialized, "materialized"},
                                  {s.factor_remainders_reused, "reused"}});
+    if (s.factor_preview_ticks)
+      stat_line("c factor-plan ", {{s.factor_preview_ticks, "preview ticks"},
+                                   {s.factor_skipped_ticks, "skipped ticks"}});
     stat_line("c factor-bnd  ",
               {{s.factor_rejected_by_bound, "grids rejected by the coupled bound"}});
     stat_line("c factor-dem  ", {{s.factor_demotions, "demotions"},

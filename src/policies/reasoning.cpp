@@ -42,7 +42,9 @@ tactix_schedule_sample reasoning_sample(const Kernel &k, tactix_schedule_arm arm
   x.roots = s.root_assignments;
   const Wide arena = k.arena.size(), variables = k.nvars;
   Wide variable = 0, setup = 0;
-  const Wide factor = 273070 * Wide{s.factor_ticks} + 18242931 * Wide{s.factor_large_remainders};
+  // Grants and continuations use logical work. Price only the scans executed.
+  const auto actual = s.factor_ticks - s.factor_skipped_ticks + s.factor_preview_ticks;
+  const Wide factor = 273070 * Wide{actual} + 18242931 * Wide{s.factor_large_remainders};
   switch (arm) {
   case TACTIX_SCHED_PROBE:
     setup = 2543714 * arena;
@@ -73,7 +75,7 @@ tactix_schedule_sample reasoning_sample(const Kernel &k, tactix_schedule_arm arm
     variable = 48943 * Wide{x.work};
     break;
   case TACTIX_SCHED_FACTOR:
-    x.work = s.factor_ticks;
+    x.work = actual;
     x.results = s.factorings;
     variable = factor;
     break;
@@ -315,7 +317,8 @@ tactix_schedule_dose tactix_schedule_factor(tactix_schedule *s, tactix_schedule_
                                            uint64_t remaining, int offer_fx) {
   // An unfinished scan leaves unpopped seeds marked for the next pass.
   // Keep that frontier and the shared FX continuation ceiling intact.
-  tactix_schedule_dose dose{{TACTIX_SCHED_FACTOR, remaining, remaining}, {TACTIX_SCHED_SEARCH, 0, 0}};
+  tactix_schedule_dose dose{{TACTIX_SCHED_FACTOR, remaining, remaining},
+                            {TACTIX_SCHED_SEARCH, 0, 0}, s->adaptive && p.conflicts && remaining};
   // An existing FX publication can enable a dose before the first conflict.
   // The owner guards first-witness discovery, including the startup exclusion.
   if (!p.conflicts && !offer_fx) return dose;

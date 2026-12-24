@@ -161,6 +161,16 @@ TEST(independent_shared_meters_and_renewals) {
   assert(tactix_schedule_budget(&s, TACTIX_SCHED_FACTOR, 120, 30).grant == 120);
   const auto plain = tactix_schedule_factor(&s, p, 120, false);
   assert(plain.factor.grant == 120 && plain.fx.arm == TACTIX_SCHED_SEARCH);
+  assert(plain.preview);
+  tactix_schedule replay{};
+  assert(!tactix_schedule_factor(&replay, p, 120, false).preview);
+  assert(!tactix_schedule_factor(&s, {}, 120, false).preview);
+  assert(!tactix_schedule_factor(&s, p, 0, true).preview);
+  assert(!tactix_schedule_growth(0, 9, 2).grant);
+  assert(!tactix_schedule_growth(1, 9, 0).grant);
+  assert(!tactix_schedule_growth(1, 0, 2).grant);
+  const auto price = tactix_schedule_growth(1, UINT64_MAX, 2);
+  assert(price.grant == UINT64_MAX && price.per_column == UINT64_MAX / 2 + 1);
   const auto resumed = tactix_schedule_factor(&s, {}, 120, true);
   assert(resumed.factor.grant == 120 && resumed.fx.arm == TACTIX_SCHED_FX);
   assert(tactix_schedule_factor(&s, {}, 120, false).fx.arm == TACTIX_SCHED_SEARCH);
