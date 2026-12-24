@@ -137,10 +137,14 @@ TEST(timing_and_atomicity) {
   a.share = 500;
   a.price = 100;
   a.saving = 50;
-  const unsigned er = TACTIX_OFFER(TACTIX_SCHED_ER);
-  assert(tactix_schedule_select(&s, er, {}) == TACTIX_SCHED_ER);
-  assert(tactix_schedule_select(&s, er, {}) == TACTIX_SCHED_SEARCH);
-  assert(tactix_schedule_select(&s, er, {}) == TACTIX_SCHED_ER);
+  tactix_schedule replay{};
+  const auto native = tactix_schedule_er(&replay, {});
+  assert(native.batch.grant == 1 && !native.smaller_row);
+  const auto admitted = tactix_schedule_er(&s, {});
+  assert(admitted.batch.arm == TACTIX_SCHED_ER && admitted.smaller_row);
+  const auto paused = tactix_schedule_er(&s, {});
+  assert(!paused.batch.grant && !paused.smaller_row);
+  assert(tactix_schedule_er(&s, {}).batch.grant == 1);
   assert(tactix_schedule_rule(&s, TACTIX_SCHED_ELIMINATE, "BVE", 120, 30, 2) == 120);
   assert(tactix_schedule_budget(&s, TACTIX_SCHED_COUNT, 87, 0).grant == 0);
   s.accounts[TACTIX_SCHED_AFFINE_STEP] = a;

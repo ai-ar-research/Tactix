@@ -2208,6 +2208,9 @@ int tactix_affine_inputs_consume(tactix *, tactix_affine_inputs *);
 #define TACTIX_SUPPORT_CONFLICT_ER_BATCH 38
 #define TACTIX_CONFLICT_ER_CONSUME_NOMINATIONS 1
 #define TACTIX_CONFLICT_ER_BEFORE_ELIMINATION 2
+/* Bound lookups by the smaller live row of each nominated pair.
+ * Both directions publish the same ordered sources. */
+#define TACTIX_CONFLICT_ER_SMALLER_ROW 4
 /* PUBLISH_ROOTS: argument = trail position: publish the root assignments from
  * there to H, as NATIVE publication does after an application (for supports
  * such as FORWARD_CLOSURE that leave it to the caller). Idempotent. Returns 0,

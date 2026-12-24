@@ -9,7 +9,6 @@
 #include <algorithm>
 #include <climits>
 #include <map>
-#include <unordered_map>
 
 namespace tactix {
 namespace {
@@ -142,7 +141,28 @@ bool learned_pair_fits(const Kernel &k, size_t tail_size) {
              clause_words(3) < INVALID_REF;
 }
 
-using LearnedRows = std::unordered_map<Lit, std::map<std::vector<Lit>, ConflictEr::LearnedOrigin>>;
+struct LearnedRow {
+  Lit head;
+  std::map<std::vector<Lit>, ConflictEr::LearnedOrigin> tails;
+};
+
+// Observation and rewriting leave this literal scratch empty. Borrow it
+// for one census and restore it before any publication or interrupted exit.
+struct LearnedIndex {
+  std::vector<uint32_t> &slots;
+  std::vector<LearnedRow> &rows;
+
+  void nominate(Lit head) {
+    if (slots[head]) return;
+    rows.push_back({head, {}});
+    slots[head] = static_cast<uint32_t>(rows.size());
+  }
+
+  ~LearnedIndex() {
+    for (const auto &row : rows) slots[row.head] = 0;
+  }
+};
+
 struct IndexedLearnedPair {
   ConflictEr::LearnedPair sources;
   const std::vector<Lit> &tail; // Borrowed from the rows for this batch.
@@ -150,12 +170,15 @@ struct IndexedLearnedPair {
 using LearnedGroups = std::map<std::pair<Lit, Lit>, std::vector<IndexedLearnedPair>>;
 
 LearnedGroups complete_live_sources(Kernel &k, std::vector<std::pair<int, int>> &seeds,
-                                    LearnedRows &rows) {
+                                    std::vector<LearnedRow> &rows, bool smaller_row) {
   k.stats.conflict_er_batch_work += seeds.size();
   std::sort(seeds.begin(), seeds.end());
   seeds.erase(std::unique(seeds.begin(), seeds.end()), seeds.end());
 
   using Origin = ConflictEr::LearnedOrigin;
+  auto &slots = k.conflict_er->positions;
+  slots.resize(size_t{2} * k.nvars);
+  LearnedIndex index{slots, rows};
   std::vector<std::pair<Lit, Lit>> candidates;
   for (const auto &[first, second] : seeds) {
     const Lit left = kernel_internalize(k, first);
@@ -165,8 +188,8 @@ LearnedGroups complete_live_sources(Kernel &k, std::vector<std::pair<int, int>> 
         k.value(left) || k.value(right))
       continue;
     candidates.emplace_back(left, right);
-    rows.try_emplace(left);
-    rows.try_emplace(right);
+    index.nominate(left);
+    index.nominate(right);
   }
   if (candidates.empty())
     return {};
@@ -181,8 +204,8 @@ LearnedGroups complete_live_sources(Kernel &k, std::vector<std::pair<int, int>> 
       continue;
     ordered.clear();
     for (const Lit head : *clause) {
-      const auto row = rows.find(head);
-      if (row == rows.end())
+      const auto slot = slots[head];
+      if (!slot)
         continue;
       const Origin origin{ref, clause->id(), head};
       if (ordered.empty()) {
@@ -198,7 +221,7 @@ LearnedGroups complete_live_sources(Kernel &k, std::vector<std::pair<int, int>> 
         continue;
       tail.assign(ordered.begin(), position);
       tail.insert(tail.end(), next, ordered.end());
-      const auto [entry, inserted] = row->second.try_emplace(tail, origin);
+      const auto [entry, inserted] = rows[slot - 1].tails.try_emplace(tail, origin);
       if (!inserted) {
         const Clause *saved = clause_at(k.arena, entry->second.ref);
         if (clause->glue() < saved->glue() ||
@@ -210,12 +233,17 @@ LearnedGroups complete_live_sources(Kernel &k, std::vector<std::pair<int, int>> 
 
   LearnedGroups groups;
   for (const auto &[left, right] : candidates) {
-    const auto &other = rows.at(right);
-    for (const auto &[remainder, first] : rows.at(left)) {
+    const auto &a = rows[slots[left] - 1].tails;
+    const auto &b = rows[slots[right] - 1].tails;
+    const bool reverse = smaller_row && b.size() < a.size();
+    const auto &other = reverse ? a : b;
+    for (const auto &[remainder, first] : reverse ? b : a) {
       k.stats.conflict_er_batch_work += remainder.size() + 1;
       const auto second = other.find(remainder);
-      if (second != other.end())
-        groups[std::minmax(left, right)].push_back({{first, second->second}, remainder});
+      if (second == other.end()) continue;
+      const auto &one = reverse ? second->second : first;
+      const auto &two = reverse ? first : second->second;
+      groups[std::minmax(left, right)].push_back({{one, two}, remainder});
     }
   }
   return groups;
@@ -414,7 +442,7 @@ DeferredConflictErBatch::~DeferredConflictErBatch() {
     er_->learned_pair_heads.clear();
 }
 
-bool conflict_er_factor_learned_pairs(Kernel &k, bool consume_seeds) {
+bool conflict_er_factor_learned_pairs(Kernel &k, bool consume_seeds, bool smaller_row) {
   if (!k.conflict_er || k.level || k.dense || k.pending.valid || k.conflict_valid ||
       k.inconsistent || !k.large_watches_connected || k.probing.recording ||
       !kernel_propagation_fixpoint(k))
@@ -422,8 +450,8 @@ bool conflict_er_factor_learned_pairs(Kernel &k, bool consume_seeds) {
   auto &er = *k.conflict_er;
   if (er.learned_pair_heads.empty())
     return false;
-  LearnedRows rows;
-  const LearnedGroups groups = complete_live_sources(k, er.learned_pair_heads, rows);
+  std::vector<LearnedRow> rows;
+  const LearnedGroups groups = complete_live_sources(k, er.learned_pair_heads, rows, smaller_row);
   if (consume_seeds)
     er.learned_pair_heads.clear();
   er.previous_has_reference = false;

@@ -466,14 +466,14 @@ static void switch_mode(strategy *t) {
 int ds_scheduled_er(strategy *t, int consume) {
   const uint64_t initial = t->clocks[ELIMINATE].rounds ? 0 : TACTIX_CONFLICT_ER_BEFORE_ELIMINATION;
   if (!initial && !*t->er_definitions) return 1;
-  const tactix_schedule_arm arm = TACTIX_SCHED_ER;
-  if (tactix_schedule_select(&t->schedule, TACTIX_OFFER(arm), ds_progress(t)) != arm) return 0;
-  const tactix_schedule_choice choice = tactix_schedule_budget(&t->schedule, arm, 1, *t->conflicts);
-  const tactix_schedule_sample before = ds_sample(t, arm);
+  const tactix_schedule_intersection plan = tactix_schedule_er(&t->schedule, ds_progress(t));
+  if (!plan.batch.grant) return 0;
+  const tactix_schedule_sample before = ds_sample(t, plan.batch.arm);
   const int result = support(t, TACTIX_SUPPORT_CONFLICT_ER_BATCH,
-                             initial | (consume ? TACTIX_CONFLICT_ER_CONSUME_NOMINATIONS : 0));
+      initial | (consume ? TACTIX_CONFLICT_ER_CONSUME_NOMINATIONS : 0) |
+      (plan.smaller_row ? TACTIX_CONFLICT_ER_SMALLER_ROW : 0));
   if (result == 0 || result == 2)
-    tactix_schedule_complete(&t->schedule, choice, before, ds_sample(t, arm));
+    tactix_schedule_complete(&t->schedule, plan.batch, before, ds_sample(t, plan.batch.arm));
   return result;
 }
 

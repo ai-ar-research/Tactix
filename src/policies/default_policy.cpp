@@ -5253,13 +5253,11 @@ int DefaultPolicy::run_search(Kernel &k, SearchContext &c) {
 // restart opportunity consumes that deadline, not the nominations.
 static bool scheduled_er(Kernel &k, tactix_schedule &schedule, bool consume, bool initial) {
   if (!initial && !k.stats.conflict_er_definitions) return false;
-  const auto arm = TACTIX_SCHED_ER;
-  if (tactix_schedule_select(&schedule, TACTIX_OFFER(arm), search_progress(k)) != arm)
-    return true;
-  const auto choice = tactix_schedule_budget(&schedule, arm, 1, k.stats.conflicts);
-  const auto before = sample_if_enabled(schedule, k, arm);
-  if (!execution::conflict_er_factor_policy_batch(k, consume, initial)) return false;
-  tactix_schedule_complete(&schedule, choice, before, sample_if_enabled(schedule, k, arm));
+  const auto plan = tactix_schedule_er(&schedule, search_progress(k));
+  if (!plan.batch.grant) return true;
+  const auto before = sample_if_enabled(schedule, k, plan.batch.arm);
+  if (!execution::conflict_er_factor_policy_batch(k, consume, initial, plan.smaller_row)) return false;
+  tactix_schedule_complete(&schedule, plan.batch, before, sample_if_enabled(schedule, k, plan.batch.arm));
   return true;
 }
 

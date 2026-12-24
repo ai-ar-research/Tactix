@@ -103,6 +103,23 @@ void tactix_schedule_report(const tactix_schedule *);
 uint64_t tactix_schedule_renew(const tactix_schedule *, uint64_t hard, uint64_t window,
     uint64_t granted, uint64_t consumed, uint64_t units, int effective, int required);
 
+/* The census is indivisible. Its per-pair lookup budget can still be
+ * bounded by the smaller live row without dropping any matches. */
+typedef struct {
+  tactix_schedule_choice batch;
+  int smaller_row;
+} tactix_schedule_intersection;
+
+static inline tactix_schedule_intersection tactix_schedule_er(
+    tactix_schedule *s, tactix_schedule_progress p) {
+  tactix_schedule_intersection plan = {{TACTIX_SCHED_SEARCH, 0, 0}, 0};
+  if (tactix_schedule_select(s, TACTIX_OFFER(TACTIX_SCHED_ER), p) == TACTIX_SCHED_ER) {
+    plan.batch = tactix_schedule_budget(s, TACTIX_SCHED_ER, 1, p.conflicts);
+    plan.smaller_row = s->adaptive;
+  }
+  return plan;
+}
+
 /* An ER nomination has no consumer once the automatic policy's window
  * for a first definition has closed. Explicit/eager ER is independent. */
 static inline int tactix_schedule_nominate(const tactix_schedule *s,
