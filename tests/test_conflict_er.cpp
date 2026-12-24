@@ -592,7 +592,7 @@ void check_automatic_output_random_selection() {
 }
 
 void exercise_paid_origins(const std::string &stem, const char *format, bool sat,
-                           bool automatic, bool reuse, bool fx) {
+                           bool automatic, bool reuse, bool fx, bool smaller_row) {
   Kernel k;
   ScopedHeuristics heuristics(k);
   Proof proof;
@@ -693,7 +693,15 @@ void exercise_paid_origins(const std::string &stem, const char *format, bool sat
 
     clause_at(k.arena, originals.front())->set_glue(k.tier2);
     k.conflict_er->learned_pair_heads = std::move(heads);
-    conflict_er_factor_learned_pairs(k);
+    // Weaken a learned clause so only the left row has this extra tail.
+    // The proof must use the same ordered sources in either direction.
+    std::vector<Lit> extra{lit(1)};
+    for (int t = 3; t <= tail_end; ++t) extra.push_back(lit(t));
+    const uint64_t id = ++k.next_clause_id;
+    if (k.proof) proof.add_rup(id, extra.data(), extra.size());
+    const Ref unmatched = kernel_add_large_clause(k, extra.data(), extra.size(), true, 2, id);
+    conflict_er_factor_learned_pairs(k, /*consume_seeds=*/true, smaller_row);
+    assert(!clause_at(k.arena, unmatched)->garbage());
     assert(k.stats.conflict_er_factored_words > 0);
     assert(k.stats.conflict_er_definitions == 1);
   } else if (reuse) {
@@ -763,7 +771,8 @@ int main(int argc, char **argv) {
   if ((argc == 6 || argc == 7) && !std::strcmp(argv[1], "factor-learned")) {
     exercise_paid_origins(argv[2], argv[3], !std::strcmp(argv[4], "sat"),
                           !std::strcmp(argv[5], "automatic"),
-                          !std::strcmp(argv[5], "reuse"), argc == 7);
+                          !std::strcmp(argv[5], "reuse"), argc == 7 && !std::strcmp(argv[6], "fx"),
+                          argc == 7 && !std::strcmp(argv[6], "smaller"));
     return 0;
   }
   if (argc == 1) {
