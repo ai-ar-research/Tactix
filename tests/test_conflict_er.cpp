@@ -447,7 +447,9 @@ uint64_t check_shared_root_sources(bool smaller_row) {
     KernelStopPublisher stopped(k, &stop);
     assert(conflict_er_factor_learned_pairs(k, /*consume_seeds=*/false, smaller_row));
     assert(cleared() && !k.stats.conflict_er_definitions);
-    assert(k.conflict_er->learned_pair_heads == nominations);
+    // An admitted scan coalesces repeated nominations before polling.
+    const std::vector<std::pair<int, int>> pending{{1, 2}, {2, 3}};
+    assert(k.conflict_er->learned_pair_heads == pending);
   }
   // The first quotient replaces one protected source. The other four
   // replace two each, so the batch breaks even on its protected footprint.
