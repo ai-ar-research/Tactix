@@ -296,7 +296,8 @@ tactix_schedule_choice tactix_schedule_budget(tactix_schedule *s, tactix_schedul
   const uint64_t grant = native ? std::max<uint64_t>(1, scaled(native, share)) : 0;
   if (s->trace && trace_call(arm, a.calls + 1))
     std::fprintf(stderr, "[schedule] budget arm=%s conflicts=%" PRIu64
-        " native=%" PRIu64 " grant=%" PRIu64 "\n", names[arm], conflicts, native, grant);
+        " native=%" PRIu64 " grant=%" PRIu64 "%s\n", names[arm], conflicts, native, grant,
+        arm == TACTIX_SCHED_ER && s->adaptive ? " smaller_row=1" : "");
   return {arm, native, grant};
 }
 
@@ -329,8 +330,8 @@ tactix_schedule_dose tactix_schedule_factor(tactix_schedule *s, tactix_schedule_
     dose.fx = tactix_schedule_budget(s, fx, 1, p.conflicts);
   if (s->trace)
     std::fprintf(stderr, "[schedule] budget arm=Factor conflicts=%" PRIu64
-        " native=%" PRIu64 " grant=%" PRIu64 "%s\n", p.conflicts, remaining, remaining,
-        offer_fx ? " shared=1" : "");
+        " native=%" PRIu64 " grant=%" PRIu64 "%s%s\n", p.conflicts, remaining, remaining,
+        offer_fx ? " shared=1" : "", dose.preview ? " preview=1" : "");
   return dose;
 }
 

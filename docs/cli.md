@@ -219,8 +219,12 @@ head schedule.log
 `--schedule-trace=1` also enables the diagnostic stream. Look for
 `[schedule]` on standard error. A `timeline` entry shows a selection,
 `decline` records a skipped opportunity, and `budget` or `rule-budget`
-compares the native allowance with the grant. A `result` gives the work
-actually done. A `feedback` record compares subsequent search with earlier
+compares the native allowance with the grant. On an ER budget,
+`smaller_row=1` bounds lookup work by the shorter row. On a Factor
+budget, `preview=1` permits a read-only estimate near the limit. The
+native `c factor-plan` line reports how many ticks estimates consumed
+and how much matching they avoided. A `result` gives the work actually
+done. A `feedback` record compares subsequent search with earlier
 intervals in the same mode. Frequent affine steps and
 restart events are sampled. A solve that finishes before the first
 optional action can leave the trace empty. The native CLI prints totals
