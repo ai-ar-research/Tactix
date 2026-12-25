@@ -143,6 +143,27 @@ TEST(test_watch_handoff_preserves_the_stable_binary_image) {
   }
 }
 
+TEST(test_watch_layout_after_rollback_and_raw_fill) {
+  WatchLists lists;
+  lists.resize_lits(1);
+  lists.push_binary(0, 2);
+  lists.push_binary(0, 4);
+  lists.resize_live(0, 1);
+  assert(!lists.valid_layout(0));
+  lists.heads[0].set_layout(1);
+  lists.resize_live(0, 2);
+  lists.heads[0].set_layout(2);
+  lists.push_large(0, 6, 0);
+  lists.push(0, binary_watch(8).raw);
+  lists.heads[0].set_layout(3);
+  assert(!lists.valid_layout(0));
+  lists.heads[0].set_binaries_first(false);
+  assert(lists.valid_layout(0));
+  lists.retain_binaries(0);
+  assert(lists.valid_layout(0) && lists.binary_size(0) == 3);
+  assert(lists.begin(0)[2] == binary_watch(8).raw);
+}
+
 TEST(test_binary_liveness_uses_bounded_exact_pair_image) {
   BinaryLivenessIndex index;
   index.reserve_bounded_exact(4, 16, 100);
@@ -812,6 +833,34 @@ TEST(test_sparse_collection_retains_pending_prefix_replacement) {
 
   const auto watched_ids = large_watch_ids(k, shared);
   assert((watched_ids == std::vector<uint64_t>{125, 122, 123, 124}));
+  kernel_check_invariants(k);
+}
+
+TEST(test_sparse_reattachment_after_shrunken_prefix) {
+  Kernel k = kernel_with_vars(8);
+  const Lit x = internalize(1);
+  const Lit prefix[] = {x, internalize(2), internalize(3), internalize(4)};
+  const Ref first = kernel_add_large_clause(k, prefix, 4, false, 0, ++k.next_clause_id);
+  const Ref cut = add_large_clause(k, {x, internalize(5), internalize(6)},
+                                   true, 3, ++k.next_clause_id);
+  const auto tail_id = k.next_clause_id;
+  const Ref dead = add_large_clause(k, {x, internalize(7), internalize(8)},
+                                    true, 3, ++k.next_clause_id);
+  kernel_delete_clause(k, clause_at(k.arena, dead));
+  kernel_replace_large_clause_in_place(k, first, ++k.next_clause_id, prefix, 3, 0);
+  assert(clause_at(k.arena, first)->shrunken());
+  kernel_rebuild_large_watches(k);
+  const auto direct = k.watches;
+  // Give the same position an explicit alias to force an ordered rebuild.
+  kernel_inherit_clause_position(k, k.next_clause_id, first);
+  kernel_rebuild_large_watches(k);
+  assert(k.watches.arena == direct.arena && k.watches.holes == direct.holes);
+  clause_at(k.arena, first)->searched = 3;
+  kernel_collect_garbage(k, cut, true);
+  assert(k.arena.size() == 2 * clause_words(3));
+  assert(clause_at(k.arena, 0)->searched == 3);
+  assert(clause_at(k.arena, clause_words(3))->searched == 2);
+  assert((large_watch_ids(k, x) == std::vector<uint64_t>{k.next_clause_id, tail_id}));
   kernel_check_invariants(k);
 }
 

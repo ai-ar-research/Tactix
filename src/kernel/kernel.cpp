@@ -2462,6 +2462,7 @@ void kernel_collect_garbage(Kernel &k, Ref watch_start,
     const bool retained_sparse_watch =
         sparse_collection && kernel_clause_position(k, ref) < sparse_cut;
     if (retained_sparse_watch) {
+      assert(packed_watch_start == fresh.size() && "non-contiguous sparse prefix");
       assert(packed_watch_start <= UINT32_MAX - words);
       packed_watch_start += words;
     }
@@ -3681,22 +3682,7 @@ void kernel_check_invariants(const Kernel &k) {
   std::vector<uint32_t> physical_binary, ordered_binary;
   std::vector<Ref> physical_large, ordered_large;
   for (Lit lit = 0; lit < 2 * k.nvars; lit++) {
-    uint32_t binaries = 0;
-    if (k.watches.heads[lit].binaries_first()) {
-      bool large = false;
-      for (const WatchEntry w : k.watches.entries(lit)) {
-        if (w.binary()) {
-          binaries++;
-          assert(!large && "binary watch after a large one under binary-first");
-        } else
-          large = true;
-      }
-    } else {
-      for (const WatchEntry w : k.watches.entries(lit))
-        binaries += w.binary();
-    }
-    assert(binaries == k.watches.binary_size(lit) &&
-           "stale binary watch population");
+    assert(k.watches.valid_layout(lit) && "stale watch count or order");
     for (const WatchEntry w : k.watches.entries(lit)) {
       if (w.binary())
         continue;

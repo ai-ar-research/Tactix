@@ -725,10 +725,17 @@ TEST(test_invalid_zero_budget_and_stop_do_not_mutate) {
   k.interrupt = &client;
   const auto blocked = apply_one(k, parameters, pivot);
   assert(blocked.status == InvocationStatus::Interrupted);
+  {
+    InvocationBudget budget(WorkUnit::BveTicks, WorkLimit::unlimited());
+    BveInvocationSession session(bve_rule(), k, parameters, budget);
+    assert(session.apply_canonical().status == InvocationStatus::Interrupted);
+  }
   assert(!blocked.applications && !blocked.work && !k.stats.bve_resolutions);
   assert(client && !stop);
   client = 0;
-  assert(apply_one(k, parameters, pivot).applications == 1);
+  const auto resumed = apply_one(k, parameters, pivot);
+  assert(resumed.status == InvocationStatus::Completed && resumed.applications == 1);
+  assert(kernel_var_retired(k, var_of(internalize(1))));
   k.interrupt = nullptr;
   k.stop = nullptr;
 }
