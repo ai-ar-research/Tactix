@@ -239,6 +239,14 @@ new evidence for a budget change and `applied` counts reservations.
 counts explicit deferrals separately from adaptive skips. A solve
 can finish with no opportunity to review a proposal.
 
+A change in a plan can leave execution unchanged. For example, a
+smaller Eliminate grant can leave both Strengthen and BVE at their
+native limits. To check what happened, match the phase's `budget`
+to the `rule-budget` entries and compare each returned meter with
+its limit. Check the `result` for actual work and the `timeline` for
+changes in the order or timing of actions. The `adjusted` count alone
+doesn't measure work saved.
+
 See [how to reuse the controller](strategies.md#schedule-optional-reasoning).
 
 ## Reproduce a solver run

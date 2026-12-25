@@ -265,6 +265,15 @@ the following search interval. After an isolated trial, the controller
 restores the native allowance for the rest of the solve if the extra
 search cost exceeds the predicted saving.
 
+When comparing policies offline, distinguish a requested change,
+a changed rule grant and a change in work. Match the actions before
+the intervention and the search mode, conflict interval and other
+contributors to the subsequent observation. The same actions can
+produce different feedback when one policy closes the interval at
+an earlier restart. A restoration is a conservative response to a
+forecast error. It cannot tell you how search would have progressed
+with the old grant.
+
 Exhausting a Factor allowance can leave unvisited seeds marked for the
 next pass. A pass with no publication can still advance that queue.
 The controller preserves the ordinary ceiling and decides separately
