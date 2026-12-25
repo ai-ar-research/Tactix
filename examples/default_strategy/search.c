@@ -184,9 +184,9 @@ static int forced_phase(strategy *t) {
   const settings *c = &t->set;
   if (t->stable || !c->branching.focused_phase_switch_span || !c->branching.focused_phases)
     return 0;
-  const uint64_t epoch = stat(t, TACTIX_STAT_SWITCHES) / c->branching.focused_phase_switch_span;
-  if (t->focused_phase_epoch != epoch) {
-    t->focused_phase_epoch = epoch;
+  if (t->phase_switches != *t->switches || t->phase_switches == UINT64_MAX) {
+    t->phase_switches = *t->switches;
+    const uint64_t epoch = t->phase_switches / c->branching.focused_phase_switch_span;
     t->focused_phase = c->branching.focused_phase[epoch % c->branching.focused_phases];
   }
   return t->focused_phase;
@@ -641,8 +641,10 @@ static int rephase(strategy *t) {
     /* Kissat warmup.c: a temporary assignment in the active ranking whose
      * assignment-time phase saving seeds the walker. */
     if (c->rephase.walk_warmup) {
-      support(t, TACTIX_SUPPORT_WARMUP,
-              tactix_schedule_warmup(t->schedule.installed.phase, t->rotation, forced_phase(t)));
+      const unsigned phase =
+          tactix_schedule_warmup(t->schedule.installed.phase, t->rotation, forced_phase(t));
+      if (support(t, TACTIX_SUPPORT_WARMUP, phase) == REFUSED)
+        return ds_unported(t, "refused Walk warmup");
     }
     /* Kissat seeds the walker from the search's shared generator. */
     const uint64_t seed = c->rephase.walk_use_branch_seed ? t->randec_rng : c->rephase.walk_random_seed;

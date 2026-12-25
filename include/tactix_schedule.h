@@ -123,7 +123,8 @@ void tactix_schedule_record_lucky(tactix_schedule *, unsigned instance, tactix_s
                                   tactix_schedule_sample, int verdict);
 int tactix_schedule_phase(struct tactix_solver *, int variable, unsigned phase, int rotation);
 /* Resolve a search profile to a TACTIX_WARMUP_PHASE_* argument. The
- * native forced sign applies only when the profile inherits phase choice. */
+ * native forced sign applies only when the profile inherits phase choice.
+ * An unknown phase returns ~0u, which WARMUP rejects. */
 unsigned tactix_schedule_warmup(unsigned phase, int rotation, int native_sign);
 static inline int tactix_schedule_reluctant(tactix_search_profile profile, int stable) {
   return profile.restart ? profile.restart == TACTIX_RESTART_RELUCTANT : stable;

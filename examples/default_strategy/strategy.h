@@ -187,7 +187,7 @@ typedef struct strategy {
   } rephase, reorder;
   /* DefaultBranching */
   uint64_t randec_remaining, randec_next, randec_sequences, randec_rng;
-  uint64_t focused_phase_epoch;
+  uint64_t phase_switches;
   int focused_phase;
   /* ReasonBumpDelay */
   struct {

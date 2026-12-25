@@ -593,15 +593,19 @@ void check_early_passes(const std::string &scratch, bool adaptive) {
   f.dimacs = pigeonhole_dimacs(7, 6);
   f.configure = [adaptive](DefaultStrategyConfig &c, Kernel &) {
     search_fixture(c);
+    c.rephase.walk_warmup = true;
     c.startup_count.enabled = false;
     c.inprocess.adaptive_schedule = adaptive;
   };
-  const auto run = [&](bool client) {
-    bool completed = false;
-    const tactix_planner planner{&completed, [](void *state, const tactix_observation *o, tactix_plan *p) {
+  struct Driver { uint8_t phase; bool completed; };
+  const auto run = [&](bool client, uint8_t phase) {
+    Driver driver{phase, false};
+    const tactix_planner planner{&driver, [](void *state, const tactix_observation *o, tactix_plan *p) {
+      auto &d = *static_cast<Driver *>(state);
       if (p) {
         assert(!o->history->reviews && o->native_due.rephase > 4);
         assert(o->native_due.probe == o->search.conflicts && o->native_due.eliminate == UINT64_MAX);
+        p->search.phase = d.phase;
         p->review_ticks = UINT64_MAX;
         p->request = TACTIX_OFFER(TACTIX_SCHED_REPHASE) | TACTIX_OFFER(TACTIX_SCHED_PROBE) |
                      TACTIX_OFFER(TACTIX_SCHED_ELIMINATE);
@@ -616,15 +620,17 @@ void check_early_passes(const std::string &scratch, bool adaptive) {
         for (auto arm : {TACTIX_SCHED_WALK, TACTIX_SCHED_PROBE, TACTIX_SCHED_ELIMINATE})
           assert(s.accounts[arm].calls);
         assert(s.accounts[TACTIX_SCHED_WALK].adjusted);
-        *static_cast<bool *>(state) = true;
+        assert(s.installed.phase == d.phase);
+        d.completed = true;
       }
       return 1;
     }, nullptr, 0};
     const auto result = planned(f, scratch, client, planner);
-    assert(completed);
+    assert(driver.completed);
     return result;
   };
-  assert(run(false) == run(true));
+  for (auto phase : {TACTIX_PHASE_NATIVE, TACTIX_PHASE_SAVED, TACTIX_PHASE_TARGET})
+    assert(run(false, phase) == run(true, phase));
 }
 
 // When startup hands the model constructor to Probe, it can finish the

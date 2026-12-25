@@ -585,6 +585,7 @@ int tactix_schedule_phase(tactix_c_handle *s, int variable, unsigned phase, int 
 }
 
 unsigned tactix_schedule_warmup(unsigned phase, int rotation, int native_sign) {
+  if (phase > TACTIX_PHASE_ROTATE) return ~0u;
   return static_cast<unsigned>(resolve_phase(phase, rotation, native_sign));
 }
 

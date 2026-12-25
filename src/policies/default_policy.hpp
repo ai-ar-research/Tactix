@@ -154,7 +154,7 @@ public:
   Lit pick_for_restart_reuse(Kernel &) override;
   const std::vector<Var> &random_population(const Kernel &);
   // Forced polarity: +1 positive, -1 negative, 0 H's phase.
-  int8_t forced_phase(const Kernel &) const;
+  int8_t forced_phase(const Kernel &);
   // Kissat random.h's fixed 64-bit LCG (generator, not strategy).
   static constexpr uint64_t RANDEC_MULTIPLIER = 6364136223846793005ull;
   static constexpr uint64_t RANDEC_INCREMENT = 1442695040888963407ull;
@@ -172,7 +172,7 @@ public:
   }
   void set_config(const DefaultStrategyConfig::Branching *config) {
     config_ = config;
-    focused_phase_epoch_ = UINT64_MAX;
+    phase_switches_ = UINT64_MAX;
   }
   void reset(uint64_t conflicts) {
     const auto &cfg = configured_or_default(config_);
@@ -182,7 +182,7 @@ public:
     randec_sequences = 0;
     randec_rng = cfg.random_seed;
     randec_population_owner_ = nullptr;
-    focused_phase_epoch_ = UINT64_MAX;
+    phase_switches_ = UINT64_MAX;
   }
 
 private:
@@ -195,7 +195,7 @@ private:
   std::vector<Var> randec_population_;
 
   const DefaultStrategyConfig::Branching *config_ = nullptr;
-  uint64_t focused_phase_epoch_ = UINT64_MAX;
+  uint64_t phase_switches_ = UINT64_MAX;
   int8_t focused_phase_ = 0;
 };
 

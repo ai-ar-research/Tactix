@@ -2721,30 +2721,22 @@ Lit DefaultBranching::pick_impl(Kernel &k, bool restart_reuse) {
   return decide_lit(k, v);
 }
 
-int8_t DefaultBranching::forced_phase(const Kernel &k) const {
+int8_t DefaultBranching::forced_phase(const Kernel &k) {
   const auto &cfg = configured_or_default(config_);
   if (k.h->stable || !cfg.focused_phase_switch_span ||
       cfg.focused_phase_pattern.empty())
     return 0;
-  const uint64_t epoch = k.stats.switched / cfg.focused_phase_switch_span;
-  return cfg.focused_phase_pattern[epoch % cfg.focused_phase_pattern.size()];
+  if (phase_switches_ != k.stats.switched || phase_switches_ == UINT64_MAX) {
+    phase_switches_ = k.stats.switched;
+    const uint64_t epoch = phase_switches_ / cfg.focused_phase_switch_span;
+    focused_phase_ = cfg.focused_phase_pattern[epoch % cfg.focused_phase_pattern.size()];
+  }
+  return focused_phase_;
 }
 
 Lit DefaultBranching::decide_lit(const Kernel &k, Var v) {
-  const auto &cfg = configured_or_default(config_);
-  int8_t phase = 0;
-  if (!k.h->stable && cfg.focused_phase_switch_span &&
-      !cfg.focused_phase_pattern.empty()) {
-    const uint64_t epoch =
-        k.stats.switched / cfg.focused_phase_switch_span;
-    if (focused_phase_epoch_ != epoch) {
-      focused_phase_epoch_ = epoch;
-      focused_phase_ =
-          cfg.focused_phase_pattern[epoch % cfg.focused_phase_pattern.size()];
-    }
-    phase = focused_phase_;
-  }
-  const int8_t target = k.h->stable ? k.h->target[v] : 0;
+  const int8_t phase = phase_order ? 0 : forced_phase(k);
+  const int8_t target = k.h->stable || phase_order == TACTIX_PHASE_TARGET ? k.h->target[v] : 0;
   const int8_t saved = k.h->saved[v];
   const Lit result = phase_order ? guided_literal(k, v, resolve_phase(phase_order, rotation)) :
       phase ? make_lit(v, phase < 0) : heuristics_decide_lit(k, v);

@@ -198,7 +198,7 @@ static void reset_schedule(strategy *t) {
   t->randec_next = conflicts + c->branching.random_initial_interval;
   t->randec_sequences = 0;
   t->randec_rng = c->branching.random_seed;
-  t->focused_phase_epoch = UINT64_MAX;
+  t->phase_switches = UINT64_MAX;
   t->er_restart_reduction = *t->reductions;
   t->er_restart_epoch = UINT64_MAX;
   ds_inprocess_reset(t);
