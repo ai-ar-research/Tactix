@@ -341,7 +341,10 @@ static int followup_admissible(strategy *t, const slot_entry *e, int congruence_
 }
 
 static int slot_entry_admissible(strategy *t, slot_entry *e, int phase_unsat) {
-  if (!e->enabled || phase_unsat) return 0;
+  if (!e->enabled || phase_unsat || (t->schedule.external &&
+      (!tactix_schedule_admit(&t->schedule, e->rule) ||
+       (!strcmp(e->name, "Factor") &&
+        !tactix_schedule_allows(&t->schedule, TACTIX_SCHED_FACTOR, *t->conflicts))))) return 0;
   /* FastEl's BVE runs before the first conflict, where BVE otherwise waits. */
   const int preprocessing = !*t->conflicts && !t->fastel_active;
   if ((preprocessing && !e->preprocess) || (e->max_applies && e->applies >= e->max_applies) ||
@@ -375,8 +378,9 @@ static void set_entry_limit(strategy *t, slot_entry *e) {
   }
   if (!e->doses && e->budget_aware && !strcmp(e->name, "Factor"))
     delta = c->inprocess.factor_initial_ticks;
-  const tactix_schedule_arm arm = e->group == PROBE ? TACTIX_SCHED_PROBE : TACTIX_SCHED_ELIMINATE;
-  e->limit = spent + tactix_schedule_rule(&t->schedule, arm, e->name, delta,
+  const tactix_schedule_arm arm = t->fastel_active ? TACTIX_SCHED_FAST_ELIMINATE :
+      e->group == PROBE ? TACTIX_SCHED_PROBE : TACTIX_SCHED_ELIMINATE;
+  e->limit = spent + tactix_schedule_rule(&t->schedule, arm, e->rule, e->name, delta,
                                            *t->conflicts, e->exhausted);
   /* One forward-steps ceiling per elimination round, shared by C1 and C2. */
   if (e->shared_meter) {
@@ -1164,7 +1168,8 @@ static int run_slots(strategy *t, phase_context *ctx) {
     if (t->stop && *t->stop) break;
     if (!followup_admissible(t, e, ctx->congruence_changed, ctx->sweep_changed) ||
         !slot_entry_admissible(t, e, ctx->phase_unsat)) {
-      if (t->schedule.trace) tactix_schedule_slot(&t->schedule, e->name, *t->conflicts, 0, 0, 0, NULL);
+      if (t->schedule.trace)
+        tactix_schedule_slot(&t->schedule, e->rule, e->name, *t->conflicts, 0, 0, 0, 0, 0, NULL);
       continue;
     }
     e->admitted = 0;
@@ -1172,10 +1177,19 @@ static int run_slots(strategy *t, phase_context *ctx) {
     if (e->metered &&
         (substitute || ctx->group == PROBE || ctx->outer == 0 || e->shared_meter))
       set_entry_limit(t, e);
+    const uint64_t start = t->schedule.external && e->metered ? meter(t, e) : 0;
+    tactix_schedule_sample before;
+    if (t->schedule.external) before = ds_sample(t, TACTIX_SCHED_SEARCH);
     const int stop = e->dosed && e->instances ? run_dosed_entry(t, e, ctx) : run_batch_entry(t, e, ctx);
-    if (tactix_schedule_observing(&t->schedule))
-      tactix_schedule_slot(&t->schedule, e->name, *t->conflicts, e->metered ? meter(t, e) : 0,
-                           e->limit, e->admitted, &e->exhausted);
+    if (tactix_schedule_observing(&t->schedule)) {
+      int changed = 0;
+      if (t->schedule.external) {
+        const tactix_schedule_sample after = ds_sample(t, TACTIX_SCHED_SEARCH);
+        changed = before.edits != after.edits || before.roots != after.roots;
+      }
+      tactix_schedule_slot(&t->schedule, e->rule, e->name, *t->conflicts, start,
+                           e->metered ? meter(t, e) : 0, e->limit, e->admitted, changed, &e->exhausted);
+    }
     if (!strcmp(e->name, "Congruence")) ctx->congruence_changed = ctx->last_result == OK;
     if (!strcmp(e->name, "Sweep")) {
       ctx->sweep_changed = ctx->last_result == OK;
@@ -1411,7 +1425,8 @@ static uint64_t fastel_extension_candidates(strategy *t, const tactix_online_bve
 
 int ds_run_phase(strategy *t, int group) {
   const settings *c = &t->set;
-  const tactix_schedule_arm arm = group == PROBE ? TACTIX_SCHED_PROBE : TACTIX_SCHED_ELIMINATE;
+  const tactix_schedule_arm arm = t->fastel_active ? TACTIX_SCHED_FAST_ELIMINATE :
+      group == PROBE ? TACTIX_SCHED_PROBE : TACTIX_SCHED_ELIMINATE;
   const tactix_schedule_sample before_phase = ds_sample(t, arm);
   const tactix_schedule_choice plan = tactix_schedule_budget(&t->schedule, arm, PERMILLE, *t->conflicts);
   tactix_schedule_clock *clock = &t->clocks[group];
@@ -1504,7 +1519,7 @@ int ds_run_phase(strategy *t, int group) {
     clock->rounds++;
     ds_update_phase_limit(t, group);
   }
-  if (*t->conflicts)
+  if (*t->conflicts || t->schedule.external)
     tactix_schedule_complete(&t->schedule, plan, before_phase, ds_sample(t, arm));
   if (tactix_conflict_er_nominations(t->s, NULL, 0) > 0)
     ds_scheduled_er(t, 1);

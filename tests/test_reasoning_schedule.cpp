@@ -14,9 +14,9 @@ TEST(native_priority_deadlines_and_watermarks) {
   assert(!tactix_schedule_material(&clock, false, 1, 0, 0, 0));
   assert(tactix_schedule_material(&clock, true, 1, 0, 0, 0));
   assert(tactix_schedule_material(&clock, false, 0, 0, 1, 0));
-  assert(tactix_schedule_deadline(7, 7, 1, 9) == 8);
-  assert(tactix_schedule_deadline(7, 7, 0, 9) == 7);
-  assert(tactix_schedule_deadline(UINT64_MAX, UINT64_MAX, 1, UINT64_MAX) == UINT64_MAX);
+  assert(tactix_schedule_next(&s, 7, 7, 1, 9) == 8);
+  assert(tactix_schedule_next(&s, 7, 7, 0, 9) == 7);
+  assert(tactix_schedule_next(&s, UINT64_MAX, UINT64_MAX, 1, UINT64_MAX) == UINT64_MAX);
   const auto phases = TACTIX_OFFER(TACTIX_SCHED_PROBE) | TACTIX_OFFER(TACTIX_SCHED_ELIMINATE);
   assert(tactix_schedule_select(&s, phases, {}) == TACTIX_SCHED_PROBE);
   assert(tactix_schedule_select(&s, phases | TACTIX_OFFER(TACTIX_SCHED_REPHASE), {}) ==
@@ -52,7 +52,11 @@ tactix_schedule history(tactix_schedule_arm arm, bool changed = false, unsigned 
     after.edits = changed;
     tactix_schedule_complete(&s, choice, sample, after);
   }
-  tactix_schedule_settle(&s, {30, ticks, 0, 0, 0});
+  tactix_observation o{};
+  o.search = {30, ticks, 0, 0, 0};
+  tactix_schedule_settle(&s, o.search);
+  assert(s.accounts[arm].share == 1000);
+  if (s.ready) assert(tactix_schedule_review(&s, nullptr, o) == 1);
   return s;
 }
 } // namespace
@@ -95,7 +99,11 @@ TEST(one_observation_per_search_interval) {
   tactix_schedule_settle(&s, {30, 300, 0, 0, 0});
   assert(tactix_schedule_budget(&s, arm, 100, 30).grant == 100);
   run(30, false);
-  tactix_schedule_settle(&s, {40, 400, 0, 0, 0});
+  tactix_observation o{};
+  o.search = {40, 400, 0, 0, 0};
+  tactix_schedule_settle(&s, o.search);
+  assert(s.ready && s.accounts[arm].share == 1000);
+  assert(tactix_schedule_review(&s, nullptr, o) == 1);
   const auto cut = tactix_schedule_budget(&s, arm, 100, 40);
   assert(cut.grant < cut.native);
   run(40, false, cut.grant);
@@ -145,7 +153,7 @@ TEST(timing_and_atomicity) {
   const auto paused = tactix_schedule_er(&s, {});
   assert(!paused.batch.grant && !paused.smaller_row);
   assert(tactix_schedule_er(&s, {}).batch.grant == 1);
-  assert(tactix_schedule_rule(&s, TACTIX_SCHED_ELIMINATE, "BVE", 120, 30, 2) == 120);
+  assert(tactix_schedule_rule(&s, TACTIX_SCHED_ELIMINATE, -1, "BVE", 120, 30, 2) == 120);
   assert(tactix_schedule_budget(&s, TACTIX_SCHED_COUNT, 87, 0).grant == 0);
   s.accounts[TACTIX_SCHED_AFFINE_STEP] = a;
   s.accounts[TACTIX_SCHED_AFFINE_STEP].share = 500;
@@ -188,10 +196,82 @@ TEST(independent_shared_meters_and_renewals) {
   s = history(TACTIX_SCHED_PROBE);
   unsigned hits = 0;
   for (int i = 0; i < 2; ++i) {
-    assert(tactix_schedule_rule(&s, TACTIX_SCHED_PROBE, "Vivify", 120, 30, hits) == 120);
-    tactix_schedule_slot(&s, "Vivify", 30, 120, 120, true, &hits);
+    assert(tactix_schedule_rule(&s, TACTIX_SCHED_PROBE, -1, "Vivify", 120, 30, hits) == 120);
+    tactix_schedule_slot(&s, -1, "Vivify", 30, 0, 120, 120, true, false, &hits);
   }
-  assert(tactix_schedule_rule(&s, TACTIX_SCHED_PROBE, "Vivify", 120, 30, hits) == 60);
-  tactix_schedule_slot(&s, "Vivify", 30, 33, 120, true, &hits);
+  assert(tactix_schedule_rule(&s, TACTIX_SCHED_PROBE, -1, "Vivify", 120, 30, hits) == 60);
+  tactix_schedule_slot(&s, -1, "Vivify", 30, 0, 33, 120, true, false, &hits);
   assert(!hits);
+}
+
+TEST(standing_order_and_safe_reconsideration) {
+  tactix_schedule s{};
+  s.minimum = 500;
+  unsigned choices = 0;
+  const tactix_planner planner{&choices, [](void *v, const tactix_observation *o, tactix_plan *p) {
+    auto &n = *static_cast<unsigned *>(v);
+    assert(o->history->reviews == n && !o->search.level);
+    ++n;
+    if (n == 1) {
+      p->arm[TACTIX_SCHED_REPHASE].effort = -1;
+      p->arm[TACTIX_SCHED_ELIMINATE].priority = 1;
+      p->arm[TACTIX_SCHED_ELIMINATE].after_conflicts = 12;
+      p->arm[TACTIX_SCHED_PROBE].effort = 500;
+      p->rule[5] = 250;
+      p->rule[7] = -1;
+      p->lucky_priority[20] = 10;
+    }
+    if (n == 3) p->search.branch = 255;
+    return 1;
+  }};
+  tactix_observation o{};
+  assert(tactix_schedule_review(&s, &planner, o) == 1);
+  const unsigned offers = TACTIX_OFFER(TACTIX_SCHED_REPHASE) | TACTIX_OFFER(TACTIX_SCHED_PROBE) |
+                          TACTIX_OFFER(TACTIX_SCHED_ELIMINATE);
+  assert(tactix_schedule_next(&s, 2, 10, 1, 3) == 11);
+  assert(tactix_schedule_select(&s, offers, {10, 0, 0, 0, 0}) == TACTIX_SCHED_PROBE);
+  assert(tactix_schedule_select(&s, offers, {12, 0, 0, 0, 0}) == TACTIX_SCHED_ELIMINATE);
+  assert(tactix_schedule_rule(&s, TACTIX_SCHED_PROBE, 5, "Rule", 160, 1, 0) == 40);
+  assert(tactix_schedule_rule(&s, TACTIX_SCHED_PROBE, 6, "Rule", 160, 1, 0) == 80);
+  assert(!tactix_schedule_admit(&s, 7));
+  tactix_startup_settings settings{};
+  settings.count = settings.ramsey = 1;
+  auto window = tactix_schedule_window(settings, TACTIX_ORIGINAL);
+  assert(tactix_schedule_owner(&s, &window)->instance == 20);
+  assert(tactix_schedule_owner(&s, &window)->instance == 22);
+  assert(tactix_schedule_owner(&s, &window)->instance == 19);
+  assert(!tactix_schedule_owner(&s, &window));
+  o.search = {5, 499, 0, 0, 0};
+  assert(!tactix_schedule_review(&s, &planner, o));
+  o.search = {5, 500, 0, 0, 2};
+  assert(!tactix_schedule_review(&s, &planner, o));
+  o.search.level = 0;
+  assert(tactix_schedule_review(&s, &planner, o) == 1);
+  o.search.ticks = 1001;
+  assert(!tactix_schedule_review(&s, &planner, o));
+  ++o.search.conflicts;
+  assert(tactix_schedule_review(&s, &planner, o) < 0);
+  assert(s.reviews == 2 && choices == 3 && !s.plan.search.branch && s.plan.rule[7] == -1);
+}
+
+TEST(same_conflict_search_and_cancelled_deferral) {
+  tactix_schedule s{};
+  s.adaptive = 1;
+  const auto arm = TACTIX_SCHED_AFFINE_STEP;
+  auto &a = s.accounts[arm];
+  tactix_schedule_settle(&s, {3, 30, 0, 0, 0});
+  a.share = 500;
+  a.price = a.saving = 100;
+  assert(!tactix_schedule_step(&s, {3, 40, 0, 0, 1}, false));
+  assert(s.withheld && a.trial);
+  for (unsigned i : {40, 60}) {
+    tactix_schedule_sample b{};
+    b.search = {3, i, 0, 0, 1};
+    auto after = b;
+    after.search.ticks += 3;
+    tactix_schedule_complete(&s, {arm, 1, 1}, b, after);
+    assert(!s.withheld && !a.trial);
+  }
+  tactix_schedule_settle(&s, {4, 80, 0, 0, 1});
+  assert(a.later_ticks == 44 && a.later_conflicts == 1);
 }

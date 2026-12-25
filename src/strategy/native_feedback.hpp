@@ -196,18 +196,4 @@ inline strategy::controller::FeedbackOutcome affine_matrix_service_feedback(
   return affine_matrix_service_outcome(result);
 }
 
-template <LuckyOpportunity Opportunity>
-constexpr uint64_t lucky_feedback_instance() {
-  if constexpr (Opportunity == LuckyOpportunity::Cascade) return INSTANCE_CANONICAL;
-  else if constexpr (Opportunity == LuckyOpportunity::StartupParity) return LUCKY_STARTUP_PARITY;
-  else if constexpr (Opportunity == LuckyOpportunity::StartupCount) return LUCKY_STARTUP_COUNT;
-  else if constexpr (Opportunity == LuckyOpportunity::StartupRamsey) return LUCKY_STARTUP_RAMSEY;
-  else if constexpr (Opportunity == LuckyOpportunity::StartupMatchingCount) return LUCKY_STARTUP_MATCHING_COUNT;
-  else if constexpr (Opportunity == LuckyOpportunity::StartupAffineQuotient) return LUCKY_STARTUP_AFFINE_QUOTIENT;
-  else return 5 + static_cast<uint64_t>(Opportunity);
-}
-
-static_assert(lucky_feedback_instance<LuckyOpportunity::ParityProof>() == LUCKY_PARITY_PROOF);
-static_assert(lucky_feedback_instance<LuckyOpportunity::ExactOneProof>() == LUCKY_EXACT_ONE_PROOF);
-
 } // namespace tactix::execution

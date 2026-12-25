@@ -17,6 +17,51 @@ enum class LuckyOpportunity : uint8_t {
   ExactOneProof, StartupMatchingCount, StartupAffineQuotient,
 };
 
+template <LuckyOpportunity Opportunity>
+constexpr uint64_t lucky_feedback_instance() {
+  if constexpr (Opportunity == LuckyOpportunity::Cascade) return INSTANCE_CANONICAL;
+  else if constexpr (Opportunity == LuckyOpportunity::StartupParity) return LUCKY_STARTUP_PARITY;
+  else if constexpr (Opportunity == LuckyOpportunity::StartupCount) return LUCKY_STARTUP_COUNT;
+  else if constexpr (Opportunity == LuckyOpportunity::StartupRamsey) return LUCKY_STARTUP_RAMSEY;
+  else if constexpr (Opportunity == LuckyOpportunity::StartupMatchingCount) return LUCKY_STARTUP_MATCHING_COUNT;
+  else if constexpr (Opportunity == LuckyOpportunity::StartupAffineQuotient) return LUCKY_STARTUP_AFFINE_QUOTIENT;
+  else return 5 + static_cast<uint64_t>(Opportunity);
+}
+
+static_assert(lucky_feedback_instance<LuckyOpportunity::ParityProof>() == LUCKY_PARITY_PROOF);
+static_assert(lucky_feedback_instance<LuckyOpportunity::ExactOneProof>() == LUCKY_EXACT_ONE_PROOF);
+
+// The admission predicate behind each Lucky instance (lucky.cpp
+// lucky_apply_instance's guarded runs, and the guards DefaultPolicy tests
+// before its startup Ramsey/count opportunities).
+inline bool lucky_instance_admissible(const Kernel &k, uint64_t instance) {
+  switch (instance) {
+  case INSTANCE_CANONICAL: return true;
+  case lucky_feedback_instance<LuckyOpportunity::Parity>(): case LUCKY_PARITY_PROOF: return parity_model_guard(k);
+  case lucky_feedback_instance<LuckyOpportunity::Onehot>(): case lucky_feedback_instance<LuckyOpportunity::DirectCsp>():
+  case LUCKY_EXACT_ONE_PROOF: return onehot_model_guard(k);
+  case lucky_feedback_instance<LuckyOpportunity::Affine>(): return affine_model_guard(k);
+  case lucky_feedback_instance<LuckyOpportunity::BalancedSignature>(): return balanced_signature_model_guard(k);
+  case lucky_feedback_instance<LuckyOpportunity::Fermat>(): return fermat_model_guard(k);
+  case lucky_feedback_instance<LuckyOpportunity::Cerny>(): return cerny_model_guard(k);
+  case lucky_feedback_instance<LuckyOpportunity::LookupCircuit>(): return lookup_circuit_model_guard(k);
+  case lucky_feedback_instance<LuckyOpportunity::Simon>(): return simon_model_guard(k);
+  case lucky_feedback_instance<LuckyOpportunity::Stconn>(): return stconn_proof_guard(k);
+  case lucky_feedback_instance<LuckyOpportunity::SignedCardinality>(): return signed_cardinality_proof_guard(k);
+  case lucky_feedback_instance<LuckyOpportunity::ExactCover>(): return exact_cover_model_guard(k);
+  case lucky_feedback_instance<LuckyOpportunity::IndependentSet>(): return independent_set_model_guard(k);
+  case LUCKY_STARTUP_PARITY: return startup_parity_guard(k);
+  case LUCKY_STARTUP_COUNT:
+  case LUCKY_STARTUP_MATCHING_COUNT: return count_preservation_guard(k);
+  case LUCKY_STARTUP_AFFINE_QUOTIENT: return startup_affine_quotient_guard(k);
+  case LUCKY_STARTUP_RAMSEY: return ramsey_startup_guard(k);
+  case LUCKY_GRAPH_LABELING:
+  case LUCKY_GRAPH_AUTHENTICATE:
+  case LUCKY_GRAPH_CONTINUE: return graph_labeling_model_guard(k);
+  default: return !lucky_unknown_instance(instance);
+  }
+}
+
 template <LuckyOpportunity Opportunity> struct LuckyRequest {};
 
 template <LuckyOpportunity Opportunity>

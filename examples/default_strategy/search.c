@@ -97,9 +97,9 @@ static void tick_reluctant(strategy *t) {
 
 static int want_restart(strategy *t) {
   if (*t->conflicts < t->restart_next_conflicts) return 0;
-  if (t->stable) return t->reluctant.trigger;
-  return t->set.restart.glue_margin * t->averages[0].slow_glue.value <=
-         t->averages[0].fast_glue.value;
+  if (tactix_schedule_reluctant(t->schedule.installed, t->stable)) return t->reluctant.trigger;
+  const mode_averages *avg = &t->averages[t->stable];
+  return t->set.restart.glue_margin * avg->slow_glue.value <= avg->fast_glue.value;
 }
 
 void ds_update_restart_limit(strategy *t) {
@@ -126,7 +126,7 @@ static void update_mode_limits(strategy *t) {
   t->mode.conflicts_limit =
       *t->conflicts + (uint64_t)((double)t->set.mode.interval * (double)cycle * scale);
   t->mode.ticks_at_focus_entry = *t->search_ticks;
-  ds_update_restart_limit(t);
+  if (!t->schedule.installed.restart) ds_update_restart_limit(t);
 }
 
 static void update_reduce_limit(strategy *t) {
@@ -181,6 +181,9 @@ static void start_random_sequence(strategy *t) {
 
 /* The focused-mode forced polarity: +1, -1, or 0 for H's phase. */
 static int forced_phase(strategy *t) {
+  const unsigned order = t->schedule.installed.phase;
+  if (order) return order == TACTIX_PHASE_ROTATE ? t->rotation :
+                    order == TACTIX_PHASE_POSITIVE ? 1 : order == TACTIX_PHASE_NEGATIVE ? -1 : 0;
   const settings *c = &t->set;
   if (t->stable || !c->branching.focused_phase_switch_span || !c->branching.focused_phases)
     return 0;
@@ -193,6 +196,8 @@ static int forced_phase(strategy *t) {
 }
 
 static int decide_literal(strategy *t, int variable) {
+  if (t->schedule.installed.phase)
+    return tactix_schedule_phase(t->s, variable, t->schedule.installed.phase, t->rotation);
   const int phase = forced_phase(t);
   return phase ? (phase < 0 ? -variable : variable) : tactix_branch_phase(t->s, variable);
 }
@@ -387,6 +392,7 @@ static int analyze_conflict(strategy *t) {
   const uint64_t rounds = *t->reason_bump_rounds, aborted = *t->reason_bump_aborted;
   uint64_t target = TACTIX_ANALYZE_TARGET_CHRONO;
   if (t->set.analysis.conflict_er &&
+      tactix_schedule_allows(&t->schedule, TACTIX_SCHED_ER, *t->conflicts) &&
       (!t->set.analysis.conflict_er_auto ||
        tactix_schedule_nominate(&t->schedule, t->clocks[ELIMINATE].rounds, *t->er_definitions)))
     target = t->set.analysis.conflict_er_auto ? TACTIX_ANALYZE_TARGET_CHRONO_ER_AUTO
@@ -401,7 +407,7 @@ static int analyze_conflict(strategy *t) {
     if (*t->backjumps != backjumps)
       reason_bump_gate(t, *t->reason_bump_rounds != rounds, *t->reason_bump_aborted != aborted);
     observe_glue(t, (uint32_t)(*t->learned_glue_sum - glue_sum));
-    if (t->stable) tick_reluctant(t);
+    if (tactix_schedule_reluctant(t->schedule.installed, t->stable)) tick_reluctant(t);
   }
   return OK;
 }
@@ -458,9 +464,32 @@ static void switch_mode(strategy *t) {
   t->stable = (int)stat(t, TACTIX_STAT_STABLE);
   tactix_schedule_settle(&t->schedule, ds_progress(t));
   t->averages[t->stable].saved_decisions = *t->decisions;
-  if (t->stable) ds_reset_reluctant(t); /* kissat_init_reluctant */
+  if (t->stable && !t->schedule.installed.restart) ds_reset_reluctant(t);
   update_mode_limits(t);
   start_random_sequence(t); /* kissat mode.c, after every transition */
+}
+
+int ds_review_plan(strategy *t) {
+  tactix_observation o = {0};
+  if (t->planner) o = tactix_schedule_observe(t->s);
+  o.search = ds_progress(t);
+  return tactix_schedule_review(&t->schedule, t->planner, o);
+}
+
+static void resume_plan(strategy *t) {
+  tactix_schedule *s = &t->schedule;
+  if (s->installed.restart != s->plan.search.restart) {
+    ds_reset_reluctant(t);
+    ds_update_restart_limit(t);
+  }
+  s->installed = s->plan.search;
+  if (s->installed.phase == TACTIX_PHASE_ROTATE) {
+    const uint64_t epoch = s->rotations++ / t->set.branching.focused_phase_switch_span;
+    t->rotation = t->set.branching.focused_phase[epoch % t->set.branching.focused_phases];
+  }
+  const unsigned force = s->installed.branch;
+  if (force && (force == TACTIX_BRANCH_EVSIDS) != t->stable &&
+      tactix_rule_applicable(t->s, t->switchmode) == 1) switch_mode(t);
 }
 
 int ds_scheduled_er(strategy *t, int consume) {
@@ -486,7 +515,7 @@ static int restart(strategy *t) {
     support(t, TACTIX_SUPPORT_CAPTURE_TARGET_PHASES, 0);
   const int code = tactix_apply_instance(t->s, t->restart_rule, (uint64_t)keep);
   t->reluctant.trigger = 0;
-  if (!t->stable) ds_update_restart_limit(t); /* focused only */
+  if (!tactix_schedule_reluctant(t->schedule.installed, t->stable)) ds_update_restart_limit(t);
   if (code == UNSAT) return UNSAT;
   tactix_schedule_resume(&t->schedule, ds_progress(t), (uint64_t)keep);
   /* The retained root services run only in a natural full restart's root
@@ -502,6 +531,12 @@ static int restart(strategy *t) {
       if (batch == 0 || batch == 2) t->er_restart_reduction = *t->reductions;
       if (batch == 2) t->er_restart_epoch = t->inprocess_epoch;
     }
+  }
+  if (!keep && tactix_schedule_due_review(&t->schedule, *t->conflicts, *t->search_ticks) &&
+      !stat(t, TACTIX_STAT_LEVEL) && observe(t, TACTIX_OBSERVE_PROPAGATION_FIXPOINT) &&
+      !observe(t, TACTIX_OBSERVE_CONFLICT) && !(t->stop && *t->stop)) {
+    if (ds_review_plan(t) < 0) return STOPPED;
+    if (t->planner) resume_plan(t);
   }
   return OK;
 }
@@ -650,7 +685,7 @@ static int configuration_checking_walk(strategy *t) {
 /* Search. */
 
 static uint64_t decision_deadline(const strategy *t) {
-  return tactix_schedule_deadline(t->rephase.next_conflicts, t->clocks[PROBE].next_conflicts,
+  return tactix_schedule_next(&t->schedule, t->rephase.next_conflicts, t->clocks[PROBE].next_conflicts,
                                   t->clocks[PROBE].rounds, t->clocks[ELIMINATE].next_conflicts);
 }
 
@@ -661,6 +696,7 @@ static int owes_affine_reason(strategy *t) {
 int ds_search(strategy *t) {
   const settings *c = &t->set;
   tactix_schedule_settle(&t->schedule, ds_progress(t));
+  if (t->planner) resume_plan(t);
   uint64_t due = decision_deadline(t);
   for (;;) {
     if (t->unported) return 0;
@@ -702,7 +738,8 @@ int ds_search(strategy *t) {
       if (reduce(t) == UNSAT) return UNSAT;
       continue;
     }
-    const int pinned = c->mode.force == 1 || (c->mode.force == 2 && t->stable);
+    const int pinned = t->schedule.installed.branch || c->mode.force == 1 ||
+                       (c->mode.force == 2 && t->stable);
     if (!pinned && want_switch_mode(t) && tactix_rule_applicable(t->s, t->switchmode) == 1) {
       ds_end_search_interval(t);
       switch_mode(t);
@@ -711,7 +748,8 @@ int ds_search(strategy *t) {
     if (want_restart(t) && stat(t, TACTIX_STAT_LEVEL) &&
         tactix_rule_applicable(t->s, t->restart_rule) == 1) {
       const int restarted = restart(t);
-      if (restarted == UNSAT || restarted == SAT) return restarted;
+      if (restarted != OK) return restarted;
+      due = decision_deadline(t);
       continue;
     }
     if (want_reorder(t) && tactix_rule_applicable(t->s, t->reorder_rule) == 1) {
@@ -728,7 +766,10 @@ int ds_search(strategy *t) {
         if (ds_want_phase(t, PROBE)) offers |= TACTIX_OFFER(TACTIX_SCHED_PROBE);
         if (ds_want_phase(t, ELIMINATE)) offers |= TACTIX_OFFER(TACTIX_SCHED_ELIMINATE);
       }
-      if (offers) action = tactix_schedule_select(&t->schedule, offers, ds_progress(t));
+      if (offers) {
+        action = tactix_schedule_select(&t->schedule, offers, ds_progress(t));
+        if (action == TACTIX_SCHED_SEARCH) due = decision_deadline(t);
+      }
     }
     if (action == TACTIX_SCHED_REPHASE) {
       ds_end_search_interval(t);

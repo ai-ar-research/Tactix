@@ -163,6 +163,8 @@ public:
   uint64_t randec_sequences = 0;
   uint64_t randec_rng = DefaultStrategyConfig::RANDOM_SEED_DEFAULT;
   bool randec_enabled = true;
+  unsigned phase_order = TACTIX_PHASE_NATIVE;
+  int rotation = 0;
   void start_random_sequence(Kernel &);
   void on_search_propagation_conflict() override {
     if (randec_remaining)
@@ -174,6 +176,7 @@ public:
   }
   void reset(uint64_t conflicts) {
     const auto &cfg = configured_or_default(config_);
+    phase_order = TACTIX_PHASE_NATIVE;
     randec_remaining = 0;
     randec_next = conflicts + cfg.random_initial_interval;
     randec_sequences = 0;
@@ -259,6 +262,7 @@ public:
   const DefaultInprocessScheduler &inprocess() const { return inprocess_; }
 
   bool reset_schedule_per_solve = true;
+  void set_planner(const tactix_planner *planner) { planner_ = planner; }
   uint64_t solves = 0;
   uint32_t chrono_levels = DefaultStrategyConfig::CHRONOLOGICAL_LEVELS_DEFAULT;
   ReductionPolicy *reduction = nullptr;
@@ -380,6 +384,8 @@ private:
   // Signatures name the context, never EventTrace: a production binary
   // carries no symbol of the diagnostic (test_no_event_trace_symbols).
   void switch_search_mode(Kernel &, SearchContext &);
+  const tactix_planner *planner_ = nullptr;
+  void resume_plan(Kernel &, SearchContext &);
   static void trace_analysis_deletions(SearchContext &, const Kernel &);
   SearchContext episode_; // what persists between search episodes
   bool episodes_started_ = false, search_settings_changed_ = false;
@@ -429,6 +435,7 @@ struct DefaultRuleSchedule {
 DefaultRuleSchedule default_rule_schedule(const DefaultStrategyConfig &, const char *rule);
 
 int default_solve(Kernel &, volatile sig_atomic_t *stop = nullptr);
-int default_solve(Kernel &, volatile sig_atomic_t *stop, strategy::RegionProgram *);
+int default_solve(Kernel &, volatile sig_atomic_t *stop, strategy::RegionProgram *,
+                  const tactix_planner * = nullptr);
 
 } // namespace tactix

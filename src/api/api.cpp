@@ -2148,11 +2148,16 @@ static int run_default_policy(tactix_solver *s, const std::function<int()> &run)
   return r;
 }
 
-int tactix_solve(tactix_solver *s) {
-  return run_default_policy(s, [s] {
-    if (!s->query_owner) return default_solve(s->kernel, nullptr, s->regions.get());
+int tactix_solve(tactix_solver *s) { return tactix_solve_planned(s, nullptr); }
+
+int tactix_solve_planned(tactix_solver *s, const tactix_planner *planner) {
+  if (!s || (planner && !planner->choose)) return 0;
+  return run_default_policy(s, [s, planner] {
+    if (!s->query_owner) return default_solve(s->kernel, nullptr, s->regions.get(), planner);
+    s->query_policy->set_planner(planner);
     const auto solved =
         s->query_policy->solve_query(*s->query_owner, s->query_stop, s->regions.get());
+    s->query_policy->set_planner(nullptr);
     s->query_status = solved.status;
     return solved.result;
   });

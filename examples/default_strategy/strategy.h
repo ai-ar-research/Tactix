@@ -210,6 +210,8 @@ typedef struct strategy {
   /* DefaultInprocessScheduler */
   tactix_schedule_clock clocks[2];
   tactix_schedule schedule;
+  const tactix_planner *planner;
+  int rotation;
   int inprocess_initialized, search_limits_initialized, structured_consumed;
   uint64_t last_reduce_conflicts, bve_level;
   slot_entry *entries;
@@ -312,6 +314,7 @@ uint64_t ds_integer_setting(tactix *, const char *key);
 double ds_real_setting(tactix *, const char *key);
 void ds_read_settings(tactix *, settings *);
 /* search.c */
+int ds_review_plan(strategy *);
 tactix_schedule_curve ds_reasoning_curve(strategy *);
 tactix_online_parameters ds_read_profile(strategy *, int rule_id, int kind, int source);
 void ds_install(strategy *, int rule_id, const tactix_online_parameters *profile);

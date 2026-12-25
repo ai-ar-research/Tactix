@@ -8,6 +8,7 @@
 
 #define tactix tactix_c_handle
 #include "tactix_default.h"
+#include "tactix_schedule.h"
 #undef tactix
 
 #include <chrono>
@@ -494,6 +495,74 @@ int solve_c(tactix_c_handle *s, const DefaultStrategyConfig &config) {
   return verdict;
 }
 
+// A different strategy drives the same executor. Exercise real full and
+// partial restarts, including a change of all three search axes in place.
+void check_planner(const std::string &scratch, bool adaptive) {
+  Fixture f;
+  f.name = "planned-search";
+  f.dimacs = pigeonhole_dimacs(7, 6);
+  f.configure = [adaptive](DefaultStrategyConfig &c, Kernel &) {
+    search_fixture(c);
+    c.startup_count.enabled = false;
+    c.inprocess.adaptive_schedule = adaptive;
+    c.restart.initial_interval = c.restart.reluctant_period = 8;
+    c.restart.glue_margin = 0.5;
+  };
+  struct Driver {
+    bool change;
+    uint64_t reviews = 0, full = 0;
+    bool stable = false, returned = false, done = false;
+    static int choose(void *v, const tactix_observation *o, tactix_plan *p) {
+      auto &d = *static_cast<Driver *>(v);
+      const auto &s = *o->history;
+      assert(s.reviews == d.reviews);
+      if (!p) {
+        d.done = true;
+        assert(o->verdict == 20 && s.partial_restarts && s.full_restarts);
+      } else {
+        assert(!o->search.level && (!d.reviews || s.full_restarts > d.full));
+        d.full = s.full_restarts;
+        ++d.reviews;
+      }
+      if (s.installed.branch == TACTIX_BRANCH_EVSIDS) {
+        assert(o->search.stable && s.installed.restart == TACTIX_RESTART_RELUCTANT);
+        d.stable = true;
+      }
+      if (d.stable && s.installed.branch == TACTIX_BRANCH_VMTF) {
+        assert(!o->search.stable && s.installed.restart == TACTIX_RESTART_GLUE);
+        d.returned = true;
+      }
+      if (!p) return 1;
+      p->review_ticks = 1;
+      if (d.change && d.reviews == 2)
+        p->search = {TACTIX_BRANCH_EVSIDS, TACTIX_RESTART_RELUCTANT, TACTIX_PHASE_NEGATIVE};
+      if (d.change && d.reviews == 3)
+        p->search = {TACTIX_BRANCH_VMTF, TACTIX_RESTART_GLUE, TACTIX_PHASE_POSITIVE};
+      return 1;
+    }
+  };
+  const auto run = [&](bool client, bool change) {
+    Driver driver{change};
+    const tactix_planner planner{&driver, Driver::choose};
+    auto result = emit(f, scratch, [&](tactix_c_handle *s, const DefaultStrategyConfig &c) {
+      if (client) {
+        api_detail::strategy_configuration(s) = default_policy_configuration(c);
+        return tactix_default_solve_planned(s, nullptr, &planner);
+      }
+      DefaultPolicy policy(c);
+      policy.set_planner(&planner);
+      return policy.solve(api_detail::kernel_for_fixed_testing(s), nullptr, api_detail::regions(s));
+    });
+    assert(driver.done && driver.reviews >= 3);
+    if (change) assert(driver.stable && driver.returned);
+    return result;
+  };
+  const auto baseline = emit(f, scratch, solve_policy);
+  assert(run(false, false) == baseline && run(true, false) == baseline);
+  const auto changed = run(false, true);
+  assert(changed != baseline && changed == run(true, true));
+}
+
 // Discovery can exhaust the startup budget before BVE sees a candidate.
 // A false admission here leaves the verdict and trajectory unchanged.
 void check_discovery_decline(const std::string &scratch, bool adaptive) {
@@ -537,6 +606,7 @@ int main(int argc, char **argv) {
   const bool adaptive = argc > 1 && !std::strcmp(argv[argc - 1], "--adaptive");
   const std::string scratch = scratch_dir();
   if (!extended) check_discovery_decline(scratch, adaptive);
+  if (!extended) check_planner(scratch, adaptive);
   int mismatches = 0, matched = 0;
   double policy_seconds = 0, c_seconds = 0;
   const auto timed = [&](double &seconds, const Fixture &fixture, const Solver &solve) {

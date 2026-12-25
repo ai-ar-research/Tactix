@@ -4,26 +4,11 @@
 #ifndef TACTIX_SCHEDULE_H_INCLUDED
 #define TACTIX_SCHEDULE_H_INCLUDED
 
-#include <stdint.h>
+#include "tactix_plan.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
-
-typedef enum {
-  TACTIX_SCHED_SEARCH, TACTIX_SCHED_WALK, TACTIX_SCHED_REPHASE,
-  TACTIX_SCHED_PROBE, TACTIX_SCHED_ELIMINATE, TACTIX_SCHED_AFFINE,
-  TACTIX_SCHED_GRAPH, TACTIX_SCHED_FX, TACTIX_SCHED_FACTOR,
-  TACTIX_SCHED_ER, TACTIX_SCHED_AFFINE_STEP, TACTIX_SCHED_STRUCTURE, TACTIX_SCHED_COUNT
-} tactix_schedule_arm;
-
-#define TACTIX_OFFER(arm) (1u << (arm))
-
-typedef struct {
-  uint64_t conflicts, ticks, switches;
-  int stable;
-  uint32_t level;
-} tactix_schedule_progress;
 
 /* Cost is cumulative variable work priced in search ticks. Setup is
  * charged once from the entry image. Work stays in the action's own units. */
@@ -43,12 +28,18 @@ typedef struct {
   uint64_t calls, adjusted, skipped, work, cost;
   uint64_t observed_cost, observed_search, resume;
   unsigned share;
+  uint64_t publications, later_conflicts, later_ticks, later_expected;
+  unsigned bundle;
   int trial, blocked;
 } tactix_schedule_account;
 
 /* Zero initialize for native scheduling. Each solver owns one instance.
  * Only completed observations can train a subsequent reservation. */
 typedef struct {
+  uint64_t offers, runs, granted, work, effects;
+} tactix_rule_history;
+
+typedef struct tactix_schedule {
   int adaptive, trace;
   tactix_schedule_account accounts[TACTIX_SCHED_COUNT];
   tactix_schedule_progress start;
@@ -56,7 +47,60 @@ typedef struct {
   uint64_t full_restarts, partial_restarts;
   unsigned pending;
   int started;
+  tactix_plan plan;
+  uint64_t through, minimum, reviews, next_review, last_review, since, proposals;
+  uint64_t rotations;
+  tactix_search_profile installed;
+  unsigned ready, withheld;
+  int external;
+  tactix_rule_history rules[TACTIX_PLAN_RULES];
+  uint32_t lucky_offers, lucky_runs;
+  uint64_t lucky_ticks[32];
 } tactix_schedule;
+
+/* Only solve entry and propagated full restarts may replace a plan.
+ * Reading a snapshot and executing a pre-approved rule never call a planner. */
+int tactix_schedule_review(tactix_schedule *, const tactix_planner *, tactix_observation);
+tactix_observation tactix_schedule_observe(struct tactix_solver *);
+static inline int tactix_schedule_due_review(const tactix_schedule *s, uint64_t conflicts,
+                                             uint64_t ticks) {
+  return (s->ready || s->external) && ticks >= s->next_review && conflicts > s->last_review;
+}
+static inline int tactix_schedule_allows(const tactix_schedule *s, tactix_schedule_arm arm,
+                                         uint64_t conflicts) {
+  if ((unsigned)arm >= TACTIX_SCHED_COUNT) return 0;
+  const tactix_directive *action = &s->plan.arm[arm];
+  return action->effort >= 0 && conflicts >= action->after_conflicts;
+}
+/* Certificate closure separates two sets of independent startup actions.
+ * A configured owner still needs its instance guard immediately before use. */
+typedef struct {
+  int ramsey, count, matching, quotient;
+  int signed_cardinality, exact_cover, independent_set, stconn, balanced_signature;
+  int fermat, cerny, lookup, simon, parity, onehot;
+} tactix_startup_settings;
+
+typedef struct {
+  unsigned instance;
+  int terminal; /* 0 accepts either checked verdict */
+  const char *label, *begin, *end;
+} tactix_startup_action;
+
+typedef enum { TACTIX_ORIGINAL, TACTIX_IMPORTED, TACTIX_DIRECT_CSP, TACTIX_ONEHOT } tactix_startup_window;
+uint32_t tactix_schedule_window(tactix_startup_settings, tactix_startup_window);
+const tactix_startup_action *tactix_schedule_owner(const tactix_schedule *, uint32_t *remaining);
+
+#define TACTIX_PLAN_CASCADE 31
+int tactix_schedule_lucky(tactix_schedule *, unsigned instance, uint64_t conflicts);
+void tactix_schedule_record_lucky(tactix_schedule *, unsigned instance, tactix_schedule_sample,
+                                  tactix_schedule_sample, int verdict);
+int tactix_schedule_phase(struct tactix_solver *, int variable, unsigned phase, int rotation);
+static inline int tactix_schedule_reluctant(tactix_search_profile profile, int stable) {
+  return profile.restart ? profile.restart == TACTIX_RESTART_RELUCTANT : stable;
+}
+int tactix_schedule_admit(tactix_schedule *, int rule);
+uint64_t tactix_schedule_next(const tactix_schedule *, uint64_t rephase, uint64_t probe,
+                             uint64_t rounds, uint64_t eliminate);
 
 struct tactix_solver;
 tactix_schedule_sample tactix_schedule_read(struct tactix_solver *, tactix_schedule_arm);
@@ -74,7 +118,7 @@ void tactix_schedule_settle(tactix_schedule *, tactix_schedule_progress);
 /* One optional propagation service at an authenticated fixpoint. Existing
  * reasons must always be delivered, even if future work is deferred. */
 static inline int tactix_schedule_step(tactix_schedule *s, tactix_schedule_progress p, int owed) {
-  return owed || (!s->adaptive && !s->trace) ||
+  return owed || (!s->adaptive && !s->trace && !s->external) ||
          tactix_schedule_select(s, TACTIX_OFFER(TACTIX_SCHED_AFFINE_STEP), p) ==
              TACTIX_SCHED_AFFINE_STEP;
 }
@@ -83,9 +127,10 @@ static inline int tactix_schedule_step(tactix_schedule *s, tactix_schedule_progr
  * effort floor, the shared forward meter and the BVE ramp retain their
  * native meanings. Pass the allowance remaining on this occurrence. */
 uint64_t tactix_schedule_rule(tactix_schedule *, tactix_schedule_arm phase,
-    const char *rule, uint64_t native, uint64_t conflicts, unsigned exhausted);
-void tactix_schedule_slot(const tactix_schedule *, const char *rule, uint64_t conflicts,
-                          uint64_t meter, uint64_t limit, int admitted, unsigned *exhausted);
+    int id, const char *rule, uint64_t native, uint64_t conflicts, unsigned exhausted);
+void tactix_schedule_slot(tactix_schedule *, int id, const char *rule, uint64_t conflicts,
+                          uint64_t start, uint64_t meter, uint64_t limit, int admitted,
+                          int effective, unsigned *exhausted);
 
 /* A dose is offered after the ordinary budget, material and delay guards.
  * FX uses the owner's shared meter. Discovery and atomic continuations
@@ -146,7 +191,7 @@ static inline int tactix_schedule_nominate(const tactix_schedule *s,
 }
 
 static inline int tactix_schedule_observing(const tactix_schedule *s) {
-  return s->adaptive || s->trace;
+  return s->adaptive || s->trace || s->external;
 }
 
 /* Shared Kissat curve for phase clocks and natural-root services. */
@@ -197,16 +242,6 @@ static inline int tactix_schedule_material(tactix_schedule_clock *clock, int pro
     ++clock->blocked_episodes;
   }
   return 0;
-}
-
-/* Kissat has two strict deadlines and two inclusive ones. Skip ordinary
- * menu construction until the earliest possible admission in this episode. */
-static inline uint64_t tactix_schedule_deadline(uint64_t rephase, uint64_t probe,
-                                               uint64_t rounds, uint64_t eliminate) {
-  rephase += rephase != UINT64_MAX;
-  probe += rounds && probe != UINT64_MAX;
-  const uint64_t first = probe < eliminate ? probe : eliminate;
-  return first < rephase ? first : rephase;
 }
 
 #ifdef __cplusplus
