@@ -217,13 +217,13 @@ TEST(standing_order_and_safe_reconsideration) {
       p->arm[TACTIX_SCHED_ELIMINATE].priority = 1;
       p->arm[TACTIX_SCHED_ELIMINATE].after_conflicts = 12;
       p->arm[TACTIX_SCHED_PROBE].effort = 500;
-      p->rule[5] = 250;
-      p->rule[7] = -1;
+      p->rule[5].effort = 250;
+      p->rule[7].effort = -1;
       p->lucky_priority[20] = 10;
     }
     if (n == 3) p->search.branch = 255;
     return 1;
-  }};
+  }, nullptr, 0};
   tactix_observation o{};
   assert(tactix_schedule_review(&s, &planner, o) == 1);
   const unsigned offers = TACTIX_OFFER(TACTIX_SCHED_REPHASE) | TACTIX_OFFER(TACTIX_SCHED_PROBE) |
@@ -233,7 +233,13 @@ TEST(standing_order_and_safe_reconsideration) {
   assert(tactix_schedule_select(&s, offers, {12, 0, 0, 0, 0}) == TACTIX_SCHED_ELIMINATE);
   assert(tactix_schedule_rule(&s, TACTIX_SCHED_PROBE, 5, "Rule", 160, 1, 0) == 40);
   assert(tactix_schedule_rule(&s, TACTIX_SCHED_PROBE, 6, "Rule", 160, 1, 0) == 80);
-  assert(!tactix_schedule_admit(&s, 7));
+  assert(!tactix_schedule_admit(&s, 7, 0));
+  s.plan.rule[8].after_conflicts = 2;
+  assert(!tactix_schedule_admit(&s, 8, 1) && tactix_schedule_admit(&s, 8, 2));
+  tactix_slot_order slots[] = {{0, 0}, {8, 1}, {-1, 2}, {8, 3}};
+  s.plan.rule[8].priority = 1;
+  tactix_schedule_order(&s, slots, 4);
+  assert(slots[0].index == 1 && slots[1].index == 0 && slots[2].index == 2 && slots[3].index == 3);
   tactix_startup_settings settings{};
   settings.count = settings.ramsey = 1;
   auto window = tactix_schedule_window(settings, TACTIX_ORIGINAL);
@@ -251,7 +257,7 @@ TEST(standing_order_and_safe_reconsideration) {
   assert(!tactix_schedule_review(&s, &planner, o));
   ++o.search.conflicts;
   assert(tactix_schedule_review(&s, &planner, o) < 0);
-  assert(s.reviews == 2 && choices == 3 && !s.plan.search.branch && s.plan.rule[7] == -1);
+  assert(s.reviews == 2 && choices == 3 && !s.plan.search.branch && s.plan.rule[7].effort == -1);
 }
 
 TEST(same_conflict_search_and_cancelled_deferral) {

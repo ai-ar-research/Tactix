@@ -299,6 +299,10 @@ static void build_entries(strategy *t) {
         add_unlisted_entry(t, id, r.appended_enabled);
     }
   free(placed);
+  if (t->planner && t->entry_count) {
+    t->order = calloc((size_t)t->entry_count, sizeof *t->order);
+    if (!t->order) abort();
+  }
   /* The candidate order of a rule is its last occurrence's. */
   for (int i = 0; i < t->entry_count; ++i) t->candidate_orders[t->entries[i].rule] = t->entries[i].order;
 }
@@ -342,7 +346,7 @@ static int followup_admissible(strategy *t, const slot_entry *e, int congruence_
 
 static int slot_entry_admissible(strategy *t, slot_entry *e, int phase_unsat) {
   if (!e->enabled || phase_unsat || (t->schedule.external &&
-      (!tactix_schedule_admit(&t->schedule, e->rule) ||
+      (!tactix_schedule_admit(&t->schedule, e->rule, *t->conflicts) ||
        (!strcmp(e->name, "Factor") &&
         !tactix_schedule_allows(&t->schedule, TACTIX_SCHED_FACTOR, *t->conflicts))))) return 0;
   /* FastEl's BVE runs before the first conflict, where BVE otherwise waits. */
@@ -1161,8 +1165,8 @@ finished:
 /* One round over the phase's slots: 1 to stop the phase. */
 static int run_slots(strategy *t, phase_context *ctx) {
   int sweep_pending = 0;
-  for (int slot = 0; slot < t->entry_count && !t->unported; ++slot) {
-    slot_entry *e = &t->entries[slot];
+  for (int i = 0; i < t->entry_count && !t->unported; ++i) {
+    slot_entry *e = &t->entries[t->order ? t->order[i].index : (unsigned)i];
     if (e->group != ctx->group) continue;
     if (t->fastel_active && strcmp(e->name, "BVE")) continue;
     if (t->stop && *t->stop) break;
@@ -1470,6 +1474,14 @@ int ds_run_phase(strategy *t, int group) {
   const uint64_t rounds = t->fastel_active  ? c->inprocess.initial_fast_elimination_rounds
                           : *t->conflicts ? c->inprocess.phase_rounds
                                           : 1;
+  if (t->order) {
+    for (int i = 0; i < t->entry_count; ++i) {
+      const slot_entry *e = &t->entries[i];
+      const int movable = e->group == group && e->followup == TACTIX_FOLLOWUP_NONE;
+      t->order[i] = (tactix_slot_order){movable ? e->rule : -1, (unsigned)i};
+    }
+    tactix_schedule_order(&t->schedule, t->order, (unsigned)t->entry_count);
+  }
   for (; (uint64_t)ctx.outer < rounds && !ctx.phase_unsat && !(t->stop && *t->stop) && !t->unported;
        ctx.outer++) {
     /* SET_EFFORT_LIMIT(forward_steps) is per elimination round. */

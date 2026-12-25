@@ -15,6 +15,7 @@ typedef enum {
   TACTIX_SCHED_GRAPH, TACTIX_SCHED_FX, TACTIX_SCHED_FACTOR,
   TACTIX_SCHED_ER, TACTIX_SCHED_AFFINE_STEP, TACTIX_SCHED_STRUCTURE,
   TACTIX_SCHED_LUCKY, TACTIX_SCHED_AFFINE_ROOT, TACTIX_SCHED_FAST_ELIMINATE,
+  TACTIX_SCHED_PROGRAM,
   TACTIX_SCHED_COUNT
 } tactix_schedule_arm;
 
@@ -49,15 +50,26 @@ typedef struct {
 #define TACTIX_PLAN_RULES 64
 typedef struct {
   tactix_directive arm[TACTIX_SCHED_COUNT];
-  int16_t rule[TACTIX_PLAN_RULES]; /* effort indexed by public rule id */
+  tactix_directive rule[TACTIX_PLAN_RULES]; /* indexed by public rule id */
   uint32_t omit_lucky; /* bit i for Lucky instance i, bit 31 for the cascade */
   int8_t lucky_priority[32]; /* stable within the original and propagated windows */
+  uint32_t program, advances; /* one-based choice, atomic advances per root, zero pauses */
   tactix_search_profile search;
   uint64_t review_ticks; /* 0 uses the strategy's minimum effort reference */
 } tactix_plan;
 
 struct tactix_schedule;
 struct tactix_solver;
+struct tactix_online_executor;
+
+/* Caller-owned root work. A configured executor carries its own immutable
+ * step settings, cursors and budgets. A null executor denotes one exact
+ * extension request, with the gate and signed operands of tactix_define_extension.
+ * Keep these handles and the menu alive until the solve returns. */
+typedef struct {
+  struct tactix_online_executor *executor;
+  int gate, left, right;
+} tactix_root_work;
 typedef struct {
   const struct tactix_schedule *history;
   tactix_schedule_progress search;
@@ -74,6 +86,8 @@ typedef struct {
 typedef struct {
   void *state;
   int (*choose)(void *, const tactix_observation *, tactix_plan *);
+  const tactix_root_work *menu;
+  uint32_t count;
 } tactix_planner;
 
 int tactix_solve_planned(struct tactix_solver *, const tactix_planner *);

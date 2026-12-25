@@ -543,7 +543,7 @@ void check_planner(const std::string &scratch, bool adaptive) {
   };
   const auto run = [&](bool client, bool change) {
     Driver driver{change};
-    const tactix_planner planner{&driver, Driver::choose};
+    const tactix_planner planner{&driver, Driver::choose, nullptr, 0};
     auto result = emit(f, scratch, [&](tactix_c_handle *s, const DefaultStrategyConfig &c) {
       if (client) {
         api_detail::strategy_configuration(s) = default_policy_configuration(c);
@@ -561,6 +561,58 @@ void check_planner(const std::string &scratch, bool adaptive) {
   assert(run(false, false) == baseline && run(true, false) == baseline);
   const auto changed = run(false, true);
   assert(changed != baseline && changed == run(true, true));
+}
+
+// A copied Condition program and an exact ER request are independently
+// selectable through both planned solve entry points.
+void check_root_work(bool client, unsigned selection) {
+  tactix_c_handle *s = tactix_init();
+  for (int lit : {1, 2, 0, 1, 2, 0, -1, 3, 0, -3, 4, 0})
+    assert(!tactix_add_checked(s, lit));
+  int clause[] = {1, 2}, witness[] = {1, 3, 4};
+  tactix_online_condition_instance cube{clause, 2, witness, 3};
+  tactix_online_step step{};
+  step.step_id = 42;
+  step.rule_id = tactix_rule_id("Condition");
+  step.granularity = TACTIX_ONLINE_GRANULARITY_BATCH;
+  step.repeat_mode = TACTIX_ONLINE_REPEAT_ONCE;
+  step.repeat_limit = 1;
+  step.work_unit = TACTIX_ONLINE_WORK_APPLICATIONS;
+  step.budget_unlimited = 1;
+  step.condition_instances = &cube;
+  step.condition_instance_count = 1;
+  tactix_online_program program{&step, 1, TACTIX_ONLINE_REPEAT_ONCE, 1};
+  auto *e = tactix_online_executor_create(s);
+  assert(e && !tactix_online_executor_configure(s, e, &program, 1, 0));
+  const tactix_root_work menu[] = {{e, 0, 0, 0}, {nullptr, TACTIX_EXTENSION_AND, 1, 2}};
+  auto choose = [](void *state, const tactix_observation *o, tactix_plan *plan) {
+    auto &choice = *static_cast<unsigned *>(state);
+    if (!plan) {
+      const auto &r = o->history->last;
+      assert(o->verdict == 10 && r.program == choice && r.applications == 1 && r.changed);
+      if (choice == 1) assert(r.step == 42);
+      else assert(r.output > 4);
+      choice = 0;
+    } else {
+      for (auto &a : plan->arm) a.effort = -1;
+      plan->arm[TACTIX_SCHED_PROGRAM].effort = 0;
+      plan->program = choice;
+      plan->advances = 1;
+    }
+    return 1;
+  };
+  unsigned state = selection;
+  const tactix_planner p{&state, choose, menu, 2};
+  const int result = client ? tactix_default_solve_planned(s, nullptr, &p) : tactix_solve_planned(s, &p);
+  if (selection <= 2) {
+    assert(!state && result == 10);
+    assert((tactix_value(s, 1) == 1 || tactix_value(s, 2) == 2) &&
+           (tactix_value(s, -1) == -1 || tactix_value(s, 3) == 3) &&
+           (tactix_value(s, -3) == -3 || tactix_value(s, 4) == 4));
+    assert(tactix_online_executor_consumed(e, 42) == (selection == 1));
+  } else assert(!result && state == selection);
+  tactix_online_executor_release(e);
+  tactix_release(s);
 }
 
 // Discovery can exhaust the startup budget before BVE sees a candidate.
@@ -606,7 +658,11 @@ int main(int argc, char **argv) {
   const bool adaptive = argc > 1 && !std::strcmp(argv[argc - 1], "--adaptive");
   const std::string scratch = scratch_dir();
   if (!extended) check_discovery_decline(scratch, adaptive);
-  if (!extended) check_planner(scratch, adaptive);
+  if (!extended) {
+    check_planner(scratch, adaptive);
+    for (bool client : {false, true})
+      for (unsigned choice : {1u, 2u, 3u}) check_root_work(client, choice);
+  }
   int mismatches = 0, matched = 0;
   double policy_seconds = 0, c_seconds = 0;
   const auto timed = [&](double &seconds, const Fixture &fixture, const Solver &solve) {

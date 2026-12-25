@@ -1,6 +1,7 @@
 #undef NDEBUG
 #include "ipasir_driver.h"
 #include "ipasir_test_support.h"
+#include "tactix_schedule.h"
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -36,10 +37,21 @@ static uint64_t backtrackable_calls(tactix *view) {
          tactix_counter(view,counter,rule("BacktrackableStrengthen"))+
          tactix_counter(view,counter,rule("BacktrackableEliminate"));
 }
+static int skip_backtrackable(void *data,const tactix_observation *o,tactix_plan *p) {
+  (void)data;
+  const int ids[]={rule("BacktrackableSubsume"),rule("BacktrackableStrengthen"),
+                   rule("BacktrackableEliminate")};
+  for(int i=0;i<3;++i) {
+    if(p)p->rule[ids[i]].effort=-1;
+    else assert(!o->history->rules[ids[i]].runs);
+  }
+  return 1;
+}
 static int backtrackable_delegate(void *data,void *session,tactix *view,unsigned cause) {
   (void)cause;
   const uint64_t before=backtrackable_calls(view);
-  const int result=tactix_solve(view);
+  const tactix_planner planner={NULL,skip_backtrackable,NULL,0};
+  const int result=*(int *)data<0?tactix_solve_planned(view,&planner):tactix_solve(view);
   assert(tactix_ipasir_set_backtrackable_inprocessing(session,0)==-1);
   *(int *)data=backtrackable_calls(view)>before;
   return result;
@@ -55,7 +67,7 @@ static void call(void *s,int expected,const char *prefix,unsigned index) {
 static void backtrackable_queries(const char *prefix) {
   const int formula[]={-3,7,0,-2,0,-4,-5,0,-4,5,-7,0,-6,-7,0,
                        3,-6,0,-1,5,-4,0,8,4,0,6,-8,0};
-  for (int mode=0;mode<3;++mode) {
+  for (int mode=0;mode<4;++mode) {
     void *s=ipasir_init();assert(s);
     for(size_t i=0;i<sizeof formula/sizeof *formula;++i)ipasir_add(s,formula[i]);
     // Preserve clauses for the assumption-level test instead of solving at root.
@@ -65,7 +77,7 @@ static void backtrackable_queries(const char *prefix) {
     if(mode)assert(tactix_ipasir_set_backtrackable_inprocessing(s,1)==0);
     if(mode==2)assert(tactix_ipasir_set_backtrackable_inprocessing(s,0)==0);
     const int enabled=mode==1;
-    int attempted=0;
+    int attempted=mode==3?-1:0;
     assert(tactix_ipasir_set_strategy(s,&attempted,backtrackable_delegate)==0);
     ipasir_assume(s,1);call(s,20,enabled?prefix:NULL,14);
     assert(ipasir_failed(s,1)&&attempted==enabled);

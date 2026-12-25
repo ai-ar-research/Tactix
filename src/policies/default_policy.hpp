@@ -262,7 +262,10 @@ public:
   const DefaultInprocessScheduler &inprocess() const { return inprocess_; }
 
   bool reset_schedule_per_solve = true;
-  void set_planner(const tactix_planner *planner) { planner_ = planner; }
+  void set_planner(const tactix_planner *planner, tactix_solver *view = nullptr) {
+    planner_ = planner;
+    view_ = view;
+  }
   uint64_t solves = 0;
   uint32_t chrono_levels = DefaultStrategyConfig::CHRONOLOGICAL_LEVELS_DEFAULT;
   ReductionPolicy *reduction = nullptr;
@@ -385,6 +388,7 @@ private:
   // carries no symbol of the diagnostic (test_no_event_trace_symbols).
   void switch_search_mode(Kernel &, SearchContext &);
   const tactix_planner *planner_ = nullptr;
+  tactix_solver *view_ = nullptr;
   void resume_plan(Kernel &, SearchContext &);
   static void trace_analysis_deletions(SearchContext &, const Kernel &);
   SearchContext episode_; // what persists between search episodes
@@ -436,6 +440,6 @@ DefaultRuleSchedule default_rule_schedule(const DefaultStrategyConfig &, const c
 
 int default_solve(Kernel &, volatile sig_atomic_t *stop = nullptr);
 int default_solve(Kernel &, volatile sig_atomic_t *stop, strategy::RegionProgram *,
-                  const tactix_planner * = nullptr);
+                  const tactix_planner * = nullptr, tactix_solver * = nullptr);
 
 } // namespace tactix

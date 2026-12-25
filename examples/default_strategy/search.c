@@ -532,11 +532,16 @@ static int restart(strategy *t) {
       if (batch == 2) t->er_restart_epoch = t->inprocess_epoch;
     }
   }
-  if (!keep && tactix_schedule_due_review(&t->schedule, *t->conflicts, *t->search_ticks) &&
+  const int review = tactix_schedule_due_review(&t->schedule, *t->conflicts, *t->search_ticks);
+  if (!keep && (review || t->schedule.plan.program) &&
       !stat(t, TACTIX_STAT_LEVEL) && observe(t, TACTIX_OBSERVE_PROPAGATION_FIXPOINT) &&
       !observe(t, TACTIX_OBSERVE_CONFLICT) && !(t->stop && *t->stop)) {
-    if (ds_review_plan(t) < 0) return STOPPED;
-    if (t->planner) resume_plan(t);
+    if (review && ds_review_plan(t) < 0) return STOPPED;
+    if (t->schedule.plan.program) {
+      const int result = tactix_schedule_execute(t->s, &t->schedule, t->planner);
+      if (result) return result < 0 ? STOPPED : result;
+    }
+    if (review && t->planner) resume_plan(t);
   }
   return OK;
 }

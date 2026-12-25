@@ -273,7 +273,7 @@ static int structured_root_before_lucky(strategy *t) {
     if (!observe(t, TACTIX_OBSERVE_PROPAGATION_FIXPOINT))
       return ds_unported(t, "unpropagated root after structured stages");
     const int bce = ds_rule("BCE");
-    if (tactix_rule_applicable(t->s, bce) == 1 && tactix_schedule_admit(&t->schedule, bce)) {
+    if (tactix_rule_applicable(t->s, bce) == 1 && tactix_schedule_admit(&t->schedule, bce, *t->conflicts)) {
       support(t, TACTIX_SUPPORT_ENTER_CONTEXT, TACTIX_CONTEXT_INPROCESSING);
       const int code = tactix_apply(t->s, bce);
       support(t, TACTIX_SUPPORT_LEAVE_CONTEXT, 0);
@@ -354,6 +354,10 @@ static int startup(strategy *t) {
   close_retention(t, 1);
   support(t, TACTIX_SUPPORT_LEAVE_CONTEXT, 0);
   t->contexts--;
+  if (t->schedule.plan.program) {
+    verdict = tactix_schedule_execute(t->s, &t->schedule, t->planner);
+    if (verdict) return verdict < 0 ? STOPPED : verdict;
+  }
   /* Preprocessing consumed the root-unit prefix (Kissat clears it). */
   support(t, TACTIX_SUPPORT_CONSUME_ROOT_PREFIX, 0);
   /* Kissat classifies after startup simplification and again entering
@@ -475,6 +479,7 @@ int tactix_default_solve_planned(tactix *s, volatile sig_atomic_t *stop, const t
   last_unported = t->unported;
   if (t->unported) verdict = 0;
   free(t->entries);
+  free(t->order);
   free(t->candidate_orders);
   free(t->ownership.factor_ranges);
   free(t);

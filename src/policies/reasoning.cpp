@@ -16,7 +16,7 @@ using Wide = unsigned __int128;
 constexpr unsigned whole = 1000;
 constexpr const char *names[] = {"CDCL", "Walk", "Rephase", "Probe", "Eliminate",
                                  "Affine", "Graph", "FX", "Factor", "ConflictER", "AffineStep",
-                                 "Structure", "Lucky", "AffineRoot", "FastEliminate"};
+                                 "Structure", "Lucky", "AffineRoot", "FastEliminate", "Program"};
 static_assert(std::size(names) == TACTIX_SCHED_COUNT);
 
 // A fixpoint may be offered before every decision. Log first and
@@ -78,6 +78,7 @@ tactix_schedule_sample reasoning_sample(const Kernel &k, tactix_schedule_arm arm
         4985680 * Wide{s.congruence_y1_ticks} + factor;
     x.work = s.vivify_ticks;
     break;
+  case TACTIX_SCHED_PROGRAM:
   case TACTIX_SCHED_LUCKY:
     // These are raw kernel ticks. Some recognizers have only local meters.
     x.work = s.ticks;
@@ -354,6 +355,32 @@ tactix_schedule_choice tactix_schedule_budget(tactix_schedule *s, tactix_schedul
   return {arm, native, grant};
 }
 
+void tactix_schedule_order(const tactix_schedule *s, tactix_slot_order *slots, unsigned count) {
+  // Hold producer/consumer boundaries, the forward pair's single meter
+  // and elimination's round termination fixed. Sort only independent runs.
+  const auto &rules = tactix::tactix_rules();
+  unsigned begin = 0;
+  for (unsigned i = 0; i < count; ++i) {
+    auto slot = slots[i];
+    const unsigned id = slot.rule;
+    if (id >= TACTIX_PLAN_RULES || id >= rules.size()) { begin = i + 1; continue; }
+    const auto *name = rules[id].name;
+    if (!std::strcmp(name, "Congruence") || !std::strcmp(name, "Substitute") ||
+        !std::strcmp(name, "Sweep") || !std::strcmp(name, "Strengthen") ||
+        !std::strcmp(name, "SubsumeForward") || !std::strcmp(name, "BVE")) {
+      begin = i + 1;
+      continue;
+    }
+    unsigned j = i;
+    const auto rank = s->plan.rule[id].priority;
+    while (j > begin && s->plan.rule[slots[j-1].rule].priority < rank) {
+      slots[j] = slots[j-1];
+      --j;
+    }
+    slots[j] = slot;
+  }
+}
+
 uint64_t tactix_schedule_rule(tactix_schedule *s, tactix_schedule_arm phase,
     int id, const char *rule, uint64_t native, uint64_t conflicts, unsigned exhausted) {
   // A smaller reservation on a nonbinding meter saves no work. Never
@@ -362,7 +389,7 @@ uint64_t tactix_schedule_rule(tactix_schedule *s, tactix_schedule_arm phase,
                           std::strcmp(rule, "Factor");
   auto grant = adjustable ? tactix_schedule_budget(s, phase, native, conflicts).grant : native;
   if (s->external && static_cast<unsigned>(id) < TACTIX_PLAN_RULES) {
-    const auto cap = s->plan.rule[id];
+    const auto cap = s->plan.rule[id].effort;
     const auto parent = s->plan.arm[phase].effort;
     const int factor = !std::strcmp(rule, "Factor") ? s->plan.arm[TACTIX_SCHED_FACTOR].effort : 0;
     for (int limit : {int(cap), int(parent), factor})
@@ -435,7 +462,8 @@ void tactix_schedule_complete(tactix_schedule *s, tactix_schedule_choice choice,
   auto &a = s->accounts[arm];
   // Keep startup history visible without mixing its one-off costs into
   // recurring rates when the observer is attached.
-  if (arm == TACTIX_SCHED_FAST_ELIMINATE || arm == TACTIX_SCHED_AFFINE_ROOT ||
+  if (arm == TACTIX_SCHED_PROGRAM || arm == TACTIX_SCHED_FAST_ELIMINATE ||
+      arm == TACTIX_SCHED_AFFINE_ROOT ||
       (!p.conflicts && (arm == TACTIX_SCHED_PROBE || arm == TACTIX_SCHED_ELIMINATE))) {
     ++a.calls;
     a.publications += changed;

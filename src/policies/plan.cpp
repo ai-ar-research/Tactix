@@ -11,7 +11,7 @@ using Wide = unsigned __int128;
 bool valid(const tactix_plan &plan) {
   const auto valid_share = [](int n) { return n >= -1 && n <= 1000; };
   for (auto d : plan.arm) if (!valid_share(d.effort)) return false;
-  for (auto n : plan.rule) if (!valid_share(n)) return false;
+  for (auto d : plan.rule) if (!valid_share(d.effort)) return false;
   return plan.search.branch <= TACTIX_BRANCH_EVSIDS &&
          plan.search.restart <= TACTIX_RESTART_RELUCTANT &&
          plan.search.phase <= TACTIX_PHASE_ROTATE;
@@ -37,7 +37,8 @@ int tactix_schedule_review(tactix_schedule *s, const tactix_planner *policy,
   if (policy) {
     o.history = s;
     auto next = s->plan;
-    if (!policy->choose || !policy->choose(policy->state, &o, &next) || !valid(next)) return -1;
+    if (!policy->choose || !policy->choose(policy->state, &o, &next) || !valid(next) ||
+        next.program > policy->count || (next.program && !policy->menu)) return -1;
     s->plan = next;
     s->external = true;
   }
@@ -134,10 +135,11 @@ int tactix_schedule_lucky(tactix_schedule *s, unsigned instance, uint64_t confli
   return 1;
 }
 
-int tactix_schedule_admit(tactix_schedule *s, int rule) {
+int tactix_schedule_admit(tactix_schedule *s, int rule, uint64_t conflicts) {
   if (!s->external || (unsigned)rule >= TACTIX_PLAN_RULES) return 1;
   ++s->rules[rule].offers;
-  return s->plan.rule[rule] >= 0;
+  const auto &d = s->plan.rule[rule];
+  return d.effort >= 0 && conflicts >= d.after_conflicts;
 }
 
 uint64_t tactix_schedule_next(const tactix_schedule *s, uint64_t rephase, uint64_t probe,

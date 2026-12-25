@@ -39,6 +39,14 @@ typedef struct {
   uint64_t offers, runs, granted, work, effects;
 } tactix_rule_history;
 
+/* The last typed action keeps its own work currency. The selected
+ * executor also exposes cumulative spending by step. */
+typedef struct {
+  uint64_t step, work, applications;
+  uint32_t program, rule;
+  int unit, status, changed, complete, output;
+} tactix_program_result;
+
 typedef struct tactix_schedule {
   int adaptive, trace;
   tactix_schedule_account accounts[TACTIX_SCHED_COUNT];
@@ -56,11 +64,15 @@ typedef struct tactix_schedule {
   tactix_rule_history rules[TACTIX_PLAN_RULES];
   uint32_t lucky_offers, lucky_runs;
   uint64_t lucky_ticks[32];
+  tactix_program_result last;
 } tactix_schedule;
 
 /* Only solve entry and propagated full restarts may replace a plan.
  * Reading a snapshot and executing a pre-approved rule never call a planner. */
 int tactix_schedule_review(tactix_schedule *, const tactix_planner *, tactix_observation);
+/* Execute the selected root work at a propagated handoff. Zero resumes the
+ * ordinary loop, 10/20 are verdicts and a negative result stops the solve. */
+int tactix_schedule_execute(struct tactix_solver *, tactix_schedule *, const tactix_planner *);
 tactix_observation tactix_schedule_observe(struct tactix_solver *);
 static inline int tactix_schedule_due_review(const tactix_schedule *s, uint64_t conflicts,
                                              uint64_t ticks) {
@@ -98,7 +110,12 @@ int tactix_schedule_phase(struct tactix_solver *, int variable, unsigned phase, 
 static inline int tactix_schedule_reluctant(tactix_search_profile profile, int stable) {
   return profile.restart ? profile.restart == TACTIX_RESTART_RELUCTANT : stable;
 }
-int tactix_schedule_admit(tactix_schedule *, int rule);
+int tactix_schedule_admit(tactix_schedule *, int rule, uint64_t conflicts);
+
+/* Sort requests, never the executor's live entries. Use rule -1 as a
+ * barrier where follow-ups or a shared transaction constrain ordering. */
+typedef struct { int rule; unsigned index; } tactix_slot_order;
+void tactix_schedule_order(const tactix_schedule *, tactix_slot_order *, unsigned count);
 uint64_t tactix_schedule_next(const tactix_schedule *, uint64_t rephase, uint64_t probe,
                              uint64_t rounds, uint64_t eliminate);
 

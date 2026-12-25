@@ -10,6 +10,7 @@
 #include "api/parameter_fields.hpp"
 #include "session/query_kernel.hpp"
 #include "policies/heuristics.hpp"
+#include "policies/reasoning.hpp"
 #include "kernel/kernel.hpp"
 #include "policies/default_policy.hpp"
 #include "strategy/bve_schedule.hpp"
@@ -2153,8 +2154,8 @@ int tactix_solve(tactix_solver *s) { return tactix_solve_planned(s, nullptr); }
 int tactix_solve_planned(tactix_solver *s, const tactix_planner *planner) {
   if (!s || (planner && !planner->choose)) return 0;
   return run_default_policy(s, [s, planner] {
-    if (!s->query_owner) return default_solve(s->kernel, nullptr, s->regions.get(), planner);
-    s->query_policy->set_planner(planner);
+    if (!s->query_owner) return default_solve(s->kernel, nullptr, s->regions.get(), planner, s);
+    s->query_policy->set_planner(planner, s);
     const auto solved =
         s->query_policy->solve_query(*s->query_owner, s->query_stop, s->regions.get());
     s->query_policy->set_planner(nullptr);
@@ -2846,6 +2847,72 @@ int tactix_online_executor_advance(tactix_solver *s, tactix_online_executor *e,
   result->discovery_exhausted = out.discovery_exhausted;
   result->query_rejected_model = rejected;
   return 0;
+}
+
+// The caller can offer specialized steps without introducing another
+// strategy loop. The existing executor owns snapshots, effort, publication
+// and certification. A plan can resume a pending cursor at a later root.
+int tactix_schedule_execute(tactix_solver *s, tactix_schedule *h, const tactix_planner *p) {
+  if (!h || !p) return -1;
+  const auto index = h->plan.program;
+  if (!index || !h->plan.advances) return 0;
+  if (!s || !p->menu || index > p->count) return -1;
+  auto &k = s->kernel;
+  const auto at_root = [&] {
+    return !k.level && !k.inconsistent && !k.pending.valid && !k.conflict_valid &&
+           !k.dense && kernel_propagation_fixpoint(k) && !k.probing.recording &&
+           !(k.affine_matrix_search_session && k.affine_matrix_search_session->has_deferred_reason());
+  };
+  const auto &selected = p->menu[index - 1];
+  auto *e = selected.executor;
+  if (e && (!e->valid(s) || !e->configured)) return -1;
+  if ((e && e->executor.complete()) || !at_root()) return 0;
+  const auto arm = TACTIX_SCHED_PROGRAM;
+  if (tactix_schedule_select(h, TACTIX_OFFER(arm), search_progress(k)) != arm) return 0;
+  if (e) {
+    // A scheduled program may not insert a decision or move the trail.
+    for (const auto &step : e->executor.program().sequence) {
+      const int id = tactix_rule_id(step.rule.c_str());
+      if (id < 0 || (tactix_rules()[id].tier != RuleTier::Inprocess &&
+          step.rule != "LocalSearchGuidance" && step.rule != "SemanticVariableAdvice" &&
+          step.rule != "Propagate" && step.rule != "Lucky" && step.rule != "Walk" &&
+          step.rule != "Rephase")) return -1;
+    }
+  }
+  const auto choice = tactix_schedule_budget(h, arm, e ? h->plan.advances : 1, k.stats.conflicts);
+  const auto before = reasoning_sample(k, arm);
+  int verdict = 0;
+  for (uint64_t i = 0; i < choice.grant && at_root(); ++i) {
+    if (k.stop && *k.stop) { verdict = -1; break; }
+    auto &r = h->last;
+    r = {};
+    r.program = index;
+    if (!e) {
+      r.rule = tactix_rule_id("ExtendedResolution");
+      r.output = tactix_define_extension(s, selected.gate, selected.left, selected.right);
+      r.status = r.output > 0 ? TACTIX_ONLINE_COMPLETED : TACTIX_ONLINE_INAPPLICABLE;
+      r.changed = r.output > 0;
+      r.applications = r.work = r.changed;
+      r.complete = 1;
+      h->plan.program = 0; // A fresh definition always needs a fresh request.
+      break;
+    }
+    tactix_online_execution_result result{};
+    if (tactix_online_executor_advance(s, e, nullptr, &result)) { verdict = -1; break; }
+    const auto &a = result.base;
+    r = {a.step_id, a.work, a.applications, index, a.rule_id, a.work_unit,
+         a.status, a.made_rule_progress, e->executor.complete(), 0};
+    if (a.status == TACTIX_ONLINE_SAT) verdict = 10;
+    if (a.status == TACTIX_ONLINE_UNSAT) verdict = 20;
+    if (a.status == TACTIX_ONLINE_CONFLICT) break; // the ordinary loop owns analysis
+    if (a.status == TACTIX_ONLINE_INTERRUPTED || a.status == TACTIX_ONLINE_INVALID_REQUEST ||
+        a.status == TACTIX_ONLINE_ACCOUNTING_ERROR || a.status == TACTIX_ONLINE_RESOURCE_EXHAUSTED)
+      verdict = -1;
+    if (verdict || r.complete || a.status == TACTIX_ONLINE_STALE_REQUEST ||
+        a.status == TACTIX_ONLINE_BUDGET_EXHAUSTED) break;
+  }
+  tactix_schedule_complete(h, choice, before, reasoning_sample(k, arm));
+  return verdict;
 }
 
 uint64_t tactix_online_executor_consumed(const tactix_online_executor *e, uint64_t id) {

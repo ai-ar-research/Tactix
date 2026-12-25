@@ -4521,7 +4521,7 @@ int DefaultPolicy::solve_impl(Kernel &k, volatile sig_atomic_t *stop,
             amo_enabled_graph_root_progress)) {
       if (inprocess_reach_root(k))
         return finish(20);
-      if (bce_guard(k) && (!schedule.external || tactix_schedule_admit(&schedule, tactix_rule_id("BCE")))) {
+      if (bce_guard(k) && (!schedule.external || tactix_schedule_admit(&schedule, tactix_rule_id("BCE"), k.stats.conflicts))) {
         const ApplyResult bce = port::complete_action(completion_,
             FeedbackKind::Rule, "BCE", INSTANCE_CANONICAL, [&] {
               return execution::native_rule_feedback(k, "BCE", INSTANCE_CANONICAL,
@@ -4691,6 +4691,10 @@ int DefaultPolicy::solve_impl(Kernel &k, volatile sig_atomic_t *stop,
   retention.release();
   presearch_ticks->leave();
   presearch_ticks.reset();
+  if (planner_ && schedule.plan.program) {
+    const int code = tactix_schedule_execute(view_, &schedule, planner_);
+    if (code) return finish(code < 0 ? 0 : code);
+  }
   // Kissat has no collection point between late Lucky and search
   // (preprocess.c:57, reduce.c:160-185); later compaction stays coupled to
   // Reduce. Tactix keeps root-unit literals for stable IDs and proof witnesses,
@@ -4739,6 +4743,29 @@ int DefaultPolicy::solve_impl(Kernel &k, volatile sig_atomic_t *stop,
     if (verdict) return finish(verdict < 0 ? 0 : verdict);
   }
 }
+
+namespace {
+bool simplify_assumptions(Kernel &k, tactix_schedule &s) {
+  static const int rules[] = {tactix_rule_id("BacktrackableSubsume"),
+                              tactix_rule_id("BacktrackableStrengthen"),
+                              tactix_rule_id("BacktrackableEliminate")};
+  tactix_slot_order order[] = {{rules[0], 0}, {rules[1], 1}, {rules[2], 2}};
+  if (s.external) tactix_schedule_order(&s, order, std::size(order));
+  for (const auto &slot : order) {
+    const int id = slot.rule;
+    assert(id >= 0);
+    if (id < 0) continue;
+    const auto &rule = tactix_rules()[id];
+    if (!rule_guard(rule, k) || !tactix_schedule_admit(&s, id, k.stats.conflicts)) continue;
+    const uint64_t before = k.stats.ticks;
+    const bool applied = port::apply_rule(rule, k) == ApplyResult::Ok;
+    if (s.external) tactix_schedule_slot(&s, id, rule.name, k.stats.conflicts, before,
+                                         k.stats.ticks, 0, true, applied, nullptr);
+    if (applied) return true;
+  }
+  return false;
+}
+} // namespace
 
 // One search episode: propagate, analyze, decide and the native search-time
 // schedules (Reduce, mode switch, Reorder, Rephase) until the next scheduled
@@ -4824,7 +4851,8 @@ int DefaultPolicy::run_search(Kernel &k, SearchContext &c) {
       case session::AssumptionStatus::Propagate:
       case session::AssumptionStatus::Analyze: continue;
       case session::AssumptionStatus::Ready:
-        if (query->backtrackable_inprocessing_enabled() && query->inprocess_assumptions(t))
+        if (query->backtrackable_inprocessing_enabled() && query->open_assumption_window(t) &&
+            simplify_assumptions(k, schedule))
           continue;
         break;
       default:
@@ -5204,12 +5232,17 @@ int DefaultPolicy::after_restart(Kernel &k, SearchContext &c) {
     }
   }
   auto &s = inprocess_.schedule;
-  if (!c.restart_keep && tactix_schedule_due_review(&s, k.stats.conflicts, k.stats.search_ticks) &&
+  const bool review = tactix_schedule_due_review(&s, k.stats.conflicts, k.stats.search_ticks);
+  if (!c.restart_keep && (review || s.plan.program) &&
       !k.level && kernel_propagation_fixpoint(k) && !k.conflict_valid && !kernel_terminating(k)) {
-    auto o = planner_ ? plan_observation(k) : tactix_observation{};
-    o.search = search_progress(k);
-    if (tactix_schedule_review(&s, planner_, o) < 0) return -1;
-    if (planner_) resume_plan(k, c);
+    if (review) {
+      auto o = planner_ ? plan_observation(k) : tactix_observation{};
+      o.search = search_progress(k);
+      if (tactix_schedule_review(&s, planner_, o) < 0) return -1;
+    }
+    if (s.plan.program)
+      if (const int code = tactix_schedule_execute(view_, &s, planner_)) return code;
+    if (review && planner_) resume_plan(k, c);
   }
   feedback.continue_search(c.restart_keep ? IntervalStart::PartialContinuation
                                 : IntervalStart::NativeContinuation);
@@ -5307,7 +5340,7 @@ void slot_trace_entry(const Kernel &k, const DefaultInprocessScheduler::SlotEntr
 bool DefaultInprocessScheduler::slot_entry_admissible(SlotEntry &e, const Kernel &k,
                                           const SlotPhaseCtx &ctx) {
   if (!e.enabled || ctx.phase_unsat || (schedule.external &&
-      (!tactix_schedule_admit(&schedule, e.rule) ||
+      (!tactix_schedule_admit(&schedule, e.rule, k.stats.conflicts) ||
        (!std::strcmp(tactix_rules()[e.rule].name, "Factor") &&
         !tactix_schedule_allows(&schedule, TACTIX_SCHED_FACTOR, k.stats.conflicts))))) {
     e.tm.dec_disabled++;
@@ -6804,6 +6837,15 @@ int DefaultInprocessScheduler::run_phase(Kernel &k, SlotGroup group,
                          : k.stats.conflicts == 0
                                ? 1
                                : static_cast<int>(config().phase_rounds);
+  std::vector<tactix_slot_order> order;
+  if (schedule.external) {
+    order.reserve(entries.size());
+    for (unsigned i = 0; i < entries.size(); ++i) {
+      const auto &e = entries[i];
+      order.push_back({e.group == group && e.followup == strategy::Followup::None ? e.rule : -1, i});
+    }
+    tactix_schedule_order(&schedule, order.data(), order.size());
+  }
   const uint64_t slot_loop_started = now_nanos();
   for (ctx.outer = 0;
        ctx.outer < rounds && !ctx.phase_unsat &&
@@ -6822,7 +6864,8 @@ int DefaultInprocessScheduler::run_phase(Kernel &k, SlotGroup group,
           return port::execute_action(k, execution::BeginForwardRoundRequest{})
                      ? ApplyResult::Ok : ApplyResult::NoOp;
         });
-    for (size_t slot = 0; slot < entries.size(); slot++) {
+    for (size_t i = 0; i < entries.size(); ++i) {
+      const size_t slot = order.empty() ? i : order[i].index;
       SlotEntry &e = entries[slot];
       if (e.group != group)
         continue; // the other clock's pipeline: not offered here at all
@@ -7234,9 +7277,9 @@ int default_solve(Kernel &k, volatile sig_atomic_t *stop) {
 }
 
 int default_solve(Kernel &k, volatile sig_atomic_t *stop,
-                  strategy::RegionProgram *regions, const tactix_planner *planner) {
+                  strategy::RegionProgram *regions, const tactix_planner *planner, tactix_solver *view) {
   DefaultPolicy policy(shipped_default_strategy_config());
-  policy.set_planner(planner);
+  policy.set_planner(planner, view);
   const int res = policy.solve(k, stop, regions);
   if (strategy_flag("TACTIX_STRATEGY_CONFIG"))
     std::printf("c strategy-config %s\n",

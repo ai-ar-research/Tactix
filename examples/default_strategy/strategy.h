@@ -215,6 +215,7 @@ typedef struct strategy {
   int inprocess_initialized, search_limits_initialized, structured_consumed;
   uint64_t last_reduce_conflicts, bve_level;
   slot_entry *entries;
+  tactix_slot_order *order;
   int entry_count;
   int *candidate_orders;       /* per rule id: the last occurrence's order */
   uint32_t bve_level_index, bve_rounds_run;
