@@ -20,7 +20,7 @@ inline strategy::controller::FeedbackOutcome native_rule_outcome(
       (name == "Sweep" && k.sweep_incomplete);
   out.invocation.selection_complete = !incomplete;
   // Never poll kernel_terminating() here: interruption fuzzing advances.
-  if (k.stop && *k.stop) out.invocation.status = strategy::InvocationStatus::Interrupted;
+  if (kernel_stop_requested(k)) out.invocation.status = strategy::InvocationStatus::Interrupted;
   else if (incomplete) {
     out.invocation.status = strategy::InvocationStatus::BudgetExhausted;
     out.invocation.budget_status = strategy::BudgetStatus::Exhausted;

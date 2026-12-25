@@ -195,7 +195,7 @@ static_assert(std::is_same_v<sig_atomic_t, int>, "tactix_set_interrupt takes a s
 
 int tactix_set_interrupt(tactix_c_handle *s, volatile int *flag) {
   if (!s) return -1;
-  kernel_of(s).stop = flag;
+  kernel_of(s).interrupt = flag;
   return 0;
 }
 

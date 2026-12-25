@@ -465,7 +465,7 @@ uint32_t bve_find_definition(const Kernel &k, Lit px,
     return true;
   };
   if (!settle(s.solver.solve_interruptible({}, k.bve_definition_budget,
-                                           SubTickMode::Kitten, k.stop),
+                                           SubTickMode::Kitten, kernel_rule_signal(k)),
               1, k.bve_definition_budget))
     return 0;
   const auto refinement_budget = [&] {
@@ -486,7 +486,7 @@ uint32_t bve_find_definition(const Kernel &k, Lit px,
       ceiling = UINT64_MAX - delta <= current ? UINT64_MAX : current + delta;
     }
     const SubResult res = s.solver.solve_interruptible(
-        {}, ceiling, SubTickMode::Kitten, k.stop);
+        {}, ceiling, SubTickMode::Kitten, kernel_rule_signal(k));
     assert(res != SubResult::Sat && "an UNSAT core subset became SAT");
     if (!settle(res, core, refinement_budget()))
       return 0;

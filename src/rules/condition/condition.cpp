@@ -72,7 +72,7 @@ RuleEligibility condition_guard(const Kernel &k) {
 
 bool condition_prepare(Kernel &k, const ConditionInstance &instance,
                        ConditionPrepared &prepared) {
-  if (!condition_guard(k) || (k.stop && *k.stop))
+  if (!condition_guard(k) || kernel_stop_requested(k))
     return false;
   const auto &clause = instance.clause;
   const auto &witness = instance.witness;
@@ -130,7 +130,7 @@ bool condition_prepare(Kernel &k, const ConditionInstance &instance,
         target = ref;
         break;
       }
-      if (k.stop && *k.stop)
+      if (kernel_stop_requested(k))
         return false;
     }
     if (target == INVALID_REF)
@@ -153,7 +153,7 @@ bool condition_prepare(Kernel &k, const ConditionInstance &instance,
           !preserved(current->lits, current->size, witness_values, forced,
                      temporary))
         return false;
-      if (k.stop && *k.stop)
+      if (kernel_stop_requested(k))
         return false;
     }
     for (Lit a = 0; a < 2 * k.nvars; ++a) {
@@ -163,14 +163,14 @@ bool condition_prepare(Kernel &k, const ConditionInstance &instance,
         const Lit pair[2] = {a, entry.other()};
         if (!preserved(pair, 2, witness_values, forced, temporary))
           return false;
-        if (k.stop && *k.stop)
+        if (kernel_stop_requested(k))
           return false;
       }
-      if (k.stop && *k.stop)
+      if (kernel_stop_requested(k))
         return false;
     }
   }
-  if (k.stop && *k.stop)
+  if (kernel_stop_requested(k))
     return false;
 
   // Reserve the reconstruction record (both full vectors) before deleting.

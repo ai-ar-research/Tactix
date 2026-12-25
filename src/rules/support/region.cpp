@@ -167,7 +167,7 @@ ApplyResult RegionSession::infer(const RegionQuery &q) {
   ++k.stats.region_queries;
   const SubLit assumption = sub_lit(local_[var_of(p)], negated(p));
   const auto result = solver_.solve_interruptible(
-      {assumption}, q.ticks, SubTickMode::Entries, k.stop);
+      {assumption}, q.ticks, SubTickMode::Entries, kernel_rule_signal(k));
   k.stats.region_ticks += work_ + solver_.ticks();
   kernel_charge_ticks(k, work_ + solver_.ticks());
   if (result != SubResult::Unsat) {

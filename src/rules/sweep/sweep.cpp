@@ -28,7 +28,7 @@ SubResult sweep_solve(Kernel &k, SweepEnv &e,
   e.solver.randomize_phases();
   // The external stop bounds both finite and unlimited embedded solves.
   return e.solver.solve_interruptible(assumptions, budget,
-                                      SubTickMode::Kitten, k.stop);
+                                      SubTickMode::Kitten, kernel_rule_signal(k));
 }
 
 // One counted embedded solve under `r.assumptions`. Traced builds record it as

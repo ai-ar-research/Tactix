@@ -522,7 +522,7 @@ SubstitutionRedundancyGeneralResult substitution_redundancy_next_general(
         parse_witness(k, candidate.front(), instance, witness, active) && active &&
         !clause_already_true(k, candidate)) {
       const ValidationResult checked = validate_semantics(
-          k, candidate, witness, parameters, stop ? stop : k.stop);
+          k, candidate, witness, parameters, kernel_rule_signal(k, stop));
       if (checked.status == ValidationStatus::Interrupted)
         return finish(result, SubstitutionRedundancyGeneralStatus::Interrupted);
       if (checked.status == ValidationStatus::ResourceExhausted)
@@ -630,12 +630,12 @@ substitution_redundancy_apply_detailed_impl(
   // A certificate only skips the formula scan; the tuple must still be valid.
   if (certified && !certified_unique_literal_amo)
     assert(validate_semantics(k, candidate, witness, parameters,
-                              stop ? stop : k.stop)
+                              kernel_rule_signal(k, stop))
                .status != ValidationStatus::Inapplicable);
 #endif
   if (!certified) {
     const ValidationResult checked = validate_semantics(
-        k, candidate, witness, parameters, stop ? stop : k.stop);
+        k, candidate, witness, parameters, kernel_rule_signal(k, stop));
     outcome.validation_ticks = checked.ticks;
     k.stats.sr_validation_ticks += checked.ticks;
     if (checked.status != ValidationStatus::Valid) {

@@ -89,6 +89,7 @@ struct tactix_solver {
   std::unique_ptr<DefaultPolicy> search_episodes;
   volatile sig_atomic_t *query_stop=nullptr;
   volatile sig_atomic_t *saved_query_stop=nullptr;
+  const volatile sig_atomic_t *saved_interrupt=nullptr;
   uint64_t *saved_tick_sink=nullptr;
   session::QuerySolveStatus query_status=session::QuerySolveStatus::Complete;
   std::vector<Lit> scratch;
@@ -148,8 +149,10 @@ struct tactix_solver {
       :kernel(*q.kernel(q.ticket())),default_options(options),heuristics(*kernel.h),
        proof(*kernel.proof),structural_action_sessions(*q.execution_services(q.ticket())),
        query_owner(&q),query_ticket(q.ticket()),query_policy(&policy),query_stop(stop),
-       saved_query_stop(kernel.stop),saved_tick_sink(kernel.tick_sink),input_completed(true) {
+       saved_query_stop(kernel.stop),saved_interrupt(kernel.interrupt),
+       saved_tick_sink(kernel.tick_sink),input_completed(true) {
     kernel.stop=stop;
+    kernel.interrupt=nullptr;
   }
   ~tactix_solver() {
     bve_schedule.reset();
@@ -166,6 +169,7 @@ struct tactix_solver {
     if (startup_retention) kernel.substitute_retention=retention_before;
     if (query_owner) {
       kernel.stop=saved_query_stop;
+      kernel.interrupt=saved_interrupt;
       kernel.tick_sink=saved_tick_sink;
     }
   }
@@ -1968,7 +1972,7 @@ int tactix_read_strategy_state(tactix_solver *s, tactix_strategy_state *out) {
       k.stats.sr_applied, k.stats.sr_unique_literal_amo_binaries,
       k.stats.sr_nonforcing_cuts_declined, k.stats.sr_post_amo_nonhelper_applied,
       k.stats.sr_post_amo_graph_root_units,
-      (k.stop && *k.stop) || (s->query_stop && *s->query_stop) ||
+      kernel_stop_requested(k, s->query_stop) ||
           (s->query_owner && s->query_owner->termination_requested()) ? 1 : 0,
       static_cast<int>(s->query_status)};
   return 0;
@@ -2887,7 +2891,7 @@ int tactix_schedule_execute(tactix_solver *s, tactix_schedule *h, const tactix_p
   const auto before = reasoning_sample(k, arm);
   int verdict = 0;
   for (uint64_t i = 0; i < choice.grant && at_root(); ++i) {
-    if (k.stop && *k.stop) { verdict = -1; break; }
+    if (kernel_stop_requested(k)) { verdict = -1; break; }
     auto &r = h->last;
     if (!e) {
       r = {};

@@ -3874,14 +3874,14 @@ session::QuerySolveResult DefaultPolicy::solve_query(
     return {session::QuerySolveStatus::InvalidModel, 0};
   if (query.projection_state(query.ticket()).restore)
     return {session::QuerySolveStatus::RestorationRequired, 0};
-  if (stop && *stop)
+  if (kernel_stop_requested(*k, stop))
     return {session::QuerySolveStatus::Interrupted, 0};
   auto status = session::QuerySolveStatus::Complete;
   const int result = solve_impl<true>(*k, stop, &query, &status, regions);
   query.drain_learned(query.ticket(), stop);
   if (!result && status == session::QuerySolveStatus::Complete)
-    status = stop && *stop ? session::QuerySolveStatus::Interrupted
-                          : session::QuerySolveStatus::Unknown;
+    status = kernel_stop_requested(*k, stop) ? session::QuerySolveStatus::Interrupted
+                                             : session::QuerySolveStatus::Unknown;
   return {status, result};
 }
 
@@ -4149,7 +4149,7 @@ int DefaultPolicy::review_plan(const Kernel &k) {
     o.native_due = tactix_schedule_deadlines(rephase.next_conflicts, inprocess_.probe_clock.next_conflicts,
                                             inprocess_.probe_clock.rounds, inprocess_.elim_clock.next_conflicts);
   const int reviewed = tactix_schedule_review(&s, planner_, o);
-  return s.plan.program && !view_ ? -1 : reviewed;
+  return (s.plan.program && !view_) || kernel_stop_requested(k) ? -1 : reviewed;
 }
 
 // Enter the selected CDCL episode. An unchanged plan leaves all histories
@@ -4209,6 +4209,7 @@ int DefaultPolicy::solve_impl(Kernel &k, volatile sig_atomic_t *stop,
                               session::QuerySolveStatus *query_status,
                               strategy::RegionProgram *regions) {
   KernelStopPublisher stop_published(k, stop);
+  if (kernel_stop_requested(k)) return 0;
   configure_from_env(k);
   if constexpr (Query) pose_query_programs(config_);
   // The policy picks initial choices; explicit applications keep all.
@@ -4276,7 +4277,7 @@ int DefaultPolicy::solve_impl(Kernel &k, volatile sig_atomic_t *stop,
       retention.release(); feedback.finish(20, StopReason::Unsat); return 20;
     }
     if constexpr (Query) query->poll_terminate(stop);
-    if (regions->pending() || (stop && *stop)) {
+    if (regions->pending() || kernel_stop_requested(k)) {
       progress_.finish(k, 0);
       feedback.finish(0, StopReason::Interrupted);
       return 0;
@@ -4524,7 +4525,7 @@ int DefaultPolicy::solve_impl(Kernel &k, volatile sig_atomic_t *stop,
     structured_root_grew_trail = k.trail.size() > structured_trail_before;
     if (structured_result == 20 || (structured_result == 10 && accept_model()))
       return finish(structured_result);
-    if ((stop && *stop) || (k.stop && *k.stop))
+    if (kernel_stop_requested(k))
       return finish(0);
     const uint64_t amo_binaries_added =
         k.stats.sr_unique_literal_amo_binaries - amo_binaries_before;
@@ -4563,7 +4564,7 @@ int DefaultPolicy::solve_impl(Kernel &k, volatile sig_atomic_t *stop,
         if (bce == ApplyResult::Unsat)
           return finish(20);
       }
-      if ((stop && *stop) || (k.stop && *k.stop))
+      if (kernel_stop_requested(k))
         return finish(0);
     }
   }
@@ -4911,7 +4912,7 @@ int DefaultPolicy::run_search(Kernel &k, SearchContext &c) {
     // branches without advancing their clocks.
     if (k.affine_matrix_search_session &&
         k.affine_matrix_search_session->has_deferred_reason()) {
-      if (stop && *stop) {
+      if (kernel_stop_requested(k)) {
         if (!discharge_affine_reason(k)) return 0;
         return 0;
       }
@@ -5197,7 +5198,7 @@ int DefaultPolicy::run_search(Kernel &k, SearchContext &c) {
       c.due_group = action == TACTIX_SCHED_PROBE ? SlotGroup::Probe : SlotGroup::Eliminate;
       return SEARCH_PASS_DUE;
     }
-    if (stop && *stop)
+    if (kernel_stop_requested(k))
       return 0;
     const Lit decision = search_decide(k);
     event_trace.detail(k, "decision", kernel_externalize(k, decision));
@@ -5781,7 +5782,7 @@ DefaultInprocessScheduler::run_dosed_entry(Kernel &k, SlotEntry &e, const RuleVT
             var_of(rl) < k.nvars && !k.bve_retry[var_of(rl)])
           continue;
       }
-      if (ctx.stop && *ctx.stop)
+      if (kernel_stop_requested(k, ctx.stop))
         break; // §6: a dose can enumerate thousands of candidates
       if (e.cursor_enabled) {
         e.cursor = instance_key(payload) + 1;
@@ -6890,7 +6891,7 @@ int DefaultInprocessScheduler::run_phase(Kernel &k, SlotGroup group,
   const uint64_t slot_loop_started = now_nanos();
   for (ctx.outer = 0;
        ctx.outer < rounds && !ctx.phase_unsat &&
-       !(stop && *stop);
+       !kernel_stop_requested(k, stop);
        ctx.outer++) {
     // Kissat `SET_EFFORT_LIMIT(forward_steps)` sits in
     // `forward_subsume_all_clauses`, once per elimination round: the reference
@@ -6913,7 +6914,7 @@ int DefaultInprocessScheduler::run_phase(Kernel &k, SlotGroup group,
       const RuleVTable &r = rules[e.rule];
       if (initial_fast_elimination_active_ && std::strcmp(r.name, "BVE"))
         continue;
-      if (stop && *stop)
+      if (kernel_stop_requested(k, stop))
         break; // §6: leave the phase promptly; cleanup runs at its exit
       e.tm.occasions++;
       const bool followup = followup_admissible(e, k, ctx);

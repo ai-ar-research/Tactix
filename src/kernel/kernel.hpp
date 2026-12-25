@@ -870,6 +870,9 @@ struct Kernel {
   };
   std::vector<FreshVars> fresh_var_events;
   volatile sig_atomic_t *stop = nullptr;
+  // Only the solve owner can latch a termination callback into stop.
+  // A public client can also supply its own, read-only signal.
+  const volatile sig_atomic_t *interrupt = nullptr;
   uint32_t stop_fuzz = 0;
   mutable uint64_t stop_fuzz_state = 0x9E3779B97F4A7C15ull;
   bool factor_composite = false;
@@ -1841,6 +1844,17 @@ inline bool kernel_probing_rollback_active(const Kernel &k) {
 }
 
 
+inline bool kernel_stop_requested(const Kernel &k, const volatile sig_atomic_t *local = nullptr) {
+  return (local && *local) || (k.stop && *k.stop) || (k.interrupt && *k.interrupt);
+}
+
+// A nested solver takes a single asynchronous signal. The owner polls
+// its termination callback outside this synchronous invocation.
+inline const volatile sig_atomic_t *kernel_rule_signal(
+    const Kernel &k, const volatile sig_atomic_t *local = nullptr) {
+  return k.interrupt ? k.interrupt : local ? local : k.stop;
+}
+
 inline bool kernel_terminating(const Kernel &k) {
   if (k.stop_fuzz) {
     k.stop_fuzz_state = k.stop_fuzz_state * 6364136223846793005ull + 1442695040888963407ull;
@@ -1849,7 +1863,7 @@ inline bool kernel_terminating(const Kernel &k) {
       return true;
     }
   }
-  return k.stop && *k.stop;
+  return kernel_stop_requested(k);
 }
 
 // `work_budget_bounded` distinguishes an explicit zero allowance from

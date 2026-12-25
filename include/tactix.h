@@ -2336,7 +2336,9 @@ const uint64_t *tactix_counter_view(tactix *, int counter_id);
 
 /* A flag (a signal handler's volatile sig_atomic_t, or NULL) every rule
  * application polls at its atomic boundaries, stopping once it is nonzero.
- * It must outlive its installation. Returns 0, or -1 for a NULL session. */
+ * The flag must outlive its installation. The solver only reads it.
+ * A query also observes its session's termination request. Passing NULL
+ * clears just this flag. Returns 0, or -1 for a NULL session. */
 int tactix_set_interrupt(tactix *, volatile int *flag);
 
 /* State observations: tactix_observe(s, TACTIX_OBSERVE_*, argument). The

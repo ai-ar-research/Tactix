@@ -974,7 +974,7 @@ InvocationStatus enumerate_complete_instances(Kernel &k,
                                               std::vector<uint64_t> &out,
                                               volatile sig_atomic_t *stop) {
   out.clear();
-  if ((stop && *stop) || (k.stop && *k.stop))
+  if (kernel_stop_requested(k, stop))
     return InvocationStatus::Interrupted;
   const auto enumerate =
       rule.semantic_instances ? rule.semantic_instances : rule.instances;
@@ -984,13 +984,13 @@ InvocationStatus enumerate_complete_instances(Kernel &k,
   }
   uint32_t cap = 64;
   for (;;) {
-    if ((stop && *stop) || (k.stop && *k.stop)) {
+    if (kernel_stop_requested(k, stop)) {
       out.clear();
       return InvocationStatus::Interrupted;
     }
     out.resize(cap);
     const uint32_t count = enumerate(k, out.data(), cap);
-    if ((stop && *stop) || (k.stop && *k.stop)) {
+    if (kernel_stop_requested(k, stop)) {
       out.clear();
       return InvocationStatus::Interrupted;
     }
@@ -1372,10 +1372,10 @@ bool OnlineStrategyExecutor::prepare_selection(Kernel &k,
     const auto *configured = std::get_if<BveParameters>(&step.parameters);
     const BveParameters parameters =
         configured ? *configured : BveParameters::from_kernel(k);
-    if ((stop && *stop) || (k.stop && *k.stop))
+    if (kernel_stop_requested(k, stop))
       return fail(InvocationStatus::Interrupted);
     bve_complete_instances(k, rule, parameters, runtime.selection);
-    if ((stop && *stop) || (k.stop && *k.stop)) {
+    if (kernel_stop_requested(k, stop)) {
       runtime.selection.clear();
       return fail(InvocationStatus::Interrupted);
     }
@@ -1451,14 +1451,14 @@ InvocationResult OnlineStrategyExecutor::advance(
     out.selection_complete = true;
     return out;
   }
-  if ((stop && *stop) || (k.stop && *k.stop)) {
+  if (kernel_stop_requested(k, stop)) {
     out.status = InvocationStatus::Interrupted;
     return out;
   }
 
   for (;;) {
     // Poll at composition boundaries so empty-scope loops stay interruptible.
-    if ((stop && *stop) || (k.stop && *k.stop)) {
+    if (kernel_stop_requested(k, stop)) {
       out.status = InvocationStatus::Interrupted;
       out.selection_complete = false;
       return out;
@@ -1981,7 +1981,7 @@ InvocationResult OnlineStrategyExecutor::advance(
                   if (!condition_prepare(k, selected, prepared)) {
                     condition_declined = true;
                     condition_interrupted =
-                        (stop && *stop) || (k.stop && *k.stop);
+                        kernel_stop_requested(k, stop);
                     return ApplyResult::NoOp;
                   }
                   return apply_rule_structured(rule, k, "exact-condition", [&] {
