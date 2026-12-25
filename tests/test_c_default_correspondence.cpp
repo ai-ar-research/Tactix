@@ -632,7 +632,7 @@ void check_early_passes(const std::string &scratch, bool adaptive) {
 
 // A copied Condition program and an exact ER request are independently
 // selectable through both planned solve entry points.
-void check_root_work(bool client, unsigned selection) {
+void check_root_work(bool client, unsigned selection, bool service = true) {
   tactix_c_handle *s = tactix_init();
   for (int lit : {1, 2, 0, 1, 2, 0, -1, 3, 0, -3, 4, 0})
     assert(!tactix_add_checked(s, lit));
@@ -648,9 +648,11 @@ void check_root_work(bool client, unsigned selection) {
   step.budget_unlimited = 1;
   step.condition_instances = &cube;
   step.condition_instance_count = 1;
-  // The first step finds a fixpoint. Its cursor still moves to Condition.
+  // At a fixpoint only an explicit service consumes this step. An
+  // ordinary Propagate is inapplicable and must not skip to Condition.
   tactix_online_step propagate{};
   propagate.step_id = 41;
+  if (service) propagate.post_application = TACTIX_ONLINE_POST_PROPAGATE;
   propagate.rule_id = tactix_rule_id("Propagate");
   propagate.granularity = TACTIX_ONLINE_GRANULARITY_CANONICAL;
   propagate.repeat_mode = TACTIX_ONLINE_REPEAT_ONCE;
@@ -662,13 +664,19 @@ void check_root_work(bool client, unsigned selection) {
   auto *e = tactix_online_executor_create(s);
   assert(e && !tactix_online_executor_configure(s, e, &program, 1, 0));
   const tactix_root_work menu[] = {{e, 0, 0, 0}, {nullptr, TACTIX_EXTENSION_AND, 1, 2}};
+  struct Request { unsigned choice; bool service; } state{selection, service};
   auto choose = [](void *state, const tactix_observation *o, tactix_plan *plan) {
-    auto &choice = *static_cast<unsigned *>(state);
+    auto &[choice, service] = *static_cast<Request *>(state);
     if (!plan) {
       const auto &r = o->history->last;
-      assert(o->verdict == 10 && r.program == choice && r.applications == 1 && r.changed);
-      if (choice == 1) assert(r.step == 42);
-      else assert(r.output > 4);
+      assert(o->verdict == 10 && r.program == choice);
+      if (service) {
+        assert(r.applications == 1 && r.changed && r.complete);
+        if (choice == 1) assert(r.step == 42);
+        else assert(r.output > 4);
+      } else {
+        assert(r.status == TACTIX_ONLINE_INAPPLICABLE && !r.complete && !r.applications);
+      }
       choice = 0;
     } else {
       for (auto &a : plan->arm) a.effort = -1;
@@ -678,16 +686,15 @@ void check_root_work(bool client, unsigned selection) {
     }
     return 1;
   };
-  unsigned state = selection;
   const tactix_planner p{&state, choose, menu, 2};
   const int result = client ? tactix_default_solve_planned(s, nullptr, &p) : tactix_solve_planned(s, &p);
   if (selection <= 2) {
-    assert(!state && result == 10);
+    assert(!state.choice && result == 10);
     assert((tactix_value(s, 1) == 1 || tactix_value(s, 2) == 2) &&
            (tactix_value(s, -1) == -1 || tactix_value(s, 3) == 3) &&
            (tactix_value(s, -3) == -3 || tactix_value(s, 4) == 4));
-    assert(tactix_online_executor_consumed(e, 42) == (selection == 1));
-  } else assert(!result && state == selection);
+    assert(tactix_online_executor_consumed(e, 42) == (selection == 1 && service));
+  } else assert(!result && state.choice == selection);
   tactix_online_executor_release(e);
   tactix_release(s);
 }
@@ -796,8 +803,10 @@ int main(int argc, char **argv) {
   if (!extended) {
     check_planner(scratch, adaptive);
     check_early_passes(scratch, adaptive);
-    for (bool client : {false, true})
+    for (bool client : {false, true}) {
       for (unsigned choice : {1u, 2u, 3u}) check_root_work(client, choice);
+      check_root_work(client, 1, false);
+    }
   }
   int mismatches = 0, matched = 0;
   double policy_seconds = 0, c_seconds = 0;
