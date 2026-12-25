@@ -4,6 +4,7 @@
 #include "kernel/connected_occurrence.hpp"
 #include "kernel/occ.hpp"
 #include "kernel/splitmix64.hpp"
+#include "kernel/stop_signals.hpp"
 #include "kernel/structural_journal.hpp"
 #include "kernel/query_projection.hpp"
 #include "kernel/types.hpp"
@@ -1844,15 +1845,12 @@ inline bool kernel_probing_rollback_active(const Kernel &k) {
 }
 
 
-inline bool kernel_stop_requested(const Kernel &k, const volatile sig_atomic_t *local = nullptr) {
-  return (local && *local) || (k.stop && *k.stop) || (k.interrupt && *k.interrupt);
+inline StopSignals kernel_stop_signals(const Kernel &k, const volatile sig_atomic_t *local = nullptr) {
+  return {k.stop, k.interrupt, local};
 }
 
-// A nested solver takes a single asynchronous signal. The owner polls
-// its termination callback outside this synchronous invocation.
-inline const volatile sig_atomic_t *kernel_rule_signal(
-    const Kernel &k, const volatile sig_atomic_t *local = nullptr) {
-  return k.interrupt ? k.interrupt : local ? local : k.stop;
+inline bool kernel_stop_requested(const Kernel &k, const volatile sig_atomic_t *local = nullptr) {
+  return kernel_stop_signals(k, local).requested();
 }
 
 inline bool kernel_terminating(const Kernel &k) {

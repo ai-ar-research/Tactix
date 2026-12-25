@@ -200,7 +200,7 @@ bool authenticate_unique_literal_amo(const Kernel &k,
 class ValidationFormula {
 public:
   ValidationFormula(const Kernel &k, uint64_t limit,
-                    const volatile sig_atomic_t *stop)
+                    StopSignals stop)
       : limit_(limit), stop_(stop) {
     solver_.reset(k.nvars, SubSearchMode::Fixed);
     for (Var var = 0; var < k.nvars && available(); ++var) {
@@ -265,7 +265,7 @@ public:
 
 private:
   bool available() {
-    if (stop_ && *stop_) {
+    if (stop_.requested()) {
       interrupted_ = true;
       return false;
     }
@@ -288,7 +288,7 @@ private:
 
   SubSolver solver_;
   uint64_t limit_;
-  const volatile sig_atomic_t *stop_;
+  StopSignals stop_;
   uint64_t ticks_ = 0;
   bool interrupted_ = false;
   bool exhausted_ = false;
@@ -351,7 +351,7 @@ ValidationResult validate_semantics(
     const Kernel &k, const std::vector<Lit> &candidate,
     const ParsedWitness &witness,
     const SubstitutionRedundancyParameters &parameters,
-    const volatile sig_atomic_t *stop) {
+    StopSignals stop) {
   ValidationFormula formula(k, parameters.maximum_validation_ticks, stop);
   if (formula.status() != ValidationStatus::Valid)
     return {formula.status(), formula.ticks()};
@@ -522,7 +522,7 @@ SubstitutionRedundancyGeneralResult substitution_redundancy_next_general(
         parse_witness(k, candidate.front(), instance, witness, active) && active &&
         !clause_already_true(k, candidate)) {
       const ValidationResult checked = validate_semantics(
-          k, candidate, witness, parameters, kernel_rule_signal(k, stop));
+          k, candidate, witness, parameters, kernel_stop_signals(k, stop));
       if (checked.status == ValidationStatus::Interrupted)
         return finish(result, SubstitutionRedundancyGeneralStatus::Interrupted);
       if (checked.status == ValidationStatus::ResourceExhausted)
@@ -630,12 +630,12 @@ substitution_redundancy_apply_detailed_impl(
   // A certificate only skips the formula scan; the tuple must still be valid.
   if (certified && !certified_unique_literal_amo)
     assert(validate_semantics(k, candidate, witness, parameters,
-                              kernel_rule_signal(k, stop))
+                              kernel_stop_signals(k, stop))
                .status != ValidationStatus::Inapplicable);
 #endif
   if (!certified) {
     const ValidationResult checked = validate_semantics(
-        k, candidate, witness, parameters, kernel_rule_signal(k, stop));
+        k, candidate, witness, parameters, kernel_stop_signals(k, stop));
     outcome.validation_ticks = checked.ticks;
     k.stats.sr_validation_ticks += checked.ticks;
     if (checked.status != ValidationStatus::Valid) {

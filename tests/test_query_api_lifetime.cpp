@@ -25,31 +25,37 @@ static void interrupt_solve(bool borrowed) {
   struct Request {
     volatile sig_atomic_t flag = 1;
     int final = -1;
+    bool clear_on_finish = false;
   } request;
+  request.clear_on_finish = borrowed;
   const tactix_planner planner{
       &request, [](void *data, const tactix_observation *o, tactix_plan *plan) {
         auto &r = *static_cast<Request *>(data);
         if (plan) r.flag = 1;
-        else r.final = o->verdict;
+        else {
+          r.final = o->verdict;
+          if (r.clear_on_finish) r.flag = 0;
+        }
         return 1;
       }, nullptr, 0};
   assert(!tactix_set_interrupt(s, &request.flag));
   assert(!tactix_solve(s));
   assert(!tactix_solve_planned(s, &planner));
+  assert(request.flag && !owner);
   request.flag = 0;
   request.final = -1;
   assert(!tactix_solve_planned(s, &planner));
-  assert(request.flag && !owner && request.final == 0);
+  assert(!owner && request.final == 0);
   if (borrowed) {
     tactix_strategy_state state{};
     assert(!tactix_read_strategy_state(s, &state));
-    assert(state.stopped && state.query_status == static_cast<int>(QuerySolveStatus::Interrupted));
-    request.flag = 0;
+    assert(!state.stopped && state.query_status == static_cast<int>(QuerySolveStatus::Interrupted));
     query.set_terminate(nullptr, [](void *) { return 1; });
     assert(!tactix_solve(s));
     assert(owner && !request.flag);
     api_detail::destroy_query_execution(s);
   } else {
+    assert(request.flag);
     assert(!tactix_set_interrupt(s, nullptr));
     assert(tactix_solve(s) == 10);
     tactix_release(s);

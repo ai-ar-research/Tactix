@@ -4,7 +4,7 @@
 // definition.c), so it lives outside `src/rules/`.
 #pragma once
 
-#include <csignal>
+#include "kernel/stop_signals.hpp"
 #include <cstdint>
 #include <vector>
 
@@ -125,19 +125,19 @@ public:
   SubResult solve_interruptible(const std::vector<SubLit> &assumptions,
                                 uint64_t ticks_budget,
                                 SubTickMode tick_mode,
-                                const volatile sig_atomic_t *stop);
+                                StopSignals stop);
 
   // Unit propagation under temporary assumptions only.
   SubPropagationResult propagate_assumptions_only(
       const std::vector<SubLit> &assumptions, uint64_t ticks_budget,
-      const volatile sig_atomic_t *stop = nullptr);
+      StopSignals stop = {});
 
   // Persistent RUP oracle: check by BCP, unwind assumptions, install only an
   // accepted clause. `proof` captures the accepted clause and its ordered RUP
   // antecedents under stable oracle ids, and is cleared otherwise. Fixed mode
   // only, before any full solve; zero budget does no work.
   SubRupAdmission admit_rup(const std::vector<SubLit> &, uint64_t ticks_budget,
-                           const volatile sig_atomic_t *stop = nullptr,
+                           StopSignals stop = {},
                            SubStep *proof = nullptr);
 
   // Append a trusted premise to a Fixed-mode oracle, extending its variables if
@@ -190,7 +190,7 @@ public:
 private:
   template <bool Interruptible>
   SubResult solve_impl(const std::vector<SubLit> &, uint64_t, SubTickMode,
-                       const volatile sig_atomic_t *);
+                       StopSignals);
   // Clause header: `arena_[ref - 2]` id, `arena_[ref - 1]` size.
   using SubRef = uint32_t;
   static constexpr SubRef NO_REF = UINT32_MAX;

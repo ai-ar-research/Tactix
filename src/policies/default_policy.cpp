@@ -4142,6 +4142,7 @@ void DefaultPolicy::start_search(Kernel &k) {
 }
 
 int DefaultPolicy::review_plan(const Kernel &k) {
+  if (kernel_stop_requested(k)) return -1;
   auto &s = inprocess_.schedule;
   auto o = planner_ ? plan_observation(k) : tactix_observation{};
   o.search = search_progress(k);
@@ -4209,7 +4210,10 @@ int DefaultPolicy::solve_impl(Kernel &k, volatile sig_atomic_t *stop,
                               session::QuerySolveStatus *query_status,
                               strategy::RegionProgram *regions) {
   KernelStopPublisher stop_published(k, stop);
-  if (kernel_stop_requested(k)) return 0;
+  if (kernel_stop_requested(k)) {
+    if constexpr (Query) *query_status = session::QuerySolveStatus::Interrupted;
+    return 0;
+  }
   configure_from_env(k);
   if constexpr (Query) pose_query_programs(config_);
   // The policy picks initial choices; explicit applications keep all.
@@ -4352,6 +4356,10 @@ int DefaultPolicy::solve_impl(Kernel &k, volatile sig_atomic_t *stop,
   event_trace.macro(k, "startup_begin");
   auto finish = [&](int verdict) {
     if constexpr (Query) {
+      // The final planner callback can clear its own signal.
+      if (!verdict && *query_status == session::QuerySolveStatus::Complete &&
+          kernel_stop_requested(k))
+        *query_status = session::QuerySolveStatus::Interrupted;
       if (query->projection_state(query->ticket()).restore)
         *query_status = session::QuerySolveStatus::RestorationRequired;
       if (query->projection_state(query->ticket()).invalid_model)
