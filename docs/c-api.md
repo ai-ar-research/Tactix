@@ -247,6 +247,12 @@ retrying or call `tactix_set_interrupt(s, NULL)` to unregister it. On a
 borrowed IPASIR execution view, the session can still request termination
 independently.
 
+The [standalone C strategy](../examples/default_strategy/tactix_default.h)
+takes the flag directly. Pass it as the `stop` argument to
+`tactix_default_solve` or `tactix_default_solve_planned`. These functions
+replace the handle's interrupt flag for the solve and clear it on exit.
+Reinstall the flag before a subsequent built-in solve if you need it.
+
 Use `tactix_set_default_option` to configure the strategy that
 `tactix_solve` runs. Use `tactix_ipasir_set_default_option` for a built-in
 IPASIR strategy or prefix a CLI command with `NAME=value`. These options
