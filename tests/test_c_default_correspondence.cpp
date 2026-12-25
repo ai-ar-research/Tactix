@@ -509,7 +509,8 @@ void check_planner(const std::string &scratch, bool adaptive) {
     c.restart.glue_margin = 0.5;
   };
   struct Driver {
-    bool change;
+    bool change, crossed;
+    uint8_t phase;
     uint64_t reviews = 0, full = 0;
     bool stable = false, returned = false, done = false;
     static int choose(void *v, const tactix_observation *o, tactix_plan *p) {
@@ -525,24 +526,28 @@ void check_planner(const std::string &scratch, bool adaptive) {
         ++d.reviews;
       }
       if (s.installed.branch == TACTIX_BRANCH_EVSIDS) {
-        assert(o->search.stable && s.installed.restart == TACTIX_RESTART_RELUCTANT);
+        assert(o->search.stable && s.installed.phase == d.phase);
+        assert(s.installed.restart == (d.crossed ? TACTIX_RESTART_GLUE : TACTIX_RESTART_RELUCTANT));
         d.stable = true;
       }
       if (d.stable && s.installed.branch == TACTIX_BRANCH_VMTF) {
-        assert(!o->search.stable && s.installed.restart == TACTIX_RESTART_GLUE);
+        assert(!o->search.stable && s.installed.phase == d.phase);
+        assert(s.installed.restart == (d.crossed ? TACTIX_RESTART_RELUCTANT : TACTIX_RESTART_GLUE));
         d.returned = true;
       }
       if (!p) return 1;
       p->review_ticks = 1;
       if (d.change && d.reviews == 2)
-        p->search = {TACTIX_BRANCH_EVSIDS, TACTIX_RESTART_RELUCTANT, TACTIX_PHASE_NEGATIVE};
+        p->search = {TACTIX_BRANCH_EVSIDS,
+          uint8_t(d.crossed ? TACTIX_RESTART_GLUE : TACTIX_RESTART_RELUCTANT), d.phase};
       if (d.change && d.reviews == 3)
-        p->search = {TACTIX_BRANCH_VMTF, TACTIX_RESTART_GLUE, TACTIX_PHASE_POSITIVE};
+        p->search = {TACTIX_BRANCH_VMTF,
+          uint8_t(d.crossed ? TACTIX_RESTART_RELUCTANT : TACTIX_RESTART_GLUE), d.phase};
       return 1;
     }
   };
-  const auto run = [&](bool client, bool change) {
-    Driver driver{change};
+  const auto run = [&](bool client, uint8_t phase, bool crossed) {
+    Driver driver{phase != 0, crossed, phase};
     const tactix_planner planner{&driver, Driver::choose, nullptr, 0};
     auto result = emit(f, scratch, [&](tactix_c_handle *s, const DefaultStrategyConfig &c) {
       if (client) {
@@ -554,13 +559,16 @@ void check_planner(const std::string &scratch, bool adaptive) {
       return policy.solve(api_detail::kernel_for_fixed_testing(s), nullptr, api_detail::regions(s));
     });
     assert(driver.done && driver.reviews >= 3);
-    if (change) assert(driver.stable && driver.returned);
+    if (driver.change) assert(driver.stable && driver.returned);
     return result;
   };
   const auto baseline = emit(f, scratch, solve_policy);
-  assert(run(false, false) == baseline && run(true, false) == baseline);
-  const auto changed = run(false, true);
-  assert(changed != baseline && changed == run(true, true));
+  assert(run(false, 0, false) == baseline && run(true, 0, false) == baseline);
+  for (uint8_t phase = TACTIX_PHASE_SAVED; phase <= TACTIX_PHASE_ROTATE; ++phase)
+    for (bool crossed : {false, true}) {
+      const auto changed = run(false, phase, crossed);
+      assert(changed != baseline && changed == run(true, phase, crossed));
+    }
 }
 
 // A copied Condition program and an exact ER request are independently

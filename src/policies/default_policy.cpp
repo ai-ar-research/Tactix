@@ -4148,12 +4148,14 @@ void DefaultPolicy::resume_plan(Kernel &k, SearchContext &c) {
     DefaultRestartControl::reset_clock(k, config_.restart);
   }
   s.installed = next;
-  force_mode_ = next.branch ? next.branch : config_.mode.force;
   default_branching_.phase_order = next.phase;
   if (next.phase == TACTIX_PHASE_ROTATE) {
     const auto &b = config_.branching;
-    const auto i = s.rotations++ / b.focused_phase_switch_span;
-    default_branching_.rotation = b.focused_phase_pattern[i % b.focused_phase_pattern.size()];
+    default_branching_.rotation = 0;
+    if (b.focused_phase_switch_span && !b.focused_phase_pattern.empty()) {
+      const auto i = s.rotations++ / b.focused_phase_switch_span;
+      default_branching_.rotation = b.focused_phase_pattern[i % b.focused_phase_pattern.size()];
+    }
   }
   const bool change = next.branch && (next.branch == TACTIX_BRANCH_EVSIDS) != k.h->stable;
   if (change && switchmode_guard(k)) switch_search_mode(k, c);
@@ -4330,8 +4332,8 @@ int DefaultPolicy::solve_impl(Kernel &k, volatile sig_atomic_t *stop,
       if (*query_status != session::QuerySolveStatus::Complete) verdict = 0;
     }
     if (verdict) retention.release();
+    if (tactix_schedule_observing(&schedule)) tactix_schedule_settle(&schedule, search_progress(k));
     if (planner_ && schedule.external) {
-      tactix_schedule_settle(&schedule, search_progress(k));
       auto o = plan_observation(k);
       o.verdict = verdict;
       o.history = &schedule;
@@ -4413,7 +4415,8 @@ int DefaultPolicy::solve_impl(Kernel &k, volatile sig_atomic_t *stop,
   if (planner_ || schedule.adaptive) {
     auto o = planner_ ? plan_observation(k) : tactix_observation{};
     o.search = search_progress(k);
-    if (tactix_schedule_review(&schedule, planner_, o) < 0) return finish(0);
+    if (tactix_schedule_review(&schedule, planner_, o) != 1 ||
+        (schedule.plan.program && !view_)) return finish(0);
     if (!tactix_schedule_allows(&schedule, TACTIX_SCHED_WALK, k.stats.conflicts))
       configuration_checking_preprocessing_deferred_ = false;
   }
@@ -5018,7 +5021,7 @@ int DefaultPolicy::run_search(Kernel &k, SearchContext &c) {
       continue;
     }
     const bool pin_mode =
-        force_mode_ == 1 || (force_mode_ == 2 && k.h->stable);
+        schedule.installed.branch || force_mode_ == 1 || (force_mode_ == 2 && k.h->stable);
     if (!pin_mode && want_switch_mode(k) && switchmode_guard(k)) {
       switch_search_mode(k, c);
       continue;
@@ -5232,7 +5235,8 @@ int DefaultPolicy::after_restart(Kernel &k, SearchContext &c) {
     }
   }
   auto &s = inprocess_.schedule;
-  const bool review = tactix_schedule_due_review(&s, k.stats.conflicts, k.stats.search_ticks);
+  const bool review = !c.restart_keep && (s.adaptive || s.external) &&
+      tactix_schedule_checkpoint(&s, search_progress(k));
   if (!c.restart_keep && (review || s.plan.program) &&
       !k.level && kernel_propagation_fixpoint(k) && !k.conflict_valid && !kernel_terminating(k)) {
     if (review) {

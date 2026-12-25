@@ -459,15 +459,15 @@ int tactix_default_solve_planned(tactix *s, volatile sig_atomic_t *stop, const t
     ds_pose_vivify_tiers(t);
     reset_schedule(t);
     ds_inprocess_build(t);
-    if ((planner || t->schedule.adaptive) && ds_review_plan(t) < 0) verdict = STOPPED;
+    if ((planner || t->schedule.adaptive) && ds_review_plan(t) != 1) verdict = STOPPED;
     if (!tactix_schedule_allows(&t->schedule, TACTIX_SCHED_WALK, *t->conflicts)) t->cc_deferred = 0;
     if (!verdict) verdict = startup(t);
     if (!verdict && !t->unported) verdict = ds_search(t);
     ds_end_search_interval(t);
     if (verdict == STOPPED) verdict = 0;
   }
+  if (tactix_schedule_observing(&t->schedule)) tactix_schedule_settle(&t->schedule, ds_progress(t));
   if (planner && t->schedule.external) {
-    tactix_schedule_settle(&t->schedule, ds_progress(t));
     tactix_observation o = tactix_schedule_observe(t->s);
     o.history = &t->schedule;
     o.verdict = t->unported ? 0 : verdict;

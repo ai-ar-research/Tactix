@@ -2908,7 +2908,8 @@ int tactix_schedule_execute(tactix_solver *s, tactix_schedule *h, const tactix_p
     if (a.status == TACTIX_ONLINE_INTERRUPTED || a.status == TACTIX_ONLINE_INVALID_REQUEST ||
         a.status == TACTIX_ONLINE_ACCOUNTING_ERROR || a.status == TACTIX_ONLINE_RESOURCE_EXHAUSTED)
       verdict = -1;
-    if (verdict || r.complete || a.status == TACTIX_ONLINE_STALE_REQUEST ||
+    if (verdict || r.complete || (!r.changed && !a.applications) ||
+        a.status == TACTIX_ONLINE_NO_CHANGE || a.status == TACTIX_ONLINE_STALE_REQUEST ||
         a.status == TACTIX_ONLINE_BUDGET_EXHAUSTED) break;
   }
   tactix_schedule_complete(h, choice, before, reasoning_sample(k, arm));

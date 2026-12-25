@@ -25,8 +25,8 @@ typedef struct {
 
 typedef struct {
   uint64_t runs, last_tick, last_conflict, price, idle, saving, credit;
-  uint64_t calls, adjusted, skipped, work, cost;
-  uint64_t observed_cost, observed_search, resume;
+  uint64_t offers, calls, adjusted, skipped, work, cost, last_native, last_grant;
+  uint64_t observed_cost, observed_search, resume, proposed_cost, proposed_search;
   unsigned share;
   uint64_t publications, later_conflicts, later_ticks, later_expected;
   unsigned bundle;
@@ -57,7 +57,7 @@ typedef struct tactix_schedule {
   int started;
   tactix_plan plan;
   uint64_t through, minimum, reviews, next_review, last_review, since, proposals;
-  uint64_t rotations;
+  uint64_t through_conflicts, applied, expired, max_lag, rotations;
   tactix_search_profile installed;
   unsigned ready, withheld;
   int external;
@@ -82,7 +82,9 @@ static inline int tactix_schedule_allows(const tactix_schedule *s, tactix_schedu
                                          uint64_t conflicts) {
   if ((unsigned)arm >= TACTIX_SCHED_COUNT) return 0;
   const tactix_directive *action = &s->plan.arm[arm];
-  return action->effort >= 0 && conflicts >= action->after_conflicts;
+  return arm == TACTIX_SCHED_SEARCH ||
+         (action->effort >= 0 && action->priority >= s->plan.arm[TACTIX_SCHED_SEARCH].priority &&
+          conflicts >= action->after_conflicts);
 }
 /* Certificate closure separates two sets of independent startup actions.
  * A configured owner still needs its instance guard immediately before use. */
@@ -131,6 +133,9 @@ tactix_schedule_choice tactix_schedule_budget(tactix_schedule *, tactix_schedule
 void tactix_schedule_complete(tactix_schedule *, tactix_schedule_choice,
                               tactix_schedule_sample before, tactix_schedule_sample after);
 void tactix_schedule_settle(tactix_schedule *, tactix_schedule_progress);
+/* Cheap at a full restart. A pending observation earns a whole native
+ * interval before the clock itself may close it. */
+int tactix_schedule_checkpoint(tactix_schedule *, tactix_schedule_progress);
 
 /* One optional propagation service at an authenticated fixpoint. Existing
  * reasons must always be delivered, even if future work is deferred. */

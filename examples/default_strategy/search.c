@@ -483,7 +483,9 @@ static void resume_plan(strategy *t) {
     ds_update_restart_limit(t);
   }
   s->installed = s->plan.search;
-  if (s->installed.phase == TACTIX_PHASE_ROTATE) {
+  t->rotation = 0;
+  if (s->installed.phase == TACTIX_PHASE_ROTATE && t->set.branching.focused_phase_switch_span &&
+      t->set.branching.focused_phases) {
     const uint64_t epoch = s->rotations++ / t->set.branching.focused_phase_switch_span;
     t->rotation = t->set.branching.focused_phase[epoch % t->set.branching.focused_phases];
   }
@@ -532,7 +534,8 @@ static int restart(strategy *t) {
       if (batch == 2) t->er_restart_epoch = t->inprocess_epoch;
     }
   }
-  const int review = tactix_schedule_due_review(&t->schedule, *t->conflicts, *t->search_ticks);
+  const int review = !keep && (t->schedule.adaptive || t->schedule.external) &&
+      tactix_schedule_checkpoint(&t->schedule, ds_progress(t));
   if (!keep && (review || t->schedule.plan.program) &&
       !stat(t, TACTIX_STAT_LEVEL) && observe(t, TACTIX_OBSERVE_PROPAGATION_FIXPOINT) &&
       !observe(t, TACTIX_OBSERVE_CONFLICT) && !(t->stop && *t->stop)) {

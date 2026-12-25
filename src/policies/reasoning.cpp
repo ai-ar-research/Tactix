@@ -18,6 +18,8 @@ constexpr const char *names[] = {"CDCL", "Walk", "Rephase", "Probe", "Eliminate"
                                  "Affine", "Graph", "FX", "Factor", "ConflictER", "AffineStep",
                                  "Structure", "Lucky", "AffineRoot", "FastEliminate", "Program"};
 static_assert(std::size(names) == TACTIX_SCHED_COUNT);
+static_assert(TACTIX_SCHED_COUNT < 32 && TACTIX_PLAN_RULES <= 64);
+static_assert(tactix::LUCKY_INSTANCE_COUNT <= TACTIX_PLAN_CASCADE);
 
 // A fixpoint may be offered before every decision. Log first and
 // power-of-two occurrences, with every decline and the terminal totals.
@@ -44,11 +46,14 @@ tactix_observation plan_observation(const Kernel &k) {
   o.clauses = k.watches.binary_clauses() + k.live_irredundant_large;
   if (!k.inconsistent) {
     const auto &rules = tactix_rules();
+    assert(rules.size() <= TACTIX_PLAN_RULES);
     for (size_t i = 0; i < rules.size() && i < TACTIX_PLAN_RULES; ++i)
       if (rule_guard(rules[i], k)) o.applicable |= UINT64_C(1) << i;
-    for (unsigned id = 0; id < LUCKY_INSTANCE_COUNT; ++id)
-      if (execution::lucky_instance_admissible(k, id)) o.lucky |= TACTIX_OFFER(id);
-    if (lucky_guard(k)) o.lucky |= TACTIX_OFFER(TACTIX_PLAN_CASCADE);
+    if (lucky_guard(k)) {
+      for (unsigned id = 0; id < LUCKY_INSTANCE_COUNT; ++id)
+        if (execution::lucky_instance_admissible(k, id)) o.lucky |= TACTIX_OFFER(id);
+      o.lucky |= TACTIX_OFFER(TACTIX_PLAN_CASCADE);
+    }
   }
   return o;
 }
@@ -230,6 +235,8 @@ void tactix_schedule_report(const tactix_schedule *s) {
 // share an interval. Never assign that interval to the last one alone.
 void tactix_schedule_settle(tactix_schedule *s, tactix_schedule_progress p) {
   if (!tactix_schedule_observing(s)) return;
+  // A containing action may have started before a nested completion.
+  if (p.ticks < s->through || p.conflicts < s->through_conflicts) return;
   const auto old = s->start;
   if (s->started && old.switches == p.switches && p.conflicts == old.conflicts) {
     if (!p.conflicts) s->start = p;
@@ -252,14 +259,21 @@ void tactix_schedule_settle(tactix_schedule *s, tactix_schedule_progress p) {
       a.later_ticks = ticks;
       a.later_expected = expected;
       a.bundle = bundle;
-      if (expected && ticks < expected) a.idle = a.credit = a.saving = 0;
+      if (expected && ticks < expected) {
+        a.idle = a.credit = a.saving = 0;
+        s->ready &= ~TACTIX_OFFER(i);
+      }
       if (isolated && expected && a.trial && delta(ticks, expected) > a.saving)
         a.blocked = true;
-      if (a.saving && !a.trial && !a.blocked && s->adaptive && expected) {
+      if (a.saving && a.runs && !a.trial && !a.blocked && s->adaptive && expected) {
         // An observation can request a review, never install a plan.
         if (!s->ready) s->since = p.ticks;
+        // Freeze the evidence. The same service may run again before
+        // review. A new miss cannot erase an earlier priced interval.
+        if (!(s->ready & TACTIX_OFFER(i))) ++s->proposals;
         s->ready |= TACTIX_OFFER(i);
-        ++s->proposals;
+        a.proposed_cost = std::min(a.observed_cost / a.runs, a.saving);
+        a.proposed_search = a.observed_search / a.runs;
       }
       if (s->trace && trace_call(static_cast<tactix_schedule_arm>(i), a.calls))
         std::fprintf(stderr, "[schedule] feedback arm=%s conflicts=%" PRIu64
@@ -278,8 +292,16 @@ void tactix_schedule_settle(tactix_schedule *s, tactix_schedule_progress p) {
                  p.stable, p.conflicts, p.ticks);
   s->pending = s->withheld = 0;
   s->through = p.ticks;
+  s->through_conflicts = p.conflicts;
   s->started = true;
   s->start = p;
+}
+
+int tactix_schedule_checkpoint(tactix_schedule *s, tactix_schedule_progress p) {
+  if (p.level) return 0;
+  if (s->pending && p.ticks >= s->next_review &&
+      delta(p.ticks, s->start.ticks) >= s->minimum) tactix_schedule_settle(s, p);
+  return tactix_schedule_due_review(s, p.conflicts, p.ticks);
 }
 
 tactix_schedule_arm tactix_schedule_select(tactix_schedule *s, unsigned offers,
@@ -297,10 +319,10 @@ tactix_schedule_arm tactix_schedule_select(tactix_schedule *s, unsigned offers,
     remaining &= ~TACTIX_OFFER(i);
     auto &a = s->accounts[i];
     const auto arm = static_cast<tactix_schedule_arm>(i);
-    if (!tactix_schedule_allows(s, arm, p.conflicts) ||
-        (a.resume && p.conflicts < a.resume)) continue;
-    bool wait = false;
-    if (s->adaptive && a.share && a.share < whole && !a.blocked) {
+    if (a.resume && p.conflicts < a.resume) continue;
+    if (tactix_schedule_observing(s)) ++a.offers;
+    bool wait = !tactix_schedule_allows(s, arm, p.conflicts);
+    if (!wait && s->adaptive && a.share && a.share < whole && !a.blocked) {
       if (arm == TACTIX_SCHED_PROBE || arm == TACTIX_SCHED_ELIMINATE) {
         // A pass above the root also supplies a restart. A zero-output
         // pass tells us nothing about the value of dropping the trail.
@@ -327,12 +349,12 @@ tactix_schedule_arm tactix_schedule_select(tactix_schedule *s, unsigned offers,
       }
     }
     if (wait) ++a.skipped;
-    if (s->trace && (wait || trace_call(arm, a.calls + 1)))
+    if (s->trace && trace_call(arm, a.offers))
       std::fprintf(stderr, "[schedule] %s arm=%s offers=%x conflicts=%" PRIu64
           " ticks=%" PRIu64 " level=%u resume=%" PRIu64 "\n",
           wait ? "decline" : "timeline", names[i], offers, p.conflicts, p.ticks, p.level, a.resume);
     if (!wait) return arm;
-    if (s->trace && !remaining)
+    if (s->trace && !remaining && trace_call(arm, a.offers))
       std::fprintf(stderr, "[schedule] resume arm=CDCL conflicts=%" PRIu64 " ticks=%" PRIu64 "\n",
                    p.conflicts, p.ticks);
   }
@@ -457,9 +479,11 @@ void tactix_schedule_complete(tactix_schedule *s, tactix_schedule_choice choice,
   }
   const bool changed = after.results != before.results || (arm != TACTIX_SCHED_FX &&
       (after.edits != before.edits || after.roots != before.roots));
-  const bool reclaimable = arm != TACTIX_SCHED_FACTOR &&
+  const bool reclaimable = arm != TACTIX_SCHED_FACTOR && arm != TACTIX_SCHED_REPHASE &&
       (arm != TACTIX_SCHED_WALK || (choice.native && units >= choice.native));
   auto &a = s->accounts[arm];
+  a.last_native = choice.native;
+  a.last_grant = choice.grant;
   // Keep startup history visible without mixing its one-off costs into
   // recurring rates when the observer is attached.
   if (arm == TACTIX_SCHED_PROGRAM || arm == TACTIX_SCHED_FAST_ELIMINATE ||
@@ -477,8 +501,9 @@ void tactix_schedule_complete(tactix_schedule *s, tactix_schedule_choice choice,
   const bool adjusted = choice.native != choice.grant || a.resume;
   const bool returned = s->withheld & TACTIX_OFFER(arm);
   s->withheld &= ~TACTIX_OFFER(arm);
-  s->ready &= ~TACTIX_OFFER(arm); // a new result supersedes an unreviewed one
+  if (s->ready & TACTIX_OFFER(arm)) ++s->expired;
   a.trial = adjusted || (!first && !returned && a.trial);
+  if (changed || a.trial || !reclaimable) s->ready &= ~TACTIX_OFFER(arm);
   a.bundle = 0;
   ++a.calls;
   a.publications += changed;
@@ -495,7 +520,8 @@ void tactix_schedule_complete(tactix_schedule *s, tactix_schedule_choice choice,
   } else a.idle = 0;
   a.price = cost;
   if (changed) a.credit = 0;
-  a.last_tick = p.ticks;
+  if (!a.trial) a.last_tick = p.ticks;
+  else a.last_tick = add(a.last_tick, delta(p.ticks, before.search.ticks));
   a.last_conflict = p.conflicts;
   a.share = whole;
   a.resume = 0;
@@ -503,8 +529,13 @@ void tactix_schedule_complete(tactix_schedule *s, tactix_schedule_choice choice,
   // Keep intervening search ticks even if a service ran before every
   // decision. Exclude only its own increment, once for nested calls.
   if (!p.conflicts || !s->started) s->start = p;
-  else s->start.ticks = add(s->start.ticks, delta(p.ticks, std::max(before.search.ticks, s->through)));
-  s->through = p.ticks;
+  else {
+    s->start.ticks = add(s->start.ticks, delta(p.ticks, std::max(before.search.ticks, s->through)));
+    s->start.conflicts = add(s->start.conflicts,
+        delta(p.conflicts, std::max(before.search.conflicts, s->through_conflicts)));
+  }
+  s->through = std::max(s->through, p.ticks);
+  s->through_conflicts = std::max(s->through_conflicts, p.conflicts);
   s->started = true;
   if (s->trace && trace_call(arm, a.calls))
     std::fprintf(stderr, "[schedule] result arm=%s conflicts=%" PRIu64

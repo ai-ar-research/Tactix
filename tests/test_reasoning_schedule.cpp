@@ -281,3 +281,61 @@ TEST(same_conflict_search_and_cancelled_deferral) {
   tactix_schedule_settle(&s, {4, 80, 0, 0, 1});
   assert(a.later_ticks == 44 && a.later_conflicts == 1);
 }
+
+TEST(repeated_service_keeps_settled_evidence_until_review) {
+  tactix_schedule s{};
+  s.adaptive = 1;
+  s.minimum = 250;
+  tactix_observation o{};
+  assert(tactix_schedule_review(&s, nullptr, o) == 1);
+  tactix_schedule_settle(&s, {});
+  const auto arm = TACTIX_SCHED_AFFINE_STEP;
+  auto &a = s.accounts[arm];
+  for (unsigned i : {1, 2, 3}) {
+    tactix_schedule_sample b{};
+    b.search = {i, 100*i, 0, 0, 1};
+    assert(tactix_schedule_step(&s, b.search, false));
+    auto end = b;
+    end.work = end.cost = 100;
+    tactix_schedule_complete(&s, {arm, 1, 1}, b, end);
+  }
+  assert(s.ready && a.share == 1000);
+  o.search = {3, 325, 0, 0, 0};
+  assert(tactix_schedule_checkpoint(&s, o.search));
+  assert(tactix_schedule_review(&s, nullptr, o) == 1 && a.share == 500);
+  a.credit = 50;
+  assert(!tactix_schedule_step(&s, o.search, false));
+  assert(a.trial && a.saving == 100 && a.skipped == 1);
+  assert(tactix_schedule_step(&s, o.search, true));
+}
+
+TEST(nested_completion_excludes_action_work_once) {
+  tactix_schedule s{};
+  s.adaptive = 1;
+  tactix_schedule_sample outer{}, inner{};
+  outer.search = {3, 30, 0, 0, 0};
+  inner.search = {5, 50, 0, 0, 0};
+  tactix_schedule_settle(&s, outer.search);
+  auto end = inner;
+  end.search = {6, 70, 0, 0, 0};
+  const auto fx = TACTIX_SCHED_FACTOR, phase = TACTIX_SCHED_PROBE;
+  tactix_schedule_complete(&s, {fx, 1, 1}, inner, end);
+  end.search.ticks += 3;
+  tactix_schedule_complete(&s, {phase, 1, 1}, outer, end);
+  assert(s.start.conflicts == 6 && s.start.ticks == 73);
+  assert(s.pending == (TACTIX_OFFER(fx) | TACTIX_OFFER(phase)));
+  tactix_schedule_settle(&s, {7, 83, 0, 0, 0});
+  assert(s.accounts[phase].later_ticks == 10 && s.accounts[fx].later_conflicts == 1);
+}
+
+TEST(search_can_outrank_live_work) {
+  tactix_schedule s{};
+  s.external = 1;
+  s.plan.arm[TACTIX_SCHED_SEARCH].priority = 1;
+  assert(tactix_schedule_next(&s, 1, 1, 0, 1) == UINT64_MAX);
+  const auto offers = TACTIX_OFFER(TACTIX_SCHED_PROBE) | TACTIX_OFFER(TACTIX_SCHED_ELIMINATE);
+  assert(tactix_schedule_select(&s, offers, {}) == TACTIX_SCHED_SEARCH);
+  s.plan.arm[TACTIX_SCHED_ELIMINATE].priority = 1;
+  assert(tactix_schedule_select(&s, offers, {}) == TACTIX_SCHED_ELIMINATE);
+  assert(tactix_schedule_next(&s, 1, 1, 0, 4) == 4);
+}

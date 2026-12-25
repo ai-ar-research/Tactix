@@ -19,14 +19,14 @@ bool valid(const tactix_plan &plan) {
 
 // Reserve search / (search + wasted work) of the native allowance.
 // Estimate both in search ticks from completed native grants only.
-void reserve(tactix_schedule_account &a) {
-  if (a.blocked || a.trial || !a.runs || !a.saving) return;
-  const uint64_t waste = std::min(a.observed_cost / a.runs, a.saving);
-  const uint64_t search = a.observed_search / a.runs;
-  if (!waste || !search) return;
+bool reserve(tactix_schedule_account &a) {
+  if (a.blocked || a.trial) return false;
+  const uint64_t waste = a.proposed_cost, search = a.proposed_search;
+  if (!waste || !search) return false;
   const unsigned release = 1000 * Wide{waste} / (Wide{search} + waste);
   a.saving = Wide{waste} * release / 1000;
   a.share = a.saving ? 1000 - release : 1000;
+  return a.saving != 0;
 }
 } // namespace
 
@@ -46,13 +46,15 @@ int tactix_schedule_review(tactix_schedule *s, const tactix_planner *policy,
   const auto span = s->plan.review_ticks ? s->plan.review_ticks : s->minimum;
   s->next_review = p.ticks + std::min(UINT64_MAX - p.ticks, span);
   s->last_review = p.conflicts;
+  const auto lag = s->ready && p.ticks >= s->since ? p.ticks - s->since : 0;
+  s->max_lag = std::max(s->max_lag, lag);
   for (unsigned i = 1; i < TACTIX_SCHED_COUNT; ++i)
-    if (s->ready & TACTIX_OFFER(i)) reserve(s->accounts[i]);
+    if (s->ready & TACTIX_OFFER(i)) s->applied += reserve(s->accounts[i]);
   if (s->trace)
     std::fprintf(stderr, "[schedule] plan id=%" PRIu64 " conflicts=%" PRIu64
         " ticks=%" PRIu64 " next=%" PRIu64 " ready=%x lag=%" PRIu64
         " branch=%u restart=%u phase=%u\n", s->reviews, p.conflicts, p.ticks, s->next_review,
-        s->ready, s->ready && p.ticks >= s->since ? p.ticks - s->since : 0,
+        s->ready, lag,
         s->plan.search.branch, s->plan.search.restart, s->plan.search.phase);
   s->ready = 0;
   return 1;
@@ -146,7 +148,7 @@ uint64_t tactix_schedule_next(const tactix_schedule *s, uint64_t rephase, uint64
                               uint64_t rounds, uint64_t eliminate) {
   const auto due = [&](tactix_schedule_arm arm, uint64_t deadline) {
     const auto &request = s->plan.arm[arm];
-    if (request.effort < 0) return UINT64_MAX;
+    if (!tactix_schedule_allows(s, arm, UINT64_MAX)) return UINT64_MAX;
     return std::max({deadline, request.after_conflicts, s->accounts[arm].resume});
   };
   return std::min({due(TACTIX_SCHED_REPHASE, rephase + (rephase != UINT64_MAX)),
