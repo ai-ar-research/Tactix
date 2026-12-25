@@ -204,6 +204,16 @@ TEST(independent_shared_meters_and_renewals) {
   assert(!hits);
 }
 
+TEST(reject_invalid_phase_before_installation) {
+  tactix_schedule s{};
+  const tactix_planner planner{nullptr, [](void *, const tactix_observation *, tactix_plan *p) {
+    p->search.phase = TACTIX_PHASE_ROTATE + 1;
+    return 1;
+  }, nullptr, 0};
+  assert(tactix_schedule_review(&s, &planner, {}) < 0);
+  assert(!s.reviews && !s.external && !s.plan.search.phase);
+}
+
 TEST(standing_order_and_safe_reconsideration) {
   tactix_schedule s{};
   s.minimum = 500;

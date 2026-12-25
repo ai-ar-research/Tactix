@@ -588,18 +588,24 @@ void check_planner(const std::string &scratch, bool adaptive) {
 // A one-shot invitation may bring a complete legal pass forward. Ranking
 // Walk above the ordinary slot exercises the same warmup and publication path.
 void check_early_passes(const std::string &scratch, bool adaptive) {
-  Fixture f;
-  f.name = "early-passes";
-  f.dimacs = pigeonhole_dimacs(7, 6);
-  f.configure = [adaptive](DefaultStrategyConfig &c, Kernel &) {
-    search_fixture(c);
-    c.rephase.walk_warmup = true;
-    c.startup_count.enabled = false;
-    c.inprocess.adaptive_schedule = adaptive;
+  struct Driver {
+    uint8_t phase;
+    bool completed = false;
+    const Stats *stats = nullptr;
   };
-  struct Driver { uint8_t phase; bool completed; };
   const auto run = [&](bool client, uint8_t phase) {
-    Driver driver{phase, false};
+    Driver driver{phase};
+    Fixture f;
+    f.name = "early-passes";
+    f.dimacs = pigeonhole_dimacs(7, 6);
+    f.configure = [&](DefaultStrategyConfig &c, Kernel &k) {
+      driver.stats = &k.stats;
+      search_fixture(c);
+      c.rephase.walk_warmup = true;
+      c.startup_count.enabled = false;
+      c.inprocess.adaptive_schedule = adaptive;
+      c.branching.focused_phase_pattern = {1, -1};
+    };
     const tactix_planner planner{&driver, [](void *state, const tactix_observation *o, tactix_plan *p) {
       auto &d = *static_cast<Driver *>(state);
       if (p) {
@@ -620,7 +626,8 @@ void check_early_passes(const std::string &scratch, bool adaptive) {
         for (auto arm : {TACTIX_SCHED_WALK, TACTIX_SCHED_PROBE, TACTIX_SCHED_ELIMINATE})
           assert(s.accounts[arm].calls);
         assert(s.accounts[TACTIX_SCHED_WALK].adjusted);
-        assert(s.installed.phase == d.phase);
+        assert(d.stats->warmups && d.stats->warming_decisions);
+        assert(s.installed.phase == d.phase && (d.phase != TACTIX_PHASE_ROTATE || s.rotations));
         d.completed = true;
       }
       return 1;
@@ -629,7 +636,7 @@ void check_early_passes(const std::string &scratch, bool adaptive) {
     assert(driver.completed);
     return result;
   };
-  for (auto phase : {TACTIX_PHASE_NATIVE, TACTIX_PHASE_SAVED, TACTIX_PHASE_TARGET})
+  for (uint8_t phase = TACTIX_PHASE_NATIVE; phase <= TACTIX_PHASE_ROTATE; ++phase)
     assert(run(false, phase) == run(true, phase));
 }
 

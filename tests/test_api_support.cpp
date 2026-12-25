@@ -271,10 +271,18 @@ TEST(test_planned_warmup) {
       assert(v == heuristics_next_active_decision_var(n));
       p.h->target[v] = n.h->target[v] = target;
       p.h->saved[v] = n.h->saved[v] = -1;
-      DefaultBranching branching;
+      // A forced focused sign must not override an explicit profile.
+      DefaultStrategyConfig config;
+      DefaultBranching branching(&config.branching);
+      p.stats.switched = n.stats.switched = 2;
       branching.phase_order = order;
       branching.rotation = rotation;
-      const unsigned phase = tactix_schedule_warmup(order, rotation, branching.forced_phase(n));
+      const int forced = branching.forced_phase(n);
+      assert(stable ? !forced : forced > 0);
+      const unsigned phase = tactix_schedule_warmup(order, rotation, forced);
+      if (order == TACTIX_PHASE_SAVED || (order == TACTIX_PHASE_ROTATE && !rotation))
+        assert(phase == TACTIX_WARMUP_PHASE_SAVED);
+      if (order == TACTIX_PHASE_TARGET) assert(phase == TACTIX_WARMUP_PHASE_TARGET);
       assert(tactix_support(pub, TACTIX_SUPPORT_WARMUP, phase) == 0);
       (void)execution::execute_action(n, execution::WarmupRequest{},
           [&] { return branching.pick(n); }, [](Lit) {}, [](size_t) {});

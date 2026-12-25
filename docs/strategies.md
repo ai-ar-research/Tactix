@@ -154,6 +154,9 @@ Pass a [planner](../include/tactix_plan.h) to the built-in
 The same callback works in both. This C policy waits for a natural
 full restart, then uses saved phases and caps Walk at half its usual
 allowance if Walk has already spent work without publishing a result.
+Use it to test a handoff. Keeping saved phases for the rest of a solve
+can disable useful guidance and lead to timeouts. An empty plan keeps
+the native phase policy.
 
 ```c
 #include "tactix.h"
