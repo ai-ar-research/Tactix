@@ -9,6 +9,9 @@ namespace {
 using Wide = unsigned __int128;
 
 bool valid(const tactix_plan &plan) {
+  constexpr unsigned phases = TACTIX_OFFER(TACTIX_SCHED_REPHASE) |
+      TACTIX_OFFER(TACTIX_SCHED_PROBE) | TACTIX_OFFER(TACTIX_SCHED_ELIMINATE);
+  if (plan.request & ~phases) return false;
   const auto valid_share = [](int n) { return n >= -1 && n <= 1000; };
   for (auto d : plan.arm) if (!valid_share(d.effort)) return false;
   for (auto d : plan.rule) if (!valid_share(d.effort)) return false;
@@ -149,9 +152,10 @@ uint64_t tactix_schedule_next(const tactix_schedule *s, uint64_t rephase, uint64
   const auto due = [&](tactix_schedule_arm arm, uint64_t deadline) {
     const auto &request = s->plan.arm[arm];
     if (!tactix_schedule_allows(s, arm, UINT64_MAX)) return UINT64_MAX;
+    if (s->plan.request & TACTIX_OFFER(arm)) deadline = 0;
     return std::max({deadline, request.after_conflicts, s->accounts[arm].resume});
   };
-  return std::min({due(TACTIX_SCHED_REPHASE, rephase + (rephase != UINT64_MAX)),
-                   due(TACTIX_SCHED_PROBE, probe + (rounds && probe != UINT64_MAX)),
-                   due(TACTIX_SCHED_ELIMINATE, eliminate)});
+  const auto d = tactix_schedule_deadlines(rephase, probe, rounds, eliminate);
+  return std::min({due(TACTIX_SCHED_REPHASE, d.rephase), due(TACTIX_SCHED_PROBE, d.probe),
+                   due(TACTIX_SCHED_ELIMINATE, d.eliminate)});
 }

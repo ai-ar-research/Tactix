@@ -21,8 +21,12 @@ static_assert(std::size(names) == TACTIX_SCHED_COUNT);
 static_assert(TACTIX_SCHED_COUNT < 32 && TACTIX_PLAN_RULES <= 64);
 static_assert(tactix::LUCKY_INSTANCE_COUNT <= TACTIX_PLAN_CASCADE);
 
-// A fixpoint may be offered before every decision. Log first and
-// power-of-two occurrences, with every decline and the terminal totals.
+bool atomic_service(tactix_schedule_arm arm) {
+  return arm == TACTIX_SCHED_ER || arm == TACTIX_SCHED_FX || arm == TACTIX_SCHED_AFFINE_STEP;
+}
+
+// A fixed opt-out of a frequent service is sampled. Keep every
+// adaptive decline and the exact terminal counts.
 bool trace_call(tactix_schedule_arm arm, uint64_t n) {
   return arm != TACTIX_SCHED_AFFINE_STEP || !(n & (n - 1));
 }
@@ -239,6 +243,8 @@ void tactix_schedule_report(const tactix_schedule *s) {
               s->reviews, s->proposals, s->applied, s->passed, s->max_lag, std::popcount(s->ready));
   for (unsigned i = 1; i < TACTIX_SCHED_COUNT; ++i) {
     const auto &a = s->accounts[i];
+    if (a.declined)
+      std::printf("c plan-declines %s count=%" PRIu64 "\n", names[i], a.declined);
     if (a.calls || a.skipped)
       std::printf("c schedule %s runs=%" PRIu64 " work=%" PRIu64 " cost=%" PRIu64
           " adjusted=%" PRIu64 " skipped=%" PRIu64 " restored=%d\n", names[i], a.calls,
@@ -246,12 +252,28 @@ void tactix_schedule_report(const tactix_schedule *s) {
   }
 }
 
+void tactix_schedule_start_search(tactix_schedule *s, tactix_schedule_progress p) {
+  s->startup = false;
+  if (!tactix_schedule_observing(s)) return;
+  s->started = true;
+  s->start = p;
+  for (auto &a : s->accounts) {
+    a.last_tick = p.ticks;
+    a.last_conflict = p.conflicts;
+  }
+}
+
+void tactix_schedule_begin_phase(tactix_schedule *s, tactix_schedule_arm arm, tactix_schedule_progress p) {
+  if (!tactix_schedule_observing(s)) return;
+  tactix_schedule_settle(s, p);
+  s->phase = arm;
+  s->phase_start = p;
+}
+
 // Settle only at boundaries. Several publications without intervening CDCL
 // share an interval. Never assign that interval to the last one alone.
 void tactix_schedule_settle(tactix_schedule *s, tactix_schedule_progress p) {
-  if (!tactix_schedule_observing(s)) return;
-  // A containing action may have started before a nested completion.
-  if (p.ticks < s->through || p.conflicts < s->through_conflicts) return;
+  if (!tactix_schedule_observing(s) || s->startup || s->phase) return;
   const auto old = s->start;
   if (s->started && old.switches == p.switches && p.conflicts == old.conflicts) {
     if (!p.conflicts) s->start = p;
@@ -276,16 +298,18 @@ void tactix_schedule_settle(tactix_schedule *s, tactix_schedule_progress p) {
       a.bundle = bundle;
       if (expected && ticks < expected) {
         a.idle = a.credit = a.saving = 0;
+        if (atomic_service(static_cast<tactix_schedule_arm>(i))) a.share = whole;
         s->ready &= ~TACTIX_OFFER(i);
       }
       if (isolated && expected && a.trial && delta(ticks, expected) > a.saving)
         a.blocked = true;
-      if (a.saving && a.runs && !a.trial && !a.blocked && s->adaptive && expected) {
+      if (a.saving && a.runs && !a.trial && !a.blocked && s->adaptive && expected &&
+          a.share == whole && !(s->ready & TACTIX_OFFER(i))) {
         // An observation can request a review, never install a plan.
         if (!s->ready) s->since = p.ticks;
         // Freeze the evidence. The same service may run again before
         // review. A new miss cannot erase an earlier priced interval.
-        if (!(s->ready & TACTIX_OFFER(i))) ++s->proposals;
+        ++s->proposals;
         s->ready |= TACTIX_OFFER(i);
         a.proposed_cost = std::min(a.observed_cost / a.runs, a.saving);
         a.proposed_search = a.observed_search / a.runs;
@@ -306,8 +330,6 @@ void tactix_schedule_settle(tactix_schedule *s, tactix_schedule_progress p) {
     std::fprintf(stderr, "[schedule] mode stable=%d conflicts=%" PRIu64 " ticks=%" PRIu64 "\n",
                  p.stable, p.conflicts, p.ticks);
   s->pending = s->withheld = 0;
-  s->through = p.ticks;
-  s->through_conflicts = p.conflicts;
   s->started = true;
   s->start = p;
 }
@@ -343,7 +365,8 @@ tactix_schedule_arm tactix_schedule_select(tactix_schedule *s, unsigned offers,
     auto &a = s->accounts[i];
     if (a.resume && p.conflicts < a.resume) continue;
     if (tactix_schedule_observing(s)) ++a.offers;
-    bool wait = !tactix_schedule_allows(s, arm, p.conflicts);
+    const bool declined = !tactix_schedule_allows(s, arm, p.conflicts);
+    bool wait = declined;
     if (!wait && s->adaptive && a.share && a.share < whole && !a.blocked) {
       if (arm == TACTIX_SCHED_PROBE || arm == TACTIX_SCHED_ELIMINATE) {
         // A pass above the root also supplies a restart. A zero-output
@@ -354,12 +377,11 @@ tactix_schedule_arm tactix_schedule_select(tactix_schedule *s, unsigned offers,
           if (gap) a.resume = add(p.conflicts, gap);
         }
         wait = p.conflicts < a.resume;
-      } else if (arm == TACTIX_SCHED_ER || arm == TACTIX_SCHED_FX ||
-                 arm == TACTIX_SCHED_AFFINE_STEP) {
+      } else if (atomic_service(arm)) {
         // Atomic work can only be deferred as a whole.
         a.credit = add(a.credit, a.saving);
         if (a.price && a.credit >= a.price) {
-          a.credit -= a.price;
+          a.credit = 0;
           a.share = whole;
           a.trial = true;
           a.saving = a.price;
@@ -370,12 +392,16 @@ tactix_schedule_arm tactix_schedule_select(tactix_schedule *s, unsigned offers,
         }
       }
     }
-    if (wait) ++a.skipped;
-    if (s->trace && (wait || trace_call(arm, a.offers)))
+    if (declined) ++a.declined;
+    else if (wait) ++a.skipped;
+    if (s->trace && ((wait && !declined) || trace_call(arm, a.offers)))
       std::fprintf(stderr, "[schedule] %s arm=%s offers=%x conflicts=%" PRIu64
           " ticks=%" PRIu64 " level=%u resume=%" PRIu64 "\n",
           wait ? "decline" : "timeline", names[i], offers, p.conflicts, p.ticks, p.level, a.resume);
-    if (!wait) return arm;
+    if (!wait) {
+      s->plan.request &= ~TACTIX_OFFER(i);
+      return arm;
+    }
     if (s->trace && !remaining && trace_call(arm, a.offers))
       std::fprintf(stderr, "[schedule] resume arm=CDCL conflicts=%" PRIu64 " ticks=%" PRIu64 "\n",
                    p.conflicts, p.ticks);
@@ -454,7 +480,7 @@ tactix_schedule_dose tactix_schedule_factor(tactix_schedule *s, tactix_schedule_
                             {TACTIX_SCHED_SEARCH, 0, 0}, s->adaptive && p.conflicts && remaining};
   // An existing FX publication can enable a dose before the first conflict.
   // The owner guards first-witness discovery, including the startup exclusion.
-  if (!p.conflicts && !offer_fx) return dose;
+  if ((s->startup || !p.conflicts) && !offer_fx) return dose;
   const auto factor = TACTIX_SCHED_FACTOR, fx = TACTIX_SCHED_FX;
   const auto selected = tactix_schedule_select(s, TACTIX_OFFER(factor) |
       (offer_fx ? TACTIX_OFFER(fx) : 0), p);
@@ -490,7 +516,10 @@ void tactix_schedule_complete(tactix_schedule *s, tactix_schedule_choice choice,
   const auto arm = choice.arm;
   if (arm == TACTIX_SCHED_FX && before.work == after.work && before.results == after.results)
     return; // No FX discovery or publication in this ordinary dose.
-  // Mandatory discharge can bypass the selection routine entirely.
+  // Only the enclosing pass advances the accounting clock. A nested
+  // result still joins the same bundle and retains its own work meter.
+  if (s->phase == arm) s->phase = TACTIX_SCHED_SEARCH;
+  else if (s->phase) before.search = after.search = s->phase_start;
   tactix_schedule_settle(s, before.search);
   const auto p = after.search;
   const uint64_t units = delta(after.work, before.work);
@@ -502,16 +531,14 @@ void tactix_schedule_complete(tactix_schedule *s, tactix_schedule_choice choice,
   const bool changed = after.results != before.results || (arm != TACTIX_SCHED_FX &&
       (after.edits != before.edits || after.roots != before.roots));
   const bool reclaimable = arm != TACTIX_SCHED_FACTOR && arm != TACTIX_SCHED_REPHASE &&
+      arm != TACTIX_SCHED_PROGRAM &&
       (arm != TACTIX_SCHED_WALK || (choice.native && units >= choice.native));
   auto &a = s->accounts[arm];
   a.last_native = choice.native;
   a.last_grant = choice.grant;
   // Keep startup history visible without mixing its one-off costs into
   // recurring rates when the observer is attached.
-  if (arm == TACTIX_SCHED_PROGRAM || arm == TACTIX_SCHED_FAST_ELIMINATE ||
-      arm == TACTIX_SCHED_AFFINE_ROOT ||
-      (!p.conflicts && (arm == TACTIX_SCHED_PROBE || arm == TACTIX_SCHED_ELIMINATE ||
-                        arm == TACTIX_SCHED_GRAPH))) {
+  if (s->startup || arm == TACTIX_SCHED_FAST_ELIMINATE || arm == TACTIX_SCHED_AFFINE_ROOT) {
     ++a.calls;
     a.adjusted += choice.native != choice.grant;
     a.publications += changed;
@@ -539,27 +566,25 @@ void tactix_schedule_complete(tactix_schedule *s, tactix_schedule_choice choice,
     a.observed_cost = add(a.observed_cost, cost);
     a.observed_search = add(a.observed_search, delta(before.search.ticks, a.last_tick));
     const uint64_t idle = changed || !reclaimable ? 0 : cost;
-    a.saving = std::min(first ? a.idle : a.saving, idle);
+    if (!atomic_service(arm) || a.share == whole || !a.share || changed)
+      a.saving = std::min(first ? a.idle : a.saving, idle);
     a.idle = first ? idle : std::min(a.idle, idle);
   } else a.idle = 0;
   a.price = cost;
-  if (changed) a.credit = 0;
+  if (!a.share || changed || a.trial || !cost || !atomic_service(arm)) {
+    a.share = whole;
+    a.credit = 0;
+  }
   if (!a.trial) a.last_tick = p.ticks;
   else a.last_tick = add(a.last_tick, delta(p.ticks, before.search.ticks));
   a.last_conflict = p.conflicts;
-  a.share = whole;
   a.resume = 0;
   s->pending |= TACTIX_OFFER(arm);
-  // Keep intervening search ticks even if a service ran before every
-  // decision. Exclude only its own increment, once for nested calls.
-  if (!p.conflicts || !s->started) s->start = p;
-  else {
-    s->start.ticks = add(s->start.ticks, delta(p.ticks, std::max(before.search.ticks, s->through)));
-    s->start.conflicts = add(s->start.conflicts,
-        delta(p.conflicts, std::max(before.search.conflicts, s->through_conflicts)));
+  if (!s->started) s->start = p;
+  else if (!s->phase) {
+    s->start.ticks = add(s->start.ticks, delta(p.ticks, before.search.ticks));
+    s->start.conflicts = add(s->start.conflicts, delta(p.conflicts, before.search.conflicts));
   }
-  s->through = std::max(s->through, p.ticks);
-  s->through_conflicts = std::max(s->through_conflicts, p.conflicts);
   s->started = true;
   if (s->trace && trace_call(arm, a.calls))
     std::fprintf(stderr, "[schedule] result arm=%s conflicts=%" PRIu64

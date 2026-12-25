@@ -346,7 +346,8 @@ static int startup(strategy *t) {
   /* Kissat's initial compaction of root-fixed variables, for randec. */
   support(t, TACTIX_SUPPORT_COMPACT_RANDOM_ORDER, 0);
   if (!t->cc_deferred && ds_want_phase(t, PROBE) &&
-      tactix_schedule_allows(&t->schedule, TACTIX_SCHED_PROBE, *t->conflicts) &&
+      tactix_schedule_select(&t->schedule, TACTIX_OFFER(TACTIX_SCHED_PROBE), ds_progress(t)) ==
+          TACTIX_SCHED_PROBE &&
       (verdict = ds_run_phase(t, PROBE))) return verdict;
   if (t->unported) return 0;
   if (!t->cc_deferred && c->inprocess.initial_fast_elimination &&
@@ -398,6 +399,7 @@ int tactix_default_solve_planned(tactix *s, volatile sig_atomic_t *stop, const t
   ds_read_settings(s, &t->set);
   t->planner = planner;
   t->schedule.minimum = t->set.inprocess.minimum_effort_ticks;
+  t->schedule.startup = 1;
   t->schedule.adaptive = t->set.adaptive_schedule;
   t->schedule.trace = t->set.schedule_trace;
   t->er_definitions = ds_counter(s, "conflict_er_definitions");

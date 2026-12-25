@@ -581,6 +581,55 @@ void check_planner(const std::string &scratch, bool adaptive) {
       }
 }
 
+// A one-shot invitation may bring a complete legal pass forward. Ranking
+// Walk above the ordinary slot exercises the same warmup and publication path.
+void check_early_passes(const std::string &scratch, bool adaptive) {
+  Fixture f;
+  f.name = "early-passes";
+  f.dimacs = pigeonhole_dimacs(7, 6);
+  f.configure = [adaptive](DefaultStrategyConfig &c, Kernel &) {
+    search_fixture(c);
+    c.startup_count.enabled = false;
+    c.inprocess.adaptive_schedule = adaptive;
+  };
+  const auto run = [&](bool client) {
+    bool completed = false;
+    const tactix_planner planner{&completed, [](void *state, const tactix_observation *o, tactix_plan *p) {
+      if (p) {
+        assert(!o->history->reviews && o->native_due.rephase > 4);
+        p->review_ticks = UINT64_MAX;
+        p->request = TACTIX_OFFER(TACTIX_SCHED_REPHASE) | TACTIX_OFFER(TACTIX_SCHED_PROBE) |
+                     TACTIX_OFFER(TACTIX_SCHED_ELIMINATE);
+        p->arm[TACTIX_SCHED_REPHASE].after_conflicts = 4;
+        p->arm[TACTIX_SCHED_WALK].priority = 1;
+        p->arm[TACTIX_SCHED_WALK].effort = 10;
+        p->arm[TACTIX_SCHED_PROBE].after_conflicts = 5;
+        p->arm[TACTIX_SCHED_ELIMINATE].after_conflicts = 6;
+      } else {
+        const auto &s = *o->history;
+        assert(o->verdict == 20 && s.reviews == 1 && !s.plan.request);
+        for (auto arm : {TACTIX_SCHED_WALK, TACTIX_SCHED_PROBE, TACTIX_SCHED_ELIMINATE})
+          assert(s.accounts[arm].calls);
+        assert(s.accounts[TACTIX_SCHED_WALK].adjusted);
+        *static_cast<bool *>(state) = true;
+      }
+      return 1;
+    }, nullptr, 0};
+    const auto result = emit(f, scratch, [&](tactix_c_handle *s, const DefaultStrategyConfig &c) {
+      if (client) {
+        api_detail::strategy_configuration(s) = default_policy_configuration(c);
+        return tactix_default_solve_planned(s, nullptr, &planner);
+      }
+      DefaultPolicy policy(c);
+      policy.set_planner(&planner, s);
+      return policy.solve(api_detail::kernel_for_fixed_testing(s), nullptr, api_detail::regions(s));
+    });
+    assert(completed);
+    return result;
+  };
+  assert(run(false) == run(true));
+}
+
 // A copied Condition program and an exact ER request are independently
 // selectable through both planned solve entry points.
 void check_root_work(bool client, unsigned selection) {
@@ -599,7 +648,17 @@ void check_root_work(bool client, unsigned selection) {
   step.budget_unlimited = 1;
   step.condition_instances = &cube;
   step.condition_instance_count = 1;
-  tactix_online_program program{&step, 1, TACTIX_ONLINE_REPEAT_ONCE, 1};
+  // The first step finds a fixpoint. Its cursor still moves to Condition.
+  tactix_online_step propagate{};
+  propagate.step_id = 41;
+  propagate.rule_id = tactix_rule_id("Propagate");
+  propagate.granularity = TACTIX_ONLINE_GRANULARITY_CANONICAL;
+  propagate.repeat_mode = TACTIX_ONLINE_REPEAT_ONCE;
+  propagate.repeat_limit = 1;
+  propagate.work_unit = TACTIX_ONLINE_WORK_APPLICATIONS;
+  propagate.budget_unlimited = 1;
+  const tactix_online_step steps[] = {propagate, step};
+  tactix_online_program program{steps, 2, TACTIX_ONLINE_REPEAT_ONCE, 1};
   auto *e = tactix_online_executor_create(s);
   assert(e && !tactix_online_executor_configure(s, e, &program, 1, 0));
   const tactix_root_work menu[] = {{e, 0, 0, 0}, {nullptr, TACTIX_EXTENSION_AND, 1, 2}};
@@ -615,7 +674,7 @@ void check_root_work(bool client, unsigned selection) {
       for (auto &a : plan->arm) a.effort = -1;
       plan->arm[TACTIX_SCHED_PROGRAM].effort = 0;
       plan->program = choice;
-      plan->advances = 1;
+      plan->advances = UINT32_MAX;
     }
     return 1;
   };
@@ -736,6 +795,7 @@ int main(int argc, char **argv) {
   if (!extended) check_discovery_decline(scratch, adaptive);
   if (!extended) {
     check_planner(scratch, adaptive);
+    check_early_passes(scratch, adaptive);
     for (bool client : {false, true})
       for (unsigned choice : {1u, 2u, 3u}) check_root_work(client, choice);
   }

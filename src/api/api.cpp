@@ -2876,7 +2876,11 @@ int tactix_schedule_execute(tactix_solver *s, tactix_schedule *h, const tactix_p
   const auto &selected = p->menu[index - 1];
   auto *e = selected.executor;
   if (e && (!e->valid(s) || !e->root_program)) return -1;
-  if ((e && e->executor.complete()) || !at_root()) return 0;
+  if (e && e->executor.complete()) {
+    h->plan.program = 0;
+    return 0;
+  }
+  if (!at_root()) return 0;
   const auto arm = TACTIX_SCHED_PROGRAM;
   if (tactix_schedule_select(h, TACTIX_OFFER(arm), search_progress(k)) != arm) return 0;
   const auto choice = tactix_schedule_budget(h, arm, e ? h->plan.advances : 1, k.stats.conflicts);
@@ -2885,9 +2889,9 @@ int tactix_schedule_execute(tactix_solver *s, tactix_schedule *h, const tactix_p
   for (uint64_t i = 0; i < choice.grant && at_root(); ++i) {
     if (k.stop && *k.stop) { verdict = -1; break; }
     auto &r = h->last;
-    r = {};
-    r.program = index;
     if (!e) {
+      r = {};
+      r.program = index;
       r.rule = tactix_rule_id("ExtendedResolution");
       r.output = tactix_define_extension(s, selected.gate, selected.left, selected.right);
       r.status = r.output > 0 ? TACTIX_ONLINE_COMPLETED : TACTIX_ONLINE_INAPPLICABLE;
@@ -2897,20 +2901,28 @@ int tactix_schedule_execute(tactix_solver *s, tactix_schedule *h, const tactix_p
       h->plan.program = 0; // A fresh definition always needs a fresh request.
       break;
     }
+    const auto cursor = e->executor.position();
     tactix_online_execution_result result{};
     if (tactix_online_executor_advance(s, e, nullptr, &result)) { verdict = -1; break; }
     const auto &a = result.base;
-    r = {a.step_id, a.work, a.applications, index, a.rule_id, a.work_unit,
-         a.status, a.made_rule_progress, e->executor.complete(), 0};
+    const bool complete = e->executor.complete();
+    if (!complete || a.applications || r.program != index)
+      r = {a.step_id, a.work, a.applications, index, a.rule_id, a.work_unit,
+           a.status, a.made_rule_progress, complete, 0};
+    else r.complete = 1; // Closing a sequence alone does not replace the last application.
     if (a.status == TACTIX_ONLINE_SAT) verdict = 10;
     if (a.status == TACTIX_ONLINE_UNSAT) verdict = 20;
     if (a.status == TACTIX_ONLINE_CONFLICT) break; // the ordinary loop owns analysis
     if (a.status == TACTIX_ONLINE_INTERRUPTED || a.status == TACTIX_ONLINE_INVALID_REQUEST ||
         a.status == TACTIX_ONLINE_ACCOUNTING_ERROR || a.status == TACTIX_ONLINE_RESOURCE_EXHAUSTED)
       verdict = -1;
-    if (verdict || r.complete || (!r.changed && !a.applications) ||
-        a.status == TACTIX_ONLINE_NO_CHANGE || a.status == TACTIX_ONLINE_STALE_REQUEST ||
-        a.status == TACTIX_ONLINE_BUDGET_EXHAUSTED) break;
+    // A stale or stalled selection needs a fresh policy request. A
+    // consumed but unproductive step can still expose another legal step.
+    if (verdict || complete || cursor == e->executor.position() ||
+        a.status == TACTIX_ONLINE_STALE_REQUEST || a.status == TACTIX_ONLINE_BUDGET_EXHAUSTED) {
+      h->plan.program = 0;
+      break;
+    }
   }
   tactix_schedule_complete(h, choice, before, reasoning_sample(k, arm));
   return verdict;

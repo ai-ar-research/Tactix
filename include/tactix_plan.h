@@ -41,7 +41,8 @@ typedef struct {
 
 /* -1 defers, 0 inherits, 1..1000 caps the native allowance in per mille.
  * Atomic work is either admitted in full or deferred. Higher priority
- * wins between simultaneously offered alternatives. */
+ * wins between simultaneous offers. Search is a fallback unless given
+ * positive priority, in which case it defers lower-ranked arms. */
 typedef struct {
   uint64_t after_conflicts;
   int16_t effort, priority;
@@ -51,6 +52,10 @@ typedef struct {
 typedef struct {
   tactix_directive arm[TACTIX_SCHED_COUNT];
   tactix_directive rule[TACTIX_PLAN_RULES]; /* indexed by public rule id */
+  /* One-shot early invitations to Probe, Eliminate or Rephase. Use each
+   * arm's after_conflicts as its earliest conflict. Clear on acceptance.
+   * Rank Walk above Rephase to prefer a walk even outside its usual slot. */
+  uint32_t request;
   uint32_t omit_lucky; /* bit i for Lucky instance i, bit 31 for the cascade */
   int8_t lucky_priority[32]; /* stable within the original and propagated windows */
   uint32_t program, advances; /* one-based choice, atomic advances per root, zero pauses */
@@ -71,9 +76,13 @@ typedef struct {
   int gate, left, right;
 } tactix_root_work;
 typedef struct {
+  uint64_t rephase, probe, eliminate;
+} tactix_phase_deadlines;
+typedef struct {
   const struct tactix_schedule *history;
   tactix_schedule_progress search;
   uint64_t decisions, propagations, roots, variables, clauses;
+  tactix_phase_deadlines native_due; /* reference conflict clocks at review, before guards */
   uint64_t applicable; /* current public rule guards, bit i = rule i */
   uint32_t lucky; /* Lucky instance guards at this boundary */
   int verdict; /* only on final observation, 0 if interrupted */

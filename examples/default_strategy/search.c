@@ -471,7 +471,11 @@ static void switch_mode(strategy *t) {
 
 int ds_review_plan(strategy *t) {
   tactix_observation o = {0};
-  if (t->planner) o = tactix_schedule_observe(t->s);
+  if (t->planner) {
+    o = tactix_schedule_observe(t->s);
+    o.native_due = tactix_schedule_deadlines(t->rephase.next_conflicts, t->clocks[PROBE].next_conflicts,
+                                            t->clocks[PROBE].rounds, t->clocks[ELIMINATE].next_conflicts);
+  }
   o.search = ds_progress(t);
   return tactix_schedule_review(&t->schedule, t->planner, o);
 }
@@ -626,7 +630,8 @@ static int rephase(strategy *t) {
   if (prepare_rephase_root(t) == UNSAT) return UNSAT;
   const uint8_t slot = c->rephase.rotation[t->rephase.count % c->rephase.rotations];
   t->rephase.count++; /* one rephase event, whatever it is composed of */
-  const int eligible = slot == 1 && tactix_rule_applicable(t->s, t->walk) == 1;
+  const int eligible = tactix_schedule_walk_slot(&t->schedule, slot == 1) &&
+                       tactix_rule_applicable(t->s, t->walk) == 1;
   const tactix_schedule_arm arm = eligible ? tactix_schedule_select(&t->schedule,
       TACTIX_OFFER(TACTIX_SCHED_WALK) | TACTIX_OFFER(TACTIX_SCHED_REPHASE),
       ds_progress(t)) : TACTIX_SCHED_REPHASE;
@@ -709,7 +714,7 @@ static int owes_affine_reason(strategy *t) {
 
 int ds_search(strategy *t) {
   const settings *c = &t->set;
-  tactix_schedule_settle(&t->schedule, ds_progress(t));
+  tactix_schedule_start_search(&t->schedule, ds_progress(t));
   if (t->planner) resume_plan(t);
   uint64_t due = decision_deadline(t);
   for (;;) {
@@ -774,7 +779,9 @@ int ds_search(strategy *t) {
     tactix_schedule_arm action = TACTIX_SCHED_SEARCH;
     if (*t->conflicts >= due) {
       unsigned offers = 0;
-      if (want_rephase(t) && tactix_rule_applicable(t->s, t->rephase_rule) == 1)
+      if ((want_rephase(t) || tactix_schedule_requested(&t->schedule, TACTIX_SCHED_REPHASE,
+                                                       *t->conflicts)) &&
+          tactix_rule_applicable(t->s, t->rephase_rule) == 1)
         offers |= TACTIX_OFFER(TACTIX_SCHED_REPHASE);
       if (!t->cc_deferred) {
         if (ds_want_phase(t, PROBE)) offers |= TACTIX_OFFER(TACTIX_SCHED_PROBE);

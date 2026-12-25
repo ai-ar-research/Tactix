@@ -2548,9 +2548,10 @@ void DefaultInprocessScheduler::order_candidates(const Kernel &k, SlotEntry &e,
 bool DefaultInprocessScheduler::want_phase(const Kernel &k, SlotGroup g) {
   const bool probe = g == SlotGroup::Probe;
   auto &clock = probe ? probe_clock : elim_clock;
-  if (!initialized_ || (preprocess_only_ && k.stats.conflicts) ||
-      !tactix_schedule_due(&clock, probe, k.stats.conflicts, last_reduce_conflicts_))
-    return false;
+  if (!initialized_ || (preprocess_only_ && k.stats.conflicts)) return false;
+  if (tactix_schedule_early_pass(&schedule, probe, k.stats.conflicts, last_reduce_conflicts_))
+    return true;
+  if (!tactix_schedule_due(&clock, probe, k.stats.conflicts, last_reduce_conflicts_)) return false;
   return !slot_watermark_ || !clock.rounds ||
          tactix_schedule_material(&clock, probe, k.stats.reductions, k.stats.bve_marks,
                                   kernel_logical_root_fixed(k), k.subsume_material_count);
@@ -4142,12 +4143,23 @@ void DefaultPolicy::reset_search_schedules(Kernel &k) {
 void DefaultPolicy::start_search(Kernel &k) {
   // Kissat sets the first Eliminate limit in start_search.
   inprocess_.initialize_search_limits(k);
-  tactix_schedule_settle(&inprocess_.schedule, search_progress(k));
+  tactix_schedule_start_search(&inprocess_.schedule, search_progress(k));
 
   // Kissat sets the first focused tick anchor in `start_search`, after Lucky
   // and preprocessing; rebase it so startup work cannot lengthen the first
   // stable interval. `update_mode_limits` maintains later anchors.
   mode.ticks_at_focus_entry = search_ticks(k);
+}
+
+int DefaultPolicy::review_plan(const Kernel &k) {
+  auto &s = inprocess_.schedule;
+  auto o = planner_ ? plan_observation(k) : tactix_observation{};
+  o.search = search_progress(k);
+  if (planner_)
+    o.native_due = tactix_schedule_deadlines(rephase.next_conflicts, inprocess_.probe_clock.next_conflicts,
+                                            inprocess_.probe_clock.rounds, inprocess_.elim_clock.next_conflicts);
+  const int reviewed = tactix_schedule_review(&s, planner_, o);
+  return s.plan.program && !view_ ? -1 : reviewed;
 }
 
 // Enter the selected CDCL episode. An unchanged plan leaves all histories
@@ -4329,8 +4341,17 @@ int DefaultPolicy::solve_impl(Kernel &k, volatile sig_atomic_t *stop,
   graph_labeling_schedule_ = {};
   install_parameters(k, /*startup=*/true);
   if (reset_schedule_per_solve) reset_search_schedules(k);
+  else {
+    // Even a client preserving the phase clocks cannot retain a plan
+    // borrowed from the preceding solve or its installed configuration.
+    if (restart_order) DefaultRestartControl::reset(k, config_.restart);
+    default_branching_.phase_order = TACTIX_PHASE_NATIVE;
+    inprocess_.schedule = {};
+    inprocess_.configure();
+  }
   inprocess_.build(k, completion_);
   auto &schedule = inprocess_.schedule;
+  schedule.startup = true;
   schedule.minimum = config_.inprocess.minimum_effort_ticks;
   EventTrace event_trace;
   event_trace.open_from_env(k);
@@ -4425,10 +4446,7 @@ int DefaultPolicy::solve_impl(Kernel &k, volatile sig_atomic_t *stop,
   }
 
   if (planner_ || schedule.adaptive) {
-    auto o = planner_ ? plan_observation(k) : tactix_observation{};
-    o.search = search_progress(k);
-    if (tactix_schedule_review(&schedule, planner_, o) != 1 ||
-        (schedule.plan.program && !view_)) return finish(0);
+    if (review_plan(k) != 1) return finish(0);
     if (!tactix_schedule_allows(&schedule, TACTIX_SCHED_WALK, k.stats.conflicts))
       configuration_checking_preprocessing_deferred_ = false;
   }
@@ -4662,7 +4680,8 @@ int DefaultPolicy::solve_impl(Kernel &k, volatile sig_atomic_t *stop,
                           ApplyResult::Ok, "ticks", ticks_meter);
   if (!configuration_checking_preprocessing_deferred_ &&
       inprocess_.want_phase(k, SlotGroup::Probe) &&
-      tactix_schedule_allows(&schedule, TACTIX_SCHED_PROBE, k.stats.conflicts)) {
+      tactix_schedule_select(&schedule, TACTIX_OFFER(TACTIX_SCHED_PROBE), search_progress(k)) ==
+          TACTIX_SCHED_PROBE) {
     const int phase_result = inprocess_.run_phase(k, SlotGroup::Probe, stop, completion_);
     if (phase_result == 20 || (phase_result == 10 && accept_model())) return finish(phase_result);
   }
@@ -5092,7 +5111,9 @@ int DefaultPolicy::run_search(Kernel &k, SearchContext &c) {
     auto action = TACTIX_SCHED_SEARCH;
     if (k.stats.conflicts >= due) {
       unsigned offers = 0;
-      if (want_rephase(k) && rephase_guard(k)) offers |= TACTIX_OFFER(TACTIX_SCHED_REPHASE);
+      if ((want_rephase(k) || tactix_schedule_requested(&schedule, TACTIX_SCHED_REPHASE,
+                                                       k.stats.conflicts)) &&
+          rephase_guard(k)) offers |= TACTIX_OFFER(TACTIX_SCHED_REPHASE);
       if (!configuration_checking_preprocessing_deferred_) {
         if (inprocess_.want_phase(k, SlotGroup::Probe)) offers |= TACTIX_OFFER(TACTIX_SCHED_PROBE);
         if (inprocess_.want_phase(k, SlotGroup::Eliminate)) offers |= TACTIX_OFFER(TACTIX_SCHED_ELIMINATE);
@@ -5109,7 +5130,8 @@ int DefaultPolicy::run_search(Kernel &k, SearchContext &c) {
         return 20;
       const DefaultRephaseSlot slot = current_rephase_slot();
       rephase.count++; // ONE rephase event, whatever it is composed of
-      const bool eligible = slot == DefaultRephaseSlot::Walk && walk_guard(k);
+      const bool eligible =
+          tactix_schedule_walk_slot(&schedule, slot == DefaultRephaseSlot::Walk) && walk_guard(k);
       const auto arm = eligible ? tactix_schedule_select(&schedule,
           TACTIX_OFFER(TACTIX_SCHED_WALK) | TACTIX_OFFER(TACTIX_SCHED_REPHASE),
           search_progress(k)) : TACTIX_SCHED_REPHASE;
@@ -5252,11 +5274,7 @@ int DefaultPolicy::after_restart(Kernel &k, SearchContext &c) {
       tactix_schedule_checkpoint(&s, search_progress(k));
   if (!c.restart_keep && (review || s.plan.program) &&
       !k.level && kernel_propagation_fixpoint(k) && !k.conflict_valid && !kernel_terminating(k)) {
-    if (review) {
-      auto o = planner_ ? plan_observation(k) : tactix_observation{};
-      o.search = search_progress(k);
-      if (tactix_schedule_review(&s, planner_, o) < 0) return -1;
-    }
+    if (review && review_plan(k) < 0) return -1;
     if (s.plan.program)
       if (const int code = tactix_schedule_execute(view_, &s, planner_)) return code;
     if (review && planner_) resume_plan(k, c);
@@ -6743,6 +6761,11 @@ int DefaultInprocessScheduler::run_phase(Kernel &k, SlotGroup group,
       group == SlotGroup::Probe ? TACTIX_SCHED_PROBE : TACTIX_SCHED_ELIMINATE;
   const auto before_phase = sample_if_enabled(schedule, k, arm);
   const auto plan = tactix_schedule_budget(&schedule, arm, PERMILLE_SCALE, k.stats.conflicts);
+  tactix_schedule_begin_phase(&schedule, arm, before_phase.search);
+  const auto finish_phase = [&](int result) {
+    tactix_schedule_complete(&schedule, plan, before_phase, sample_if_enabled(schedule, k, arm));
+    return result;
+  };
   clock.reductions_mark = k.stats.reductions;
   clock.marks_mark = k.stats.bve_marks;
   clock.fixed_mark = kernel_logical_root_fixed(k);
@@ -6786,7 +6809,7 @@ int DefaultInprocessScheduler::run_phase(Kernel &k, SlotGroup group,
             k, group == SlotGroup::Probe ? "probe-root" : "eliminate-root");
       });
   });
-  if (root_result == ApplyResult::Unsat) return 20;
+  if (root_result == ApplyResult::Unsat) return finish_phase(20);
   // Let the native phase finish with the formula that entered the root.
   const DeferredConflictErBatch deferred_er(k);
   // Slots can defer H publication (Sweep's import-ordered union) to a followup
@@ -6829,7 +6852,7 @@ int DefaultInprocessScheduler::run_phase(Kernel &k, SlotGroup group,
           k.stats.inprocess_nanos += now_nanos() - phase_nanos_at_entry;
           return ApplyResult::Sat;
         });
-    return 10;
+    return finish_phase(10);
   }
   const bool structured_unsat = structured_result == 20;
   const uint64_t dense_connect_started = now_nanos();
@@ -7143,14 +7166,12 @@ int DefaultInprocessScheduler::run_phase(Kernel &k, SlotGroup group,
   if (!initial_fast_elimination_active_ &&
       (group != SlotGroup::Probe || k.stats.conflicts))
     clock.anchor = search_ticks(k);
-  if (ctx.phase_unsat)
-    return 20;
+  if (ctx.phase_unsat) return finish_phase(20);
   if (!initial_fast_elimination_active_) {
     clock.rounds++;
     update_limit(k, group);
   }
-  if (k.stats.conflicts || schedule.external)
-    tactix_schedule_complete(&schedule, plan, before_phase, sample_if_enabled(schedule, k, arm));
+  finish_phase(0);
   if (deferred_er && !kernel_terminating(k))
     scheduled_er(k, schedule, /*consume=*/true, !elim_clock.rounds);
   return 0;

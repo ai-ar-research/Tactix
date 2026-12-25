@@ -1237,9 +1237,9 @@ void ds_update_phase_limit(strategy *t, int group) {
 int ds_want_phase(strategy *t, int group) {
   const int probe = group == PROBE;
   tactix_schedule_clock *clock = &t->clocks[group];
-  if (!t->inprocess_initialized || (t->set.inprocess.preprocess_only && *t->conflicts) ||
-      !tactix_schedule_due(clock, probe, *t->conflicts, t->last_reduce_conflicts))
-    return 0;
+  if (!t->inprocess_initialized || (t->set.inprocess.preprocess_only && *t->conflicts)) return 0;
+  if (tactix_schedule_early_pass(&t->schedule, probe, *t->conflicts, t->last_reduce_conflicts)) return 1;
+  if (!tactix_schedule_due(clock, probe, *t->conflicts, t->last_reduce_conflicts)) return 0;
   return !t->set.inprocess.watermarks || !clock->rounds ||
          tactix_schedule_material(clock, probe, *t->reductions, *t->bve_marks,
                                   stat(t, TACTIX_STAT_ROOT_FIXED),
@@ -1432,12 +1432,19 @@ static uint64_t fastel_extension_candidates(strategy *t, const tactix_online_bve
   return eligible;
 }
 
+static int finish_phase(strategy *t, tactix_schedule_choice plan,
+                        tactix_schedule_sample before, int result) {
+  tactix_schedule_complete(&t->schedule, plan, before, ds_sample(t, plan.arm));
+  return result;
+}
+
 int ds_run_phase(strategy *t, int group) {
   const settings *c = &t->set;
   const tactix_schedule_arm arm = t->fastel_active ? TACTIX_SCHED_FAST_ELIMINATE :
       group == PROBE ? TACTIX_SCHED_PROBE : TACTIX_SCHED_ELIMINATE;
   const tactix_schedule_sample before_phase = ds_sample(t, arm);
   const tactix_schedule_choice plan = tactix_schedule_budget(&t->schedule, arm, PERMILLE, *t->conflicts);
+  tactix_schedule_begin_phase(&t->schedule, arm, before_phase.search);
   tactix_schedule_clock *clock = &t->clocks[group];
   clock->blocked = 0;
   ++t->inprocess_epoch;
@@ -1456,7 +1463,7 @@ int ds_run_phase(strategy *t, int group) {
               (group == PROBE ? TACTIX_ROOT_PREPARATION_PROBING
                               : TACTIX_ROOT_PREPARATION_CAPTURE_TARGET) |
                   TACTIX_ROOT_PREPARATION_CONSUME_ROOT_PREFIX) == UNSAT)
-    return UNSAT;
+    return finish_phase(t, plan, before_phase, UNSAT);
   support(t, TACTIX_SUPPORT_CONFLICT_ER_SCOPE, TACTIX_CONFLICT_ER_PHASE_BEGIN);
   const uint64_t kernel_bound = observe(t, TACTIX_OBSERVE_FACTOR_BOUND);
   const uint64_t factor_bound = kernel_bound > factor_snapshot ? kernel_bound : factor_snapshot;
@@ -1467,7 +1474,7 @@ int ds_run_phase(strategy *t, int group) {
   if (t->unported) {
     support(t, TACTIX_SUPPORT_LEAVE_INPROCESS_PHASE, 0);
     support(t, TACTIX_SUPPORT_CONFLICT_ER_SCOPE, TACTIX_CONFLICT_ER_PHASE_DISCARD);
-    return 0;
+    return finish_phase(t, plan, before_phase, 0);
   }
   support(t, TACTIX_SUPPORT_OPEN_OCCURRENCE_SESSION, 0);
   phase_context ctx;
@@ -1508,7 +1515,7 @@ int ds_run_phase(strategy *t, int group) {
     unsat = 1;
   if (t->unported) {
     support(t, TACTIX_SUPPORT_CONFLICT_ER_SCOPE, TACTIX_CONFLICT_ER_PHASE_DISCARD);
-    return 0;
+    return finish_phase(t, plan, before_phase, 0);
   }
   /* The BVE growth-bound ladder: a completed engaged pass climbs one rung and
    * reschedules every variable; the top rung arms the new-material marks. */
@@ -1530,14 +1537,13 @@ int ds_run_phase(strategy *t, int group) {
   if (!t->fastel_active && (group != PROBE || *t->conflicts)) clock->anchor = *t->search_ticks;
   if (unsat) {
     support(t, TACTIX_SUPPORT_CONFLICT_ER_SCOPE, TACTIX_CONFLICT_ER_PHASE_DISCARD);
-    return UNSAT;
+    return finish_phase(t, plan, before_phase, UNSAT);
   }
   if (!t->fastel_active) {
     clock->rounds++;
     ds_update_phase_limit(t, group);
   }
-  if (*t->conflicts || t->schedule.external)
-    tactix_schedule_complete(&t->schedule, plan, before_phase, ds_sample(t, arm));
+  finish_phase(t, plan, before_phase, OK);
   if (tactix_conflict_er_nominations(t->s, NULL, 0) > 0)
     ds_scheduled_er(t, 1);
   support(t, TACTIX_SUPPORT_CONFLICT_ER_SCOPE, TACTIX_CONFLICT_ER_PHASE_DISCARD);

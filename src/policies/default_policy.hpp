@@ -389,6 +389,7 @@ private:
   void switch_search_mode(Kernel &, SearchContext &);
   const tactix_planner *planner_ = nullptr;
   tactix_solver *view_ = nullptr;
+  int review_plan(const Kernel &);
   void resume_plan(Kernel &, SearchContext &);
   static void trace_analysis_deletions(SearchContext &, const Kernel &);
   SearchContext episode_; // what persists between search episodes

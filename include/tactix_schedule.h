@@ -25,7 +25,7 @@ typedef struct {
 
 typedef struct {
   uint64_t runs, last_tick, last_conflict, price, idle, saving, credit;
-  uint64_t offers, calls, adjusted, skipped, work, cost, last_native, last_grant;
+  uint64_t offers, calls, adjusted, skipped, declined, work, cost, last_native, last_grant;
   uint64_t observed_cost, observed_search, resume, proposed_cost, proposed_search;
   unsigned share;
   uint64_t publications, later_conflicts, later_ticks, later_expected;
@@ -50,14 +50,16 @@ typedef struct {
 typedef struct tactix_schedule {
   int adaptive, trace;
   tactix_schedule_account accounts[TACTIX_SCHED_COUNT];
-  tactix_schedule_progress start;
+  tactix_schedule_progress start, phase_start;
+  tactix_schedule_arm phase;
+  int startup;
   uint64_t ticks[2], conflicts[2];
   uint64_t full_restarts, partial_restarts;
   unsigned pending;
   int started;
   tactix_plan plan;
-  uint64_t through, minimum, reviews, next_review, last_review, since, proposals;
-  uint64_t through_conflicts, applied, passed, max_lag, rotations;
+  uint64_t minimum, reviews, next_review, last_review, since, proposals;
+  uint64_t applied, passed, max_lag, rotations;
   tactix_search_profile installed;
   unsigned ready, withheld;
   int external;
@@ -83,8 +85,19 @@ static inline int tactix_schedule_allows(const tactix_schedule *s, tactix_schedu
   if ((unsigned)arm >= TACTIX_SCHED_COUNT) return 0;
   const tactix_directive *action = &s->plan.arm[arm];
   return arm == TACTIX_SCHED_SEARCH ||
-         (action->effort >= 0 && action->priority >= s->plan.arm[TACTIX_SCHED_SEARCH].priority &&
+         (action->effort >= 0 && (s->plan.arm[TACTIX_SCHED_SEARCH].priority <= 0 ||
+          action->priority >= s->plan.arm[TACTIX_SCHED_SEARCH].priority) &&
           conflicts >= action->after_conflicts);
+}
+/* An early request changes timing, never legality or the Reduce boundary. */
+static inline int tactix_schedule_requested(const tactix_schedule *s, tactix_schedule_arm arm,
+                                             uint64_t conflicts) {
+  return (unsigned)arm < TACTIX_SCHED_COUNT && (s->plan.request & TACTIX_OFFER(arm)) &&
+         tactix_schedule_allows(s, arm, conflicts);
+}
+static inline int tactix_schedule_walk_slot(const tactix_schedule *s, int native) {
+  return native || s->plan.arm[TACTIX_SCHED_WALK].priority >
+                     s->plan.arm[TACTIX_SCHED_REPHASE].priority;
 }
 /* Certificate closure separates two sets of independent startup actions.
  * A configured owner still needs its instance guard immediately before use. */
@@ -118,6 +131,12 @@ int tactix_schedule_admit(tactix_schedule *, int rule, uint64_t conflicts);
  * barrier where follow-ups or a shared transaction constrain ordering. */
 typedef struct { int rule; unsigned index; } tactix_slot_order;
 void tactix_schedule_order(const tactix_schedule *, tactix_slot_order *, unsigned count);
+static inline tactix_phase_deadlines tactix_schedule_deadlines(
+    uint64_t rephase, uint64_t probe, uint64_t rounds, uint64_t eliminate) {
+  const tactix_phase_deadlines d = {
+      rephase + (rephase != UINT64_MAX), probe + (rounds && probe != UINT64_MAX), eliminate};
+  return d;
+}
 uint64_t tactix_schedule_next(const tactix_schedule *, uint64_t rephase, uint64_t probe,
                              uint64_t rounds, uint64_t eliminate);
 
@@ -136,6 +155,10 @@ tactix_schedule_arm tactix_schedule_select(tactix_schedule *, unsigned offers,
                                            tactix_schedule_progress);
 tactix_schedule_choice tactix_schedule_budget(tactix_schedule *, tactix_schedule_arm,
                                               uint64_t native, uint64_t conflicts);
+/* Startup and nested passes do not advance the CDCL progress baseline.
+ * Close a phase with the matching complete, including on early exits. */
+void tactix_schedule_start_search(tactix_schedule *, tactix_schedule_progress);
+void tactix_schedule_begin_phase(tactix_schedule *, tactix_schedule_arm, tactix_schedule_progress);
 void tactix_schedule_complete(tactix_schedule *, tactix_schedule_choice,
                               tactix_schedule_sample before, tactix_schedule_sample after);
 void tactix_schedule_settle(tactix_schedule *, tactix_schedule_progress);
@@ -262,6 +285,12 @@ static inline int tactix_schedule_due(const tactix_schedule_clock *clock, int pr
   return conflicts != last_reduce && (probe || conflicts) &&
          (conflicts > clock->next_conflicts ||
           (conflicts == clock->next_conflicts && (!probe || !clock->rounds)));
+}
+
+static inline int tactix_schedule_early_pass(const tactix_schedule *s, int probe,
+                                             uint64_t conflicts, uint64_t last_reduce) {
+  return conflicts && conflicts != last_reduce &&
+         tactix_schedule_requested(s, probe ? TACTIX_SCHED_PROBE : TACTIX_SCHED_ELIMINATE, conflicts);
 }
 
 static inline int tactix_schedule_material(tactix_schedule_clock *clock, int probe,
