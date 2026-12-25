@@ -655,7 +655,7 @@ void check_root_work(bool client, unsigned selection) {
   propagate.granularity = TACTIX_ONLINE_GRANULARITY_CANONICAL;
   propagate.repeat_mode = TACTIX_ONLINE_REPEAT_ONCE;
   propagate.repeat_limit = 1;
-  propagate.work_unit = TACTIX_ONLINE_WORK_APPLICATIONS;
+  propagate.work_unit = TACTIX_ONLINE_WORK_PROPAGATIONS;
   propagate.budget_unlimited = 1;
   const tactix_online_step steps[] = {propagate, step};
   tactix_online_program program{steps, 2, TACTIX_ONLINE_REPEAT_ONCE, 1};

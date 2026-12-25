@@ -199,18 +199,6 @@ void tactix_schedule_judge(tactix_schedule_service *s, int fruitful) {
   s->delay_count = delay;
 }
 
-void tactix_schedule_stage(tactix_schedule *s, tactix_schedule_choice choice,
-                           uint64_t consumed, int effective) {
-  if (!tactix_schedule_observing(s)) return;
-  auto &a = s->accounts[TACTIX_SCHED_STRUCTURE];
-  ++a.calls;
-  a.work = consumed;
-  a.publications += !!effective;
-  a.last_native = choice.native;
-  a.last_grant = choice.grant;
-  a.adjusted += choice.native != choice.grant;
-}
-
 uint64_t tactix_schedule_renew(const tactix_schedule *s, uint64_t hard, uint64_t window,
     uint64_t granted, uint64_t consumed, uint64_t units, int effective, int required) {
   const auto progress = add(units, !!effective + !!required);
@@ -531,7 +519,7 @@ void tactix_schedule_complete(tactix_schedule *s, tactix_schedule_choice choice,
   const bool changed = after.results != before.results || (arm != TACTIX_SCHED_FX &&
       (after.edits != before.edits || after.roots != before.roots));
   const bool reclaimable = arm != TACTIX_SCHED_FACTOR && arm != TACTIX_SCHED_REPHASE &&
-      arm != TACTIX_SCHED_PROGRAM &&
+      arm != TACTIX_SCHED_PROGRAM && arm != TACTIX_SCHED_STRUCTURE &&
       (arm != TACTIX_SCHED_WALK || (choice.native && units >= choice.native));
   auto &a = s->accounts[arm];
   a.last_native = choice.native;

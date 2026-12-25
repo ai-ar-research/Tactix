@@ -1284,11 +1284,16 @@ static int structured_stages(strategy *t, int list) {
     int effective = 0;
     while (!tactix_stage_complete(t->s)) {
       tactix_stage_result advanced;
+      const int observing = tactix_schedule_observing(&t->schedule);
+      tactix_schedule_sample before = ds_sample(t, arm);
+      if (observing) before.work = observe(t, TACTIX_OBSERVE_SR_DISCOVERY_CONSUMED);
       tactix_stage_advance(t->s, window, hard, &advanced);
       effective += advanced.made_rule_progress;
-      if (tactix_schedule_observing(&t->schedule))
-        tactix_schedule_stage(&t->schedule, choice, observe(t, TACTIX_OBSERVE_SR_DISCOVERY_CONSUMED),
-                              advanced.made_rule_progress);
+      if (observing) {
+        tactix_schedule_sample after = ds_sample(t, arm);
+        after.work = observe(t, TACTIX_OBSERVE_SR_DISCOVERY_CONSUMED);
+        tactix_schedule_complete(&t->schedule, choice, before, after);
+      }
       /* Progress (and a required discovery entry) earns the window again. */
       if (window && !observe(t, TACTIX_OBSERVE_SR_DISCOVERY_OVERFLOW)) {
         const uint64_t renewed = tactix_schedule_renew(&t->schedule, hard, window, granted,

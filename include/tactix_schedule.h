@@ -147,6 +147,10 @@ tactix_schedule_sample tactix_schedule_read(struct tactix_solver *, tactix_sched
  * Recheck its current guards and meters before execution. */
 #define TACTIX_RESTART_SERVICES (TACTIX_OFFER(TACTIX_SCHED_AFFINE) | \
     TACTIX_OFFER(TACTIX_SCHED_GRAPH) | TACTIX_OFFER(TACTIX_SCHED_ER))
+static inline unsigned tactix_schedule_services(const tactix_schedule *s, uint64_t keep) {
+  return TACTIX_RESTART_SERVICES | (!keep && s->plan.program && s->plan.advances
+      ? TACTIX_OFFER(TACTIX_SCHED_PROGRAM) : 0u);
+}
 tactix_schedule_arm tactix_schedule_take(const tactix_schedule *, unsigned *remaining);
 
 /* Select only from a legal offer set. A phase's rule meters are bound
@@ -211,11 +215,6 @@ static inline tactix_schedule_forecast tactix_schedule_growth(
 
 void tactix_schedule_resume(tactix_schedule *, tactix_schedule_progress, uint64_t keep);
 void tactix_schedule_report(const tactix_schedule *);
-
-/* The executor's cumulative discovery meter is distinct from validation
- * ticks. Account for a completed advance even when the stage terminates. */
-void tactix_schedule_stage(tactix_schedule *, tactix_schedule_choice,
-                           uint64_t consumed, int effective);
 
 /* A structural discovery window renews on progress at a stage boundary.
  * 'granted' and 'consumed' are cumulative, including step overshoot. */

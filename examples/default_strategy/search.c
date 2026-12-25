@@ -529,10 +529,21 @@ static int restart(strategy *t) {
   if (!stat(t, TACTIX_STAT_LEVEL)) {
     const int affine = t->set.enabled.affine_search && (observe(t, TACTIX_OBSERVE_AFFINE_SESSION) & 2);
     if ((affine || ds_graph_labeling_due(t)) && ds_propagate(t) != OK) return UNSAT;
-    unsigned services = TACTIX_RESTART_SERVICES;
+    tactix_schedule *s = &t->schedule;
+    const int review = !keep && (s->adaptive || s->external) &&
+        tactix_schedule_checkpoint(s, ds_progress(t)) &&
+        observe(t, TACTIX_OBSERVE_PROPAGATION_FIXPOINT) && !observe(t, TACTIX_OBSERVE_CONFLICT) &&
+        !(t->stop && *t->stop);
+    if (review && ds_review_plan(t) < 0) return STOPPED;
+    unsigned services = tactix_schedule_services(s, (uint64_t)keep);
     while (services) {
-      const tactix_schedule_arm arm = tactix_schedule_take(&t->schedule, &services);
-      if (arm == TACTIX_SCHED_AFFINE) {
+      if (s->external && (observe(t, TACTIX_OBSERVE_CONFLICT) ||
+                          !observe(t, TACTIX_OBSERVE_PROPAGATION_FIXPOINT))) break;
+      const tactix_schedule_arm arm = tactix_schedule_take(s, &services);
+      if (arm == TACTIX_SCHED_PROGRAM) {
+        const int result = tactix_schedule_execute(t->s, s, t->planner);
+        if (result) return result < 0 ? STOPPED : result;
+      } else if (arm == TACTIX_SCHED_AFFINE) {
         if (affine && ds_affine_restart_service(t) == UNSAT) return UNSAT;
       } else if (arm == TACTIX_SCHED_GRAPH) {
         if (ds_graph_labeling_due(t) && ds_run_graph_labeling(t) == SAT) return SAT;
@@ -543,18 +554,8 @@ static int restart(strategy *t) {
         if (batch == 2) t->er_restart_epoch = t->inprocess_epoch;
       }
     }
-  }
-  const int review = !keep && (t->schedule.adaptive || t->schedule.external) &&
-      tactix_schedule_checkpoint(&t->schedule, ds_progress(t));
-  if (!keep && (review || t->schedule.plan.program) &&
-      !stat(t, TACTIX_STAT_LEVEL) && observe(t, TACTIX_OBSERVE_PROPAGATION_FIXPOINT) &&
-      !observe(t, TACTIX_OBSERVE_CONFLICT) && !(t->stop && *t->stop)) {
-    if (review && ds_review_plan(t) < 0) return STOPPED;
-    if (t->schedule.plan.program) {
-      const int result = tactix_schedule_execute(t->s, &t->schedule, t->planner);
-      if (result) return result < 0 ? STOPPED : result;
-    }
-    if (review && t->planner) resume_plan(t);
+    if (review && t->planner && !stat(t, TACTIX_STAT_LEVEL) && !observe(t, TACTIX_OBSERVE_CONFLICT) &&
+        !observe(t, TACTIX_OBSERVE_INCONSISTENT)) resume_plan(t);
   }
   return OK;
 }

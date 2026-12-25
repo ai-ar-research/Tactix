@@ -5247,10 +5247,19 @@ int DefaultPolicy::after_restart(Kernel &k, SearchContext &c) {
       if (rooted != ApplyResult::Ok)
         return 20;
     }
-    unsigned services = TACTIX_RESTART_SERVICES;
+    auto &s = inprocess_.schedule;
+    const bool review = !c.restart_keep && (s.adaptive || s.external) &&
+        tactix_schedule_checkpoint(&s, search_progress(k)) &&
+        kernel_propagation_fixpoint(k) && !k.conflict_valid && !kernel_terminating(k);
+    if (review && review_plan(k) < 0) return -1;
+    unsigned services = tactix_schedule_services(&s, c.restart_keep);
     while (services) {
-      const auto arm = tactix_schedule_take(&inprocess_.schedule, &services);
-      if (arm == TACTIX_SCHED_AFFINE) {
+      // A reordered publication may have invalidated the next root window.
+      if (s.external && (k.conflict_valid || !kernel_propagation_fixpoint(k))) break;
+      const auto arm = tactix_schedule_take(&s, &services);
+      if (arm == TACTIX_SCHED_PROGRAM) {
+        if (const int code = tactix_schedule_execute(view_, &s, planner_)) return code;
+      } else if (arm == TACTIX_SCHED_AFFINE) {
         if (affine_candidate && affine_restart_service(k) == ApplyResult::Unsat) return 20;
       } else if (arm == TACTIX_SCHED_GRAPH) {
         if (graph_labeling_due(k) &&
@@ -5268,16 +5277,8 @@ int DefaultPolicy::after_restart(Kernel &k, SearchContext &c) {
         }
       }
     }
-  }
-  auto &s = inprocess_.schedule;
-  const bool review = !c.restart_keep && (s.adaptive || s.external) &&
-      tactix_schedule_checkpoint(&s, search_progress(k));
-  if (!c.restart_keep && (review || s.plan.program) &&
-      !k.level && kernel_propagation_fixpoint(k) && !k.conflict_valid && !kernel_terminating(k)) {
-    if (review && review_plan(k) < 0) return -1;
-    if (s.plan.program)
-      if (const int code = tactix_schedule_execute(view_, &s, planner_)) return code;
-    if (review && planner_) resume_plan(k, c);
+    if (review && planner_ && !k.level && !k.conflict_valid && !k.inconsistent)
+      resume_plan(k, c);
   }
   feedback.continue_search(c.restart_keep ? IntervalStart::PartialContinuation
                                 : IntervalStart::NativeContinuation);
@@ -6573,6 +6574,11 @@ int DefaultInprocessScheduler::run_structured_root(
       ? strategy::WorkLimit::bounded(choice.grant) : hard_discovery_limit;
   strategy::Allowance sr_discovery_allowance(
       strategy::WorkUnit::SrDiscoveryTicks, initial_discovery_limit);
+  const auto sample = [&] {
+    auto x = sample_if_enabled(schedule, k, arm);
+    x.work = sr_discovery_allowance.consumed();
+    return x;
+  };
   structured_root.sr_discovery_progress_window = progress_window;
   structured_root.stages.resize(stages.size());
   bool prior_stage_progress = false;
@@ -6604,6 +6610,7 @@ int DefaultInprocessScheduler::run_structured_root(
     while (!executor.complete()) {
       // Rule-local snapshots end with each application.
       assert(k.level == 0 && !k.probing.recording && !k.bve_occurrence_count_image);
+      const auto before = sample();
       const auto advanced =
           executor.advance_with(
               k, [&](const strategy::OnlineInvocation &step, auto &&apply) {
@@ -6635,8 +6642,8 @@ int DefaultInprocessScheduler::run_structured_root(
                       ? UINT64_MAX
                       : hard_discovery_limit.amount()});
       structured_root.sr_discovery_ticks = sr_discovery_allowance.consumed();
-      tactix_schedule_stage(&schedule, choice, structured_root.sr_discovery_ticks,
-                            advanced.made_rule_progress);
+      if (tactix_schedule_observing(&schedule))
+        tactix_schedule_complete(&schedule, choice, before, sample());
       structured_root.sr_discovery_overflow =
           sr_discovery_allowance.accounting_overflow();
       ++telem.advances;
