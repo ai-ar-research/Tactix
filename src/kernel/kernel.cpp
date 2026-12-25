@@ -2146,12 +2146,16 @@ void kernel_stash_elimination(Kernel &k, Var pivot, Ref positive, Ref negative,
   heuristics_deactivate_var(k, pivot);
 }
 
-static void rewatch_stashed_clause(Kernel &k, Ref ref) {
-  Clause *c = clause_at(k.arena, ref);
+static void rewatch_large(Kernel &k, Ref ref, Clause *c) {
   assert(!c->garbage());
   sort_clause_watches_like_kissat(k, c);
   k.watches.push_large(c->lits[0], c->lits[1], ref);
   k.watches.push_large(c->lits[1], c->lits[0], ref);
+}
+
+static void rewatch_stashed_clause(Kernel &k, Ref ref) {
+  Clause *c = clause_at(k.arena, ref);
+  rewatch_large(k, ref, c);
   kernel_rearm_propagation<false>(k, c->lits, 2);
 }
 
@@ -2543,7 +2547,7 @@ void kernel_collect_garbage(Kernel &k, Ref watch_start,
     // (collect.c:flush_watched_clauses_by_literal). Stripping a root-fixed
     // watch is valid only after root collection; an unresolved search
     // conflict keeps both watches until it is discharged.
-    if (sparse_collection &&
+    if (sparse_cut &&
         (k.conflict_valid || kernel_root_value(k, lit) == 0))
       k.watches.compact_map_large(lit, [&k, sparse_cut](WatchEntry w) {
         if (w.binary())
@@ -2558,8 +2562,7 @@ void kernel_collect_garbage(Kernel &k, Ref watch_start,
                INVALID_REF;
       }, forward_large_ref);
     else
-      k.watches.compact_map_large(
-          lit, [](WatchEntry w) { return w.binary(); }, forward_large_ref);
+      k.watches.retain_binaries(lit);
     // The compaction is stable: entries keep position and cached blocker.
   }
   k.arena.swap(fresh);
@@ -2567,16 +2570,11 @@ void kernel_collect_garbage(Kernel &k, Ref watch_start,
   // The packed arena embodies the selected order; old aliases are void.
   k.clause_position_alias.clear();
   k.first_reducible = packed_reducible;
-  // Rebuild the dense occurrence index from the compacted arena, keeping
-  // per-literal allocation capacity.
-  for (const auto [ref, c] : arena_records(k.arena))
-    if (!c->garbage() && !dense_collection &&
-        (!sparse_collection || ref >= packed_watch_start)) {
-      // collect.c:rewatch_clauses selects the best pair before appending.
-      sort_clause_watches_like_kissat(k, c);
-      k.watches.push_large(c->lits[0], c->lits[1], ref);
-      k.watches.push_large(c->lits[1], c->lits[0], ref);
-    }
+  // The packed prefix already has forwarded watches. Only reconnect
+  // the suffix, and only if returning to sparse propagation now.
+  if (!dense_collection)
+    for (const auto [ref, c] : arena_records(k.arena, packed_watch_start))
+      if (!c->garbage()) rewatch_large(k, ref, c);
   // Dense collection rebuilds only the full-occurrence image, in compacted
   // order; sparse watches wait for sparse resume.
   if (k.dense)
@@ -2593,8 +2591,12 @@ void kernel_collect_garbage(Kernel &k, Ref watch_start,
 // rebuilds them on resume.
 void kernel_rebuild_large_watches(Kernel &k, bool flush_eliminated) {
   for (Lit lit = 0; lit < 2 * k.nvars; lit++)
-    k.watches.compact(lit, [](WatchEntry w) { return w.binary(); });
-  std::vector<Ref> order;
+    k.watches.retain_binaries(lit);
+  // Physical order is already logical unless a shortened clause moved.
+  // Finish any requested deletions before publishing new watches.
+  const bool direct = !flush_eliminated && k.clause_position_alias.empty();
+  auto &order = k.collect_order_scratch;
+  order.clear();
   for (const auto [ref, c] : arena_records(k.arena)) {
     if (flush_eliminated && !c->garbage()) {
       bool collect = false;
@@ -2607,19 +2609,18 @@ void kernel_rebuild_large_watches(Kernel &k, bool flush_eliminated) {
       if (collect)
         kernel_delete_clause(k, c);
     }
-    if (!c->garbage())
-      order.push_back(ref);
+    if (c->garbage()) continue;
+    if (direct) {
+      c->searched = 2;
+      rewatch_large(k, ref, c);
+    } else order.push_back(ref);
   }
   // Logical position equals the current Kissat arena position.
   kernel_sort_refs_by_logical_clause_position(k, order);
   for (const Ref ref : order) {
     Clause *c = clause_at(k.arena, ref);
-      // `kissat_watch_large_clauses` first runs `kissat_sort_literals` under
-      // the root assignment; the selected pair is search-visible.
-      sort_clause_watches_like_kissat(k, c);
-      c->searched = 2;
-      k.watches.push_large(c->lits[0], c->lits[1], ref);
-      k.watches.push_large(c->lits[1], c->lits[0], ref);
+    c->searched = 2;
+    rewatch_large(k, ref, c);
   }
   k.large_watches_connected = true;
 }
@@ -2942,10 +2943,7 @@ static void kernel_compact_dense_entry_watches(
     epoch += 2;
     const uint32_t queued = epoch + 1;
     duplicates.clear();
-    const auto mark = [&](WatchEntry watch) {
-      if (!watch.binary())
-        return keep_large;
-      const Lit other = watch.other();
+    const auto mark = [&](Lit other) {
       const uint32_t stamp = seen[other];
       if (stamp != epoch && stamp != queued) {
         seen[other] = epoch;
@@ -2965,13 +2963,12 @@ static void kernel_compact_dense_entry_watches(
         seen[other] = queued;
         duplicates.push_back(other);
       }
-      return true; // the copies leave through the deletion below, as in kissat
     };
-    if (keep_large)
+    if (keep_large) {
       for (const WatchEntry watch : k.watches.entries(lit))
-        (void)mark(watch);
-    else
-      k.watches.compact(lit, mark);
+        if (watch.binary()) mark(watch.other());
+    } else
+      k.watches.retain_binaries(lit, mark);
     for (const Lit other : duplicates)
       kernel_remove_duplicate_binary_copies(k, lit, other);
   };
@@ -2994,7 +2991,7 @@ void kernel_flush_large_watches(Kernel &k) {
 void kernel_drop_large_watches(Kernel &k) {
   assert(k.large_watches_connected);
   for (Lit lit = 0; lit < 2 * k.nvars; lit++)
-    k.watches.compact(lit, [](WatchEntry w) { return w.binary(); });
+    k.watches.retain_binaries(lit);
   k.large_watches_connected = false;
 }
 

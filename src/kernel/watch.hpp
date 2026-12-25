@@ -186,6 +186,25 @@ struct WatchLists {
     head.set_layout(binaries, first);
   }
 
+  // A dense transition may also need the partners for deduplication.
+  // Visit them in list order. Only interleaved lists need compaction.
+  template <class Visit> void retain_binaries(Lit l, Visit visit) {
+    const WatchHead &head = heads[l];
+    if (head.binaries_first()) {
+      const uint32_t n = head.binary_count();
+      for (uint32_t i = 0; i < n; ++i)
+        visit(Watch{arena[head.offset + i]}.other());
+      if (n != head.size) truncate_large(l, n);
+    } else {
+      compact(l, [&](WatchEntry w) {
+        if (!w.binary()) return false;
+        visit(w.other());
+        return true;
+      });
+    }
+  }
+  void retain_binaries(Lit l) { retain_binaries(l, [](Lit) {}); }
+
   // Restore or shrink a snapshotted list while keeping its existing capacity.
   // Growing consumes invalid tail words; shrinking creates them.
   void resize_live(Lit l, uint32_t n) {

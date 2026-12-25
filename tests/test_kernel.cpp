@@ -113,6 +113,36 @@ TEST(test_compact_watch_head_encoding_is_full_width) {
   assert(!lists.heads[0].has_large());
 }
 
+TEST(test_watch_handoff_preserves_the_stable_binary_image) {
+  // All short layouts, including an empty list and a conservative order bit.
+  for (unsigned layout = 1; layout < 512; ++layout) {
+    WatchLists lists;
+    lists.resize_lits(2);
+    for (unsigned bits = layout; bits > 1; bits >>= 1) {
+      if (bits & 1) lists.push_binary(0, bits % 3);
+      else lists.push_large(0, bits, bits + 1);
+      lists.push_binary(1, bits);
+    }
+    WatchLists reference = lists;
+    std::vector<Lit> expected;
+    reference.compact(0, [&](WatchEntry w) {
+      if (w.binary()) expected.push_back(w.other());
+      return w.binary();
+    });
+    for (bool conservative : {false, true}) {
+      WatchLists actual = lists;
+      if (conservative) actual.heads[0].set_binaries_first(false);
+      std::vector<Lit> visited;
+      actual.retain_binaries(0, [&](Lit other) { visited.push_back(other); });
+      assert(visited == expected);
+      assert(actual.holes == reference.holes && actual.arena == reference.arena);
+      const auto &a = actual.heads[0], &b = reference.heads[0];
+      assert(a.size == b.size && a.offset == b.offset && a.capacity == b.capacity);
+      assert(a.binary_count_and_order == b.binary_count_and_order);
+    }
+  }
+}
+
 TEST(test_binary_liveness_uses_bounded_exact_pair_image) {
   BinaryLivenessIndex index;
   index.reserve_bounded_exact(4, 16, 100);
