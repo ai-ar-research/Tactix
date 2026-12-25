@@ -22,8 +22,19 @@ static const RuleVTable &bve_rule() {
 static InvocationResult apply_one(Kernel &k, const BveParameters &parameters,
                                   uint64_t instance, InvocationBudget &budget,
                                   uint64_t revision = 0) {
-  BveInvocationSession session(bve_rule(), k, parameters, budget, revision);
-  return session.apply_one(instance);
+  const auto saved = BveParameters::from_kernel(k);
+  InvocationResult result;
+  {
+    BveInvocationSession session(bve_rule(), k, parameters, budget, revision);
+    assert(session.valid());
+    auto installed = parameters;
+    // Candidate filtering belongs to the policy, outside the kernel.
+    installed.candidate_scope = BveCandidateScope::All;
+    assert(BveParameters::from_kernel(k) == installed);
+    result = session.apply_one(instance);
+  }
+  assert(BveParameters::from_kernel(k) == saved);
+  return result;
 }
 
 static InvocationResult apply_one(Kernel &k, const BveParameters &parameters,
@@ -108,30 +119,31 @@ TEST(test_one_instance_matches_legacy_and_restores_parameters) {
   kernel_reserve_vars(configured, 3);
   add_pair(legacy, 1, 2, 3);
   add_pair(configured, 1, 2, 3);
-  legacy.bve_gate_mask = configured.bve_gate_mask = 0;
-  legacy.bve_bound = configured.bve_bound = 7;
-  legacy.bve_occurrence_limit = configured.bve_occurrence_limit = 19;
-  legacy.bve_clause_size_limit = configured.bve_clause_size_limit = 23;
-  legacy.bve_resolvent_count_limit =
-      configured.bve_resolvent_count_limit = 27;
-  legacy.bve_xor_arity_limit = configured.bve_xor_arity_limit = 4;
-  legacy.bve_resolvent_size_limit = configured.bve_resolvent_size_limit = 29;
-  legacy.bve_backward_occurrence_limit =
-      configured.bve_backward_occurrence_limit = 31;
-  legacy.bve_definition_budget = configured.bve_definition_budget = 37;
-  legacy.bve_definition_cores = configured.bve_definition_cores = 3;
-  legacy.bve_definition_core_budget_multiplier =
-      configured.bve_definition_core_budget_multiplier = 43;
-  legacy.bve_backward = configured.bve_backward = false;
-  legacy.bve_on_the_fly_strengthening =
-      configured.bve_on_the_fly_strengthening = true;
+  // Every installed setting differs from the caller's. Check the same
+  // operation under the legacy settings, then verify restoration in apply_one.
+  legacy.bve_gate_mask = 0;
+  legacy.bve_bound = 7;
+  legacy.bve_occurrence_limit = 19;
+  legacy.bve_clause_size_limit = 23;
+  legacy.bve_resolvent_count_limit = 27;
+  legacy.bve_xor_arity_limit = 4;
+  legacy.bve_resolvent_size_limit = 29;
+  legacy.bve_backward_occurrence_limit = 31;
+  legacy.bve_definition_budget = 37;
+  legacy.bve_definition_cores = 3;
+  legacy.bve_definition_core_budget_multiplier = 43;
+  legacy.bve_backward = false;
+  legacy.bve_fastel_traversal = false;
+  legacy.bve_on_the_fly_strengthening = true;
+  configured.bve_backward = true;
+  configured.bve_fastel_traversal = true;
+  const auto requested = BveParameters::from_kernel(legacy);
 
   const uint64_t pivot = lit_instance(internalize(1));
   const ApplyResult expected = apply_rule_instance(bve_rule(), legacy, pivot);
-  const BveParameters saved = BveParameters::from_kernel(configured);
   InvocationBudget budget(WorkUnit::BveTicks, WorkLimit::unlimited());
   const InvocationResult actual =
-      apply_one(configured, saved, pivot, budget, 41);
+      apply_one(configured, requested, pivot, budget, 41);
 
   assert(expected == ApplyResult::Ok && actual.rule_result == expected);
   assert(actual.status == InvocationStatus::Completed);
@@ -144,8 +156,6 @@ TEST(test_one_instance_matches_legacy_and_restores_parameters) {
   assert(configured.reconstruction == legacy.reconstruction);
   assert(kernel_binary_live(configured, internalize(2), internalize(3)) ==
          kernel_binary_live(legacy, internalize(2), internalize(3)));
-  const BveParameters restored = BveParameters::from_kernel(configured);
-  assert(restored == saved);
   kernel_check_invariants(configured);
 }
 
@@ -691,7 +701,8 @@ TEST(test_invalid_zero_budget_and_stop_do_not_mutate) {
   Kernel k = kernel_with_vars(3);
   add_pair(k, 1, 2, 3);
   const uint64_t pivot = lit_instance(internalize(1));
-  BveParameters invalid = BveParameters::from_kernel(k);
+  const auto saved = BveParameters::from_kernel(k);
+  BveParameters invalid = saved;
   invalid.xor_arity_limit = BVE_XOR_ARITY_CAPACITY + 1;
   InvocationBudget bad_budget(WorkUnit::BveTicks, WorkLimit::unlimited());
   {
@@ -699,11 +710,12 @@ TEST(test_invalid_zero_budget_and_stop_do_not_mutate) {
     assert(!session.valid());
     assert(session.apply_one(pivot).status == InvocationStatus::InvalidRequest);
   }
-  assert(k.bve_xor_arity_limit != invalid.xor_arity_limit);
+  assert(BveParameters::from_kernel(k) == saved);
 
   // The canonical marker, a non-literal payload and an unknown variable are
   // invalid instances.
-  const BveParameters parameters = BveParameters::from_kernel(k);
+  BveParameters parameters = saved;
+  ++parameters.definition_cores;
   for (const uint64_t instance :
        {INSTANCE_CANONICAL, uint64_t{0}, lit_instance(internalize(99))})
     assert(apply_one(k, parameters, instance).status ==
@@ -724,13 +736,17 @@ TEST(test_invalid_zero_budget_and_stop_do_not_mutate) {
   volatile sig_atomic_t client = 1;
   k.interrupt = &client;
   const auto blocked = apply_one(k, parameters, pivot);
-  assert(blocked.status == InvocationStatus::Interrupted);
   {
     InvocationBudget budget(WorkUnit::BveTicks, WorkLimit::unlimited());
     BveInvocationSession session(bve_rule(), k, parameters, budget);
-    assert(session.apply_canonical().status == InvocationStatus::Interrupted);
+    for (const auto &result : {blocked, session.apply_canonical()}) {
+      assert(result.status == InvocationStatus::Interrupted);
+      assert(result.budget_status == BudgetStatus::Ready);
+      assert(!result.applications && !result.work && !result.made_rule_progress);
+      assert(result.before == result.after && result.after == state_version(k));
+    }
   }
-  assert(!blocked.applications && !blocked.work && !k.stats.bve_resolutions);
+  assert(BveParameters::from_kernel(k) == saved && !k.stats.bve_resolutions);
   assert(client && !stop);
   client = 0;
   const auto resumed = apply_one(k, parameters, pivot);
