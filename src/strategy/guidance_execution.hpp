@@ -86,14 +86,9 @@ inline ApplyResult execute_action(Kernel &k, const WalkRequest &request) {
 }
 
 struct WarmupRequest {};
-// A warm-up decision's phase: H's, or DefaultBranching's forced one.
-enum class WarmupPhase : uint8_t { Heuristic, Positive, Negative };
-
 // Warm-up never decides randomly: H's next active variable.
-inline Lit warmup_decision(Kernel &k, WarmupPhase phase) {
-  const Var v = heuristics_next_active_decision_var(k);
-  return phase == WarmupPhase::Heuristic ? heuristics_decide_lit(k, v)
-                                         : make_lit(v, phase == WarmupPhase::Negative);
+inline Lit warmup_decision(Kernel &k, ResolvedPhase phase) {
+  return guided_literal(k, heuristics_next_active_decision_var(k), phase);
 }
 struct WarmupResult {
   bool interrupted = false;

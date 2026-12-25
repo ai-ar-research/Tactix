@@ -181,9 +181,6 @@ static void start_random_sequence(strategy *t) {
 
 /* The focused-mode forced polarity: +1, -1, or 0 for H's phase. */
 static int forced_phase(strategy *t) {
-  const unsigned order = t->schedule.installed.phase;
-  if (order) return order == TACTIX_PHASE_ROTATE ? t->rotation :
-                    order == TACTIX_PHASE_POSITIVE ? 1 : order == TACTIX_PHASE_NEGATIVE ? -1 : 0;
   const settings *c = &t->set;
   if (t->stable || !c->branching.focused_phase_switch_span || !c->branching.focused_phases)
     return 0;
@@ -644,11 +641,8 @@ static int rephase(strategy *t) {
     /* Kissat warmup.c: a temporary assignment in the active ranking whose
      * assignment-time phase saving seeds the walker. */
     if (c->rephase.walk_warmup) {
-      const int forced = forced_phase(t);
       support(t, TACTIX_SUPPORT_WARMUP,
-              forced > 0   ? TACTIX_WARMUP_PHASE_POSITIVE
-              : forced < 0 ? TACTIX_WARMUP_PHASE_NEGATIVE
-                           : TACTIX_WARMUP_PHASE_HEURISTIC);
+              tactix_schedule_warmup(t->schedule.installed.phase, t->rotation, forced_phase(t)));
     }
     /* Kissat seeds the walker from the search's shared generator. */
     const uint64_t seed = c->rephase.walk_use_branch_seed ? t->randec_rng : c->rephase.walk_random_seed;

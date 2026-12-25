@@ -3330,12 +3330,11 @@ static_assert(execution::PHASE_ELIMINATE == TACTIX_PHASE_ELIMINATE &&
 static_assert(execution::COMPACT_FOLD_FIXED == TACTIX_COMPACT_FOLD_FIXED &&
               execution::COMPACT_PUBLISH_RANDOM_ORDER ==
                   TACTIX_COMPACT_PUBLISH_RANDOM_ORDER);
-static_assert(static_cast<int>(execution::WarmupPhase::Heuristic) ==
-                  TACTIX_WARMUP_PHASE_HEURISTIC &&
-              static_cast<int>(execution::WarmupPhase::Positive) ==
-                  TACTIX_WARMUP_PHASE_POSITIVE &&
-              static_cast<int>(execution::WarmupPhase::Negative) ==
-                  TACTIX_WARMUP_PHASE_NEGATIVE);
+static_assert(static_cast<int>(ResolvedPhase::Heuristic) == TACTIX_WARMUP_PHASE_HEURISTIC &&
+              static_cast<int>(ResolvedPhase::Positive) == TACTIX_WARMUP_PHASE_POSITIVE &&
+              static_cast<int>(ResolvedPhase::Negative) == TACTIX_WARMUP_PHASE_NEGATIVE &&
+              static_cast<int>(ResolvedPhase::Saved) == TACTIX_WARMUP_PHASE_SAVED &&
+              static_cast<int>(ResolvedPhase::Target) == TACTIX_WARMUP_PHASE_TARGET);
 
 // A quiescent root: no pending conflict, analysis, occurrence session or
 // probing transaction.
@@ -3574,10 +3573,10 @@ int tactix_support(tactix_solver *s, int support, uint64_t argument) {
     result = 0;
     break;
   case TACTIX_SUPPORT_WARMUP: {
-    if (argument > TACTIX_WARMUP_PHASE_NEGATIVE || !support_root(k) || !k.h ||
+    if (argument > TACTIX_WARMUP_PHASE_TARGET || !support_root(k) || !k.h ||
         !kernel_propagation_fixpoint(k))
       return -1;
-    const auto phase = static_cast<execution::WarmupPhase>(argument);
+    const auto phase = static_cast<ResolvedPhase>(argument);
     const auto warmed = execution::execute_action(k, execution::WarmupRequest{},
         [&] { return execution::warmup_decision(k, phase); }, [](Lit) {},
         [](size_t) {});

@@ -581,7 +581,11 @@ int tactix_schedule_phase(tactix_c_handle *s, int variable, unsigned phase, int 
   const auto &k = kernel_of(s);
   const Var v = internal_variable(k, variable);
   if (!k.h || v == INVALID_VAR || v >= k.nvars) return 0;
-  return kernel_externalize(k, planned_phase(k, v, phase, rotation));
+  return kernel_externalize(k, guided_literal(k, v, resolve_phase(phase, rotation)));
+}
+
+unsigned tactix_schedule_warmup(unsigned phase, int rotation, int native_sign) {
+  return static_cast<unsigned>(resolve_phase(phase, rotation, native_sign));
 }
 
 int tactix_branch_restart_level(tactix_c_handle *s, int variable) {

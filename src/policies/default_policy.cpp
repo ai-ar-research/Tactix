@@ -2723,8 +2723,6 @@ Lit DefaultBranching::pick_impl(Kernel &k, bool restart_reuse) {
 
 int8_t DefaultBranching::forced_phase(const Kernel &k) const {
   const auto &cfg = configured_or_default(config_);
-  if (phase_order) return phase_order == TACTIX_PHASE_ROTATE ? rotation :
-      phase_order == TACTIX_PHASE_POSITIVE ? 1 : phase_order == TACTIX_PHASE_NEGATIVE ? -1 : 0;
   if (k.h->stable || !cfg.focused_phase_switch_span ||
       cfg.focused_phase_pattern.empty())
     return 0;
@@ -2748,7 +2746,7 @@ Lit DefaultBranching::decide_lit(const Kernel &k, Var v) {
   }
   const int8_t target = k.h->stable ? k.h->target[v] : 0;
   const int8_t saved = k.h->saved[v];
-  const Lit result = phase_order ? planned_phase(k, v, phase_order, rotation) :
+  const Lit result = phase_order ? guided_literal(k, v, resolve_phase(phase_order, rotation)) :
       phase ? make_lit(v, phase < 0) : heuristics_decide_lit(k, v);
   event_trace_phase_pick(k, v, target, saved,
                          negated(result) ? -1 : 1);
@@ -5147,11 +5145,8 @@ int DefaultPolicy::run_search(Kernel &k, SearchContext &c) {
         // the trail is discarded.
         if (config_.rephase.walk_warmup) {
           // The record's instance is the public WARMUP phase argument.
-          const int8_t forced = default_branching_.forced_phase(k);
-          const execution::WarmupPhase phase =
-              forced > 0 ? execution::WarmupPhase::Positive
-              : forced < 0 ? execution::WarmupPhase::Negative
-                           : execution::WarmupPhase::Heuristic;
+          const auto phase = resolve_phase(default_branching_.phase_order,
+              default_branching_.rotation, default_branching_.forced_phase(k));
           (void)port::complete_action(completion_, FeedbackKind::Support,
               "Warmup", static_cast<uint64_t>(phase), [] {
                 return support_feedback("native-assignment-phase-warmup", "ticks", ticks_meter);

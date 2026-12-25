@@ -14,13 +14,17 @@ inline tactix_schedule_progress search_progress(const Kernel &k) {
 tactix_schedule_sample reasoning_sample(const Kernel &, tactix_schedule_arm);
 tactix_observation plan_observation(const Kernel &);
 
-inline Lit planned_phase(const Kernel &k, Var v, unsigned phase, int rotation) {
-  int sign = 0;
-  if (phase == TACTIX_PHASE_TARGET) sign = k.h->target[v];
-  if (phase == TACTIX_PHASE_POSITIVE) sign = 1;
-  if (phase == TACTIX_PHASE_NEGATIVE) sign = -1;
-  if (phase == TACTIX_PHASE_ROTATE) sign = rotation;
-  return make_lit(v, (sign ? sign : k.h->saved[v]) < 0);
+// An explicit zero sign in a rotation means saved, even in stable mode.
+inline ResolvedPhase resolve_phase(unsigned order, int rotation, int native_sign = 0) {
+  switch (order) {
+  case TACTIX_PHASE_SAVED: return ResolvedPhase::Saved;
+  case TACTIX_PHASE_TARGET: return ResolvedPhase::Target;
+  case TACTIX_PHASE_POSITIVE: return ResolvedPhase::Positive;
+  case TACTIX_PHASE_NEGATIVE: return ResolvedPhase::Negative;
+  }
+  const int sign = order == TACTIX_PHASE_ROTATE ? rotation : native_sign;
+  if (sign) return sign > 0 ? ResolvedPhase::Positive : ResolvedPhase::Negative;
+  return order ? ResolvedPhase::Saved : ResolvedPhase::Heuristic;
 }
 
 inline bool fx_probe_open(const Kernel &k, const FactorSelection &selection) {

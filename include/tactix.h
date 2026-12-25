@@ -2069,9 +2069,10 @@ int tactix_affine_inputs_consume(tactix *, tactix_affine_inputs *);
  *     when inside an open occurrence session.
  *   FLUSH_RETIRED_REDUNDANT: delete redundant clauses on retired variables.
  *   BEGIN_BVE_DEFINITION_SESSION: start a new BVE definition-discovery session.
- *   WARMUP: argument = WARMUP_PHASE_*: complete a temporary assignment in H's
- *     decision order, propagate beyond conflicts and return to root;
- *     output is assignment-time phase saving (H).
+ *   WARMUP: argument = WARMUP_PHASE_*. Complete a temporary assignment in
+ *     H's decision order and return to root with saved phases. HEURISTIC
+ *     follows the current mode. SAVED ignores the target. TARGET consults
+ *     it even in focused mode and falls back to the saved phase.
  *   RESEED_GUIDANCE: replace H by a fresh one seeded from the live formula's
  *     residual activation and import order.
  *   RESET_GRAPH_LABELING_SESSION: clear the graph-labeling session.
@@ -2233,6 +2234,8 @@ int tactix_affine_inputs_consume(tactix *, tactix_affine_inputs *);
 #define TACTIX_WARMUP_PHASE_HEURISTIC 0
 #define TACTIX_WARMUP_PHASE_POSITIVE 1
 #define TACTIX_WARMUP_PHASE_NEGATIVE 2
+#define TACTIX_WARMUP_PHASE_SAVED 3
+#define TACTIX_WARMUP_PHASE_TARGET 4
 /* Startup: work is not search work. Inprocessing: also suppresses
  * assignment-time phase saving. Speculation: suppresses phase saving only. */
 #define TACTIX_CONTEXT_STARTUP 1

@@ -188,6 +188,13 @@ history. On resuming search, `search.branch` chooses native switching,
 VMTF or EVSIDS. Restart and phase guidance can change independently.
 A new choice does not force a restart or discard retained theory state.
 
+The phase choice also applies to the temporary assignment before Walk.
+Saved guidance ignores a target even in stable mode. Target guidance
+consults it even in focused mode, falling back to the saved phase.
+A zero in a phase rotation uses the saved phase. A client driving
+warmup directly can use `tactix_schedule_warmup` to select the
+`TACTIX_SUPPORT_WARMUP` argument for the installed profile.
+
 The callback gets a copy of the current plan. Return nonzero to accept
 it. A zero-initialized plan inherits the configured solver. Read
 `applicable` and `lucky` as snapshots of current guards. At entry
