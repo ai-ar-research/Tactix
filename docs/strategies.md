@@ -204,10 +204,14 @@ The executor checks legality and current resources again on use.
   Rephase requests Walk in the next eligible Rephase slot.
 * Set `effort` to -1 to defer, 0 to inherit or 1 through 1,000
   for a cap in parts per thousand of the native allowance.
-  Indivisible actions run whole or wait. For configured inprocessing
-  steps use `rule[tactix_rule_id(name)]` after checking the ID.
-  Priorities reorder independent steps only. Follow-ups, paired
-  meters and the BVE growth schedule keep their dependencies.
+  Indivisible actions run whole or wait.
+* To control a configured inprocessing rule, look up its ID before
+  solving. Start at zero and stop before `tactix_rule_count()`.
+  Compare `tactix_rule_name(id)` with the desired name. Only use
+  `next->rule[id]` for a match with `id < TACTIX_PLAN_RULES`.
+  Repeated occurrences share this directive. Priorities reorder
+  independent steps only. Follow-ups, paired meters and the BVE
+  growth schedule keep their dependencies.
 * Use `omit_lucky` and `lucky_priority` within the original and
   imported startup windows. Bit `TACTIX_PLAN_CASCADE` is the
   optional Lucky cascade. An explicit program can still request
