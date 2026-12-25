@@ -26,6 +26,19 @@ def spec(function):
     return function
 
 
+@spec
+def c_default_correspondence_proof(fixture, root):
+    f = Fixture(root, 'planned')
+    for mode, driver, action, sat in product(MODES4, ('native', 'client'), ('bve', 'gate'), (False, True)):
+        stem = f.fresh(f'{driver}-{action}-{mode}')
+        run = f.run((action, sat), fixture, '--planned-proof', stem, mode, driver,
+                    'sat' if sat else 'unsat', action)
+        assert run.stdout.strip()
+        f.query(stem, mode, sat, (action, sat, mode),
+                fmt='header' if mode == 'auto' else mode, audit='dsr')
+    f.report('Planned solves', 'both drivers agree on search, publication, models and proofs')
+
+
 def exact_queries(fixture, root, label, answers, *, audit=None, case_argument=True, single_schedule=()):
     """Every case of ANSWERS (case -> SAT flag per query) in every proof mode
     and distinct schedules: exact-query oracle, models, byte-identical proofs per

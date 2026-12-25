@@ -69,7 +69,8 @@ static int graph_labeling_slice(strategy *t, uint64_t ceiling) {
  * completion, slice by slice: SAT, or 0. */
 int ds_run_graph_labeling(strategy *t) {
   const tactix_schedule_arm arm = TACTIX_SCHED_GRAPH;
-  if (tactix_schedule_select(&t->schedule, TACTIX_OFFER(arm), ds_progress(t)) != arm) return 0;
+  if (tactix_schedule_select(&t->schedule, TACTIX_OFFER(arm), ds_progress(t)) != arm ||
+      !tactix_schedule_lucky(&t->schedule, TACTIX_LUCKY_GRAPH_CONTINUE, *t->conflicts)) return 0;
   const tactix_schedule_sample before = ds_sample(t, arm);
   const tactix_schedule_choice choice = tactix_schedule_budget(&t->schedule, arm,
       observe(t, TACTIX_OBSERVE_GRAPH_LABELING_CONTINUATION), *t->conflicts);
@@ -93,7 +94,7 @@ int ds_run_graph_labeling(strategy *t) {
     schedule_occurrence(t, &t->graph_schedule);
     t->graph_schedule.last_ticks = *t->search_ticks;
   }
-  if (sliced && *t->conflicts)
+  if (sliced)
     tactix_schedule_complete(&t->schedule, choice, before, ds_sample(t, arm));
   return result == SLICE_SAT ? SAT : 0;
 }

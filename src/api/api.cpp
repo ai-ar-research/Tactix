@@ -175,7 +175,7 @@ struct tactix_online_executor {
   const tactix_solver *owner;
   std::weak_ptr<const int> lifetime;
   strategy::OnlineStrategyExecutor executor;
-  bool configured = false;
+  bool configured = false, root_program = false;
   bool valid(const tactix_solver *s) const {
     return s && owner == s && !lifetime.expired();
   }
@@ -2800,6 +2800,16 @@ int tactix_online_executor_configure(tactix_solver *s, tactix_online_executor *e
       !e->executor.configure(program, revision, reconfigure)) return -1;
   input_complete(s);
   e->configured = true;
+  // A root handoff cannot insert a branch, move the trail or change modes.
+  // Classify the immutable sequence once, never at each restart.
+  const auto &steps = e->executor.program().sequence;
+  e->root_program = std::all_of(steps.begin(), steps.end(), [](const auto &step) {
+    const int id = tactix_rule_id(step.rule.c_str());
+    return id >= 0 && (tactix_rules()[id].tier == RuleTier::Inprocess ||
+        step.rule == "LocalSearchGuidance" || step.rule == "SemanticVariableAdvice" ||
+        step.rule == "Propagate" || step.rule == "Lucky" || step.rule == "Walk" ||
+        step.rule == "Rephase");
+  });
   return 0;
 }
 
@@ -2865,20 +2875,10 @@ int tactix_schedule_execute(tactix_solver *s, tactix_schedule *h, const tactix_p
   };
   const auto &selected = p->menu[index - 1];
   auto *e = selected.executor;
-  if (e && (!e->valid(s) || !e->configured)) return -1;
+  if (e && (!e->valid(s) || !e->root_program)) return -1;
   if ((e && e->executor.complete()) || !at_root()) return 0;
   const auto arm = TACTIX_SCHED_PROGRAM;
   if (tactix_schedule_select(h, TACTIX_OFFER(arm), search_progress(k)) != arm) return 0;
-  if (e) {
-    // A scheduled program may not insert a decision or move the trail.
-    for (const auto &step : e->executor.program().sequence) {
-      const int id = tactix_rule_id(step.rule.c_str());
-      if (id < 0 || (tactix_rules()[id].tier != RuleTier::Inprocess &&
-          step.rule != "LocalSearchGuidance" && step.rule != "SemanticVariableAdvice" &&
-          step.rule != "Propagate" && step.rule != "Lucky" && step.rule != "Walk" &&
-          step.rule != "Rephase")) return -1;
-    }
-  }
   const auto choice = tactix_schedule_budget(h, arm, e ? h->plan.advances : 1, k.stats.conflicts);
   const auto before = reasoning_sample(k, arm);
   int verdict = 0;

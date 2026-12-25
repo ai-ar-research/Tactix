@@ -633,6 +633,60 @@ void check_root_work(bool client, unsigned selection) {
   tactix_release(s);
 }
 
+// Exercise a scheduled program through a terminal action and the ordinary
+// search continuation. The independent fixture checks both proof formats.
+void planned_proof(const std::string &stem, const std::string &mode, bool client, bool sat, bool gate) {
+  auto *s = tactix_init();
+  if (mode != "none") {
+    const int type = mode == "dsr" ? TACTIX_PROOF_DSR_BINARY :
+                     mode == "pbp" ? TACTIX_PROOF_PBP : TACTIX_PROOF_AUTO;
+    assert(!tactix_proof(s, (stem + ".proof").c_str(), type));
+  }
+  std::ofstream cnf(stem + ".cnf");
+  cnf << "p cnf 2 " << (sat ? 3 : 4) << '\n';
+  for (int a : {1, -1})
+    for (int b : {2, -2}) {
+      if (sat && a < 0 && b < 0) continue;
+      cnf << a << ' ' << b << " 0\n";
+      for (int lit : {a, b, 0}) assert(!tactix_add_checked(s, lit));
+    }
+  tactix_online_step step{};
+  step.step_id = 27;
+  step.rule_id = tactix_rule_id("BVE");
+  step.granularity = TACTIX_ONLINE_GRANULARITY_COMPLETE_PASS;
+  step.repeat_mode = TACTIX_ONLINE_REPEAT_ONCE;
+  step.repeat_limit = 1;
+  step.work_unit = TACTIX_ONLINE_WORK_BVE_TICKS;
+  step.budget_unlimited = 1;
+  const tactix_online_program program{&step, 1, TACTIX_ONLINE_REPEAT_ONCE, 1};
+  auto *e = tactix_online_executor_create(s);
+  assert(e && !tactix_online_executor_configure(s, e, &program, 1, 0));
+  const tactix_root_work job{gate ? nullptr : e, TACTIX_EXTENSION_AND, 1, 2};
+  const tactix_planner planner{&gate, [](void *data, const tactix_observation *o, tactix_plan *p) {
+    if (p) {
+      for (auto &a : p->arm) a.effort = -1;
+      p->arm[TACTIX_SCHED_PROGRAM].effort = 0;
+      p->program = 1;
+      p->advances = UINT32_MAX;
+    } else {
+      const auto &r = o->history->last;
+      assert(r.program == 1 && (o->verdict == 10 || o->verdict == 20));
+      if (*static_cast<bool *>(data)) assert(r.output > 2);
+      else assert(r.step == 27 && r.status != TACTIX_ONLINE_INAPPLICABLE);
+      std::cout << o->verdict << ' ' << o->search.conflicts << ' ' << o->decisions << ' '
+                << o->propagations << ' ' << r.status << ' ' << r.work << ' ' << r.applications << '\n';
+    }
+    return 1;
+  }, &job, 1};
+  const int result = client ? tactix_default_solve_planned(s, nullptr, &planner)
+                            : tactix_solve_planned(s, &planner);
+  assert(result == (sat ? 10 : 20));
+  if (sat)
+    std::ofstream(stem + ".model") << tactix_value(s, 1) << ' ' << tactix_value(s, 2) << " 0\n";
+  tactix_online_executor_release(e);
+  tactix_release(s);
+}
+
 // Discovery can exhaust the startup budget before BVE sees a candidate.
 // A false admission here leaves the verdict and trajectory unchanged.
 void check_discovery_decline(const std::string &scratch, bool adaptive) {
@@ -672,6 +726,10 @@ void check_discovery_decline(const std::string &scratch, bool adaptive) {
 } // namespace
 
 int main(int argc, char **argv) {
+  if (argc == 7 && !std::strcmp(argv[1], "--planned-proof")) {
+    planned_proof(argv[2], argv[3], *argv[4] == 'c', *argv[5] == 's', *argv[6] == 'g');
+    return 0;
+  }
   const bool extended = argc > 1 && !std::strcmp(argv[1], "--extended");
   const bool adaptive = argc > 1 && !std::strcmp(argv[argc - 1], "--adaptive");
   const std::string scratch = scratch_dir();

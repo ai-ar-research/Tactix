@@ -1265,7 +1265,9 @@ static int structured_stages(strategy *t, int list) {
   const tactix_schedule_arm arm = TACTIX_SCHED_STRUCTURE;
   if (tactix_schedule_select(&t->schedule, TACTIX_OFFER(arm), ds_progress(t)) != arm) return 0;
   const uint64_t initial = window && window < hard ? window : hard;
-  uint64_t granted = tactix_schedule_budget(&t->schedule, arm, initial, *t->conflicts).grant;
+  const tactix_schedule_choice choice = tactix_schedule_budget(&t->schedule, arm, initial, *t->conflicts);
+  uint64_t granted = choice.grant;
+  if (window && granted < initial) window = granted;
   tactix_sr_discovery_begin(t->s, granted);
   int prior_progress = 0;
   const uint64_t amo_before = *t->meters.sr_unique_literal_amo_binaries;
@@ -1284,6 +1286,9 @@ static int structured_stages(strategy *t, int list) {
       tactix_stage_result advanced;
       tactix_stage_advance(t->s, window, hard, &advanced);
       effective += advanced.made_rule_progress;
+      if (tactix_schedule_observing(&t->schedule))
+        tactix_schedule_stage(&t->schedule, choice, observe(t, TACTIX_OBSERVE_SR_DISCOVERY_CONSUMED),
+                              advanced.made_rule_progress);
       /* Progress (and a required discovery entry) earns the window again. */
       if (window && !observe(t, TACTIX_OBSERVE_SR_DISCOVERY_OVERFLOW)) {
         const uint64_t renewed = tactix_schedule_renew(&t->schedule, hard, window, granted,

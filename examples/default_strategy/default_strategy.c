@@ -89,12 +89,37 @@ int ds_affine_operation(strategy *t, tactix_online_affine_matrix_initialize_para
   return OK;
 }
 
+static int execute_affine_root(strategy *t, const tactix_online_parameters *basis) {
+  /* An invalid derived profile poses no closure. */
+  if (tactix_install_parameters(t->s, ds_rule("AffineMatrixInitialize"), basis)) return OK;
+  tactix_online_affine_matrix_initialize_parameters profile;
+  memset(&profile, 0, sizeof profile);
+  profile.basis = basis->value.affine_consequence;
+  profile.admission = TACTIX_AFFINE_MATRIX_COMPLETE_SNAPSHOT;
+  profile.operation = TACTIX_AFFINE_MATRIX_INITIALIZE;
+  tactix_affine_matrix_result result;
+  if (ds_affine_operation(t, profile, basis, &result) || t->unported) return OK;
+  if (result.initialization_status != TACTIX_AFFINE_INITIALIZATION_APPLIED) return OK;
+  profile.operation = TACTIX_AFFINE_MATRIX_SEARCH_STEP; /* non-persistent: complete snapshot */
+  for (;;) {
+    ds_affine_operation(t, profile, basis, &result);
+    if (t->unported) return OK;
+    if (result.service_status != TACTIX_AFFINE_SERVICE_APPLIED) break;
+    if (result.service_result == TACTIX_RULE_RESULT_UNSAT) return UNSAT;
+    if (!result.bcp_pending) abort();
+    const int propagated = ds_propagate(t);
+    if (propagated != OK) return propagated;
+  }
+  /* No dormant matrix survives the startup schedule. */
+  support(t, TACTIX_SUPPORT_RELEASE_AFFINE_MATRIX, TACTIX_AFFINE_MATRIX_RELEASE_DETACHED);
+  return OK;
+}
+
 /* default_affine_root_closure: the startup-only GF(2) closure of a bounded
  * live formula (the checked Rank263 profile): a complete-snapshot matrix,
  * serviced to its fixpoint, then released. */
 static int affine_root_closure(strategy *t) {
-  if (!t->set.enabled.affine_root_closure || !observe(t, TACTIX_OBSERVE_STRUCTURAL_PROVENANCE) ||
-      !tactix_schedule_allows(&t->schedule, TACTIX_SCHED_AFFINE_ROOT, *t->conflicts))
+  if (!t->set.enabled.affine_root_closure || !observe(t, TACTIX_OBSERVE_STRUCTURAL_PROVENANCE))
     return OK;
   const uint64_t clauses = stat(t, TACTIX_STAT_IRREDUNDANT_CLAUSES);
   const uint64_t extent = observe(t, TACTIX_OBSERVE_EXTERNAL_VARIABLES);
@@ -130,29 +155,15 @@ static int affine_root_closure(strategy *t) {
   b->maximum_external_extent = (uint32_t)(extent + additions);
   b->maximum_session_work = CLOSURE(maximum_session_work);
 #undef CLOSURE
-  /* An invalid derived profile poses no closure. */
-  if (tactix_install_parameters(t->s, ds_rule("AffineMatrixInitialize"), &basis)) return OK;
-  tactix_online_affine_matrix_initialize_parameters profile;
-  memset(&profile, 0, sizeof profile);
-  profile.basis = *b;
-  profile.admission = TACTIX_AFFINE_MATRIX_COMPLETE_SNAPSHOT;
-  profile.operation = TACTIX_AFFINE_MATRIX_INITIALIZE;
-  tactix_affine_matrix_result result;
-  if (ds_affine_operation(t, profile, &basis, &result) || t->unported) return OK;
-  if (result.initialization_status != TACTIX_AFFINE_INITIALIZATION_APPLIED) return OK;
-  profile.operation = TACTIX_AFFINE_MATRIX_SEARCH_STEP; /* non-persistent: complete snapshot */
-  for (;;) {
-    ds_affine_operation(t, profile, &basis, &result);
-    if (t->unported) return OK;
-    if (result.service_status != TACTIX_AFFINE_SERVICE_APPLIED) break;
-    if (result.service_result == TACTIX_RULE_RESULT_UNSAT) return UNSAT;
-    if (!result.bcp_pending) abort();
-    const int propagated = ds_propagate(t);
-    if (propagated != OK) return propagated;
-  }
-  /* No dormant matrix survives the startup schedule. */
-  support(t, TACTIX_SUPPORT_RELEASE_AFFINE_MATRIX, TACTIX_AFFINE_MATRIX_RELEASE_DETACHED);
-  return OK;
+  const tactix_schedule_arm arm = TACTIX_SCHED_AFFINE_ROOT;
+  if (tactix_schedule_select(&t->schedule, TACTIX_OFFER(arm), ds_progress(t)) != arm) return OK;
+  const tactix_schedule_choice choice = tactix_schedule_budget(&t->schedule, arm,
+      b->basis_maximum_work, *t->conflicts);
+  b->basis_maximum_work = choice.grant;
+  const tactix_schedule_sample before = ds_sample(t, arm);
+  const int result = execute_affine_root(t, &basis);
+  tactix_schedule_complete(&t->schedule, choice, before, ds_sample(t, arm));
+  return result;
 }
 
 /* reset_schedule: every clock from the current conflict and tick counts. */

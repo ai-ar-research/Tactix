@@ -525,13 +525,19 @@ static int restart(strategy *t) {
   if (!stat(t, TACTIX_STAT_LEVEL)) {
     const int affine = t->set.enabled.affine_search && (observe(t, TACTIX_OBSERVE_AFFINE_SESSION) & 2);
     if ((affine || ds_graph_labeling_due(t)) && ds_propagate(t) != OK) return UNSAT;
-    if (affine && ds_affine_restart_service(t) == UNSAT) return UNSAT;
-    if (ds_graph_labeling_due(t) && ds_run_graph_labeling(t) == SAT) return SAT;
-    if (t->er_restart_epoch != t->inprocess_epoch && t->er_restart_reduction != *t->reductions &&
-        tactix_conflict_er_nominations(t->s, NULL, 0) > 0) {
-      const int batch = ds_scheduled_er(t, 0);
-      if (batch == 0 || batch == 2) t->er_restart_reduction = *t->reductions;
-      if (batch == 2) t->er_restart_epoch = t->inprocess_epoch;
+    unsigned services = TACTIX_RESTART_SERVICES;
+    while (services) {
+      const tactix_schedule_arm arm = tactix_schedule_take(&t->schedule, &services);
+      if (arm == TACTIX_SCHED_AFFINE) {
+        if (affine && ds_affine_restart_service(t) == UNSAT) return UNSAT;
+      } else if (arm == TACTIX_SCHED_GRAPH) {
+        if (ds_graph_labeling_due(t) && ds_run_graph_labeling(t) == SAT) return SAT;
+      } else if (t->er_restart_epoch != t->inprocess_epoch && t->er_restart_reduction != *t->reductions &&
+                 tactix_conflict_er_nominations(t->s, NULL, 0) > 0) {
+        const int batch = ds_scheduled_er(t, 0);
+        if (batch == 0 || batch == 2) t->er_restart_reduction = *t->reductions;
+        if (batch == 2) t->er_restart_epoch = t->inprocess_epoch;
+      }
     }
   }
   const int review = !keep && (t->schedule.adaptive || t->schedule.external) &&

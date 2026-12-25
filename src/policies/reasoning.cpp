@@ -141,7 +141,7 @@ tactix_schedule_sample reasoning_sample(const Kernel &k, tactix_schedule_arm arm
     variable = 31040 * Wide{x.work} + 331203 * Wide{s.ticks};
     break;
   case TACTIX_SCHED_STRUCTURE:
-    x.work = s.sr_validation_ticks;
+    // Discovery work is supplied by the shared allowance at stage completion.
     x.results = s.sr_applied;
     variable = 331203 * Wide{s.ticks};
     break;
@@ -195,6 +195,18 @@ void tactix_schedule_judge(tactix_schedule_service *s, int fruitful) {
   s->delay_count = delay;
 }
 
+void tactix_schedule_stage(tactix_schedule *s, tactix_schedule_choice choice,
+                           uint64_t consumed, int effective) {
+  if (!tactix_schedule_observing(s)) return;
+  auto &a = s->accounts[TACTIX_SCHED_STRUCTURE];
+  ++a.calls;
+  a.work = consumed;
+  a.publications += !!effective;
+  a.last_native = choice.native;
+  a.last_grant = choice.grant;
+  a.adjusted += choice.native != choice.grant;
+}
+
 uint64_t tactix_schedule_renew(const tactix_schedule *s, uint64_t hard, uint64_t window,
     uint64_t granted, uint64_t consumed, uint64_t units, int effective, int required) {
   const auto progress = add(units, !!effective + !!required);
@@ -222,6 +234,9 @@ void tactix_schedule_report(const tactix_schedule *s) {
   if (!tactix_schedule_observing(s)) return;
   std::printf("c schedule restarts full=%" PRIu64 " partial=%" PRIu64 "\n",
               s->full_restarts, s->partial_restarts);
+  std::printf("c plans reviews=%" PRIu64 " proposals=%" PRIu64 " applied=%" PRIu64
+              " passed=%" PRIu64 " max_lag=%" PRIu64 " pending=%d\n",
+              s->reviews, s->proposals, s->applied, s->passed, s->max_lag, std::popcount(s->ready));
   for (unsigned i = 1; i < TACTIX_SCHED_COUNT; ++i) {
     const auto &a = s->accounts[i];
     if (a.calls || a.skipped)
@@ -304,21 +319,28 @@ int tactix_schedule_checkpoint(tactix_schedule *s, tactix_schedule_progress p) {
   return tactix_schedule_due_review(s, p.conflicts, p.ticks);
 }
 
+tactix_schedule_arm tactix_schedule_take(const tactix_schedule *s, unsigned *remaining) {
+  *remaining &= TACTIX_OFFER(TACTIX_SCHED_COUNT) - 2;
+  if (!*remaining) return TACTIX_SCHED_SEARCH;
+  unsigned i = std::countr_zero(*remaining);
+  if (s->external)
+    for (unsigned rest = *remaining & (*remaining - 1); rest; rest &= rest - 1) {
+      const unsigned j = std::countr_zero(rest);
+      if (s->plan.arm[j].priority > s->plan.arm[i].priority) i = j;
+    }
+  *remaining &= ~TACTIX_OFFER(i);
+  return static_cast<tactix_schedule_arm>(i);
+}
+
 tactix_schedule_arm tactix_schedule_select(tactix_schedule *s, unsigned offers,
                                            tactix_schedule_progress p) {
   unsigned remaining = offers & (TACTIX_OFFER(TACTIX_SCHED_COUNT) - 2);
   if (!remaining) return TACTIX_SCHED_SEARCH;
   tactix_schedule_settle(s, p);
   while (remaining) {
-    unsigned i = std::countr_zero(remaining);
-    if (s->external)
-      for (unsigned rest = remaining & (remaining - 1); rest; rest &= rest - 1) {
-        const unsigned j = std::countr_zero(rest);
-        if (s->plan.arm[j].priority > s->plan.arm[i].priority) i = j;
-      }
-    remaining &= ~TACTIX_OFFER(i);
+    const auto arm = tactix_schedule_take(s, &remaining);
+    const unsigned i = arm;
     auto &a = s->accounts[i];
-    const auto arm = static_cast<tactix_schedule_arm>(i);
     if (a.resume && p.conflicts < a.resume) continue;
     if (tactix_schedule_observing(s)) ++a.offers;
     bool wait = !tactix_schedule_allows(s, arm, p.conflicts);
@@ -349,7 +371,7 @@ tactix_schedule_arm tactix_schedule_select(tactix_schedule *s, unsigned offers,
       }
     }
     if (wait) ++a.skipped;
-    if (s->trace && trace_call(arm, a.offers))
+    if (s->trace && (wait || trace_call(arm, a.offers)))
       std::fprintf(stderr, "[schedule] %s arm=%s offers=%x conflicts=%" PRIu64
           " ticks=%" PRIu64 " level=%u resume=%" PRIu64 "\n",
           wait ? "decline" : "timeline", names[i], offers, p.conflicts, p.ticks, p.level, a.resume);
@@ -488,8 +510,10 @@ void tactix_schedule_complete(tactix_schedule *s, tactix_schedule_choice choice,
   // recurring rates when the observer is attached.
   if (arm == TACTIX_SCHED_PROGRAM || arm == TACTIX_SCHED_FAST_ELIMINATE ||
       arm == TACTIX_SCHED_AFFINE_ROOT ||
-      (!p.conflicts && (arm == TACTIX_SCHED_PROBE || arm == TACTIX_SCHED_ELIMINATE))) {
+      (!p.conflicts && (arm == TACTIX_SCHED_PROBE || arm == TACTIX_SCHED_ELIMINATE ||
+                        arm == TACTIX_SCHED_GRAPH))) {
     ++a.calls;
+    a.adjusted += choice.native != choice.grant;
     a.publications += changed;
     a.work = add(a.work, units);
     a.cost = add(a.cost, cost);
@@ -501,7 +525,7 @@ void tactix_schedule_complete(tactix_schedule *s, tactix_schedule_choice choice,
   const bool adjusted = choice.native != choice.grant || a.resume;
   const bool returned = s->withheld & TACTIX_OFFER(arm);
   s->withheld &= ~TACTIX_OFFER(arm);
-  if (s->ready & TACTIX_OFFER(arm)) ++s->expired;
+  if (s->ready & TACTIX_OFFER(arm)) ++s->passed;
   a.trial = adjusted || (!first && !returned && a.trial);
   if (changed || a.trial || !reclaimable) s->ready &= ~TACTIX_OFFER(arm);
   a.bundle = 0;

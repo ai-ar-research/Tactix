@@ -415,21 +415,15 @@ ApplyResult default_propagate(Kernel &k, const char *candidate,
   });
 }
 
-ApplyResult default_affine_root_closure(
-    Kernel &kernel, const DefaultStrategyConfig::AffineRootClosure &config,
-    PolicyCompletion *completion) {
-  const auto selected = default_affine_root_parameters(kernel, config);
-  if (!selected || !kernel.affine_matrix_search_session ||
-      !kernel.structural_provenance)
-    return ApplyResult::Ok;
-
+ApplyResult execute_affine_root(Kernel &kernel, const strategy::AffineConsequenceParameters &basis,
+                                PolicyCompletion *completion) {
   port::execute_action(
-      kernel, execution::ParameterInstallationRequest{*selected}, completion,
+      kernel, execution::ParameterInstallationRequest{basis}, completion,
       "AffineMatrixInitialize");
   const uint64_t init_allowance = saturated_sum(
-      saturated_sum(selected->maximum_snapshot_work,
-                    selected->maximum_elimination_work),
-      selected->basis_maximum_work);
+      saturated_sum(basis.maximum_snapshot_work,
+                    basis.maximum_elimination_work),
+      basis.basis_maximum_work);
   const AffineMatrixInitResult initialized = port::complete_action(
       completion, FeedbackKind::Rule, "AffineMatrixInitialize",
       INSTANCE_CANONICAL,
@@ -442,7 +436,7 @@ ApplyResult default_affine_root_closure(
       },
       [&] {
         return port::affine_matrix_search_initialize(
-            kernel, *kernel.affine_matrix_search_session, *selected,
+            kernel, *kernel.affine_matrix_search_session, basis,
             AffineMatrixAdmission::CompleteSnapshot);
       },
       affine_init_outcome);
@@ -456,7 +450,7 @@ ApplyResult default_affine_root_closure(
         [&] {
           return affine_search_service_feedback(
               "default-root-complete-snapshot-fixpoint",
-              selected->basis_maximum_work);
+              basis.basis_maximum_work);
         },
         [&] {
           return port::affine_matrix_search_service(
@@ -476,6 +470,23 @@ ApplyResult default_affine_root_closure(
     port::affine_matrix_search_release(*kernel.affine_matrix_search_session);
     return ApplyResult::Ok;
   }
+}
+
+ApplyResult default_affine_root_closure(
+    Kernel &kernel, const DefaultStrategyConfig::AffineRootClosure &config,
+    PolicyCompletion *completion, tactix_schedule &schedule) {
+  auto basis = default_affine_root_parameters(kernel, config);
+  constexpr auto arm = TACTIX_SCHED_AFFINE_ROOT;
+  if (!basis || !kernel.affine_matrix_search_session || !kernel.structural_provenance ||
+      tactix_schedule_select(&schedule, TACTIX_OFFER(arm), search_progress(kernel)) != arm)
+    return ApplyResult::Ok;
+  const auto choice = tactix_schedule_budget(&schedule, arm, basis->basis_maximum_work,
+                                              kernel.stats.conflicts);
+  basis->basis_maximum_work = choice.grant;
+  const auto before = sample_if_enabled(schedule, kernel, arm);
+  const auto result = execute_affine_root(kernel, *basis, completion);
+  tactix_schedule_complete(&schedule, choice, before, sample_if_enabled(schedule, kernel, arm));
+  return result;
 }
 
 ApplyResult default_lucky_opportunity(Kernel &k, const tactix_startup_action &op,
@@ -3752,7 +3763,8 @@ GraphLabelingSliceResult DefaultPolicy::run_graph_labeling(Kernel &kernel) {
   GraphLabelingSliceResult result;
   auto &schedule = inprocess_.schedule;
   const auto arm = TACTIX_SCHED_GRAPH;
-  if (tactix_schedule_select(&schedule, TACTIX_OFFER(arm), search_progress(kernel)) != arm)
+  if (tactix_schedule_select(&schedule, TACTIX_OFFER(arm), search_progress(kernel)) != arm ||
+      !tactix_schedule_lucky(&schedule, LUCKY_GRAPH_CONTINUE, kernel.stats.conflicts))
     return result;
   const auto before = sample_if_enabled(schedule, kernel, arm);
   const auto choice = tactix_schedule_budget(&schedule, arm,
@@ -3772,7 +3784,7 @@ GraphLabelingSliceResult DefaultPolicy::run_graph_labeling(Kernel &kernel) {
     }
   }
   if (sliced) schedule_graph_labeling(kernel, result);
-  if (sliced && kernel.stats.conflicts)
+  if (sliced)
     tactix_schedule_complete(&schedule, choice, before, sample_if_enabled(schedule, kernel, arm));
   return result;
 }
@@ -4469,8 +4481,7 @@ int DefaultPolicy::solve_impl(Kernel &k, volatile sig_atomic_t *stop,
       GraphLabelingAuthenticationStatus::Interrupted)
     return finish(0);
   const ApplyResult affine_root =
-      tactix_schedule_allows(&schedule, TACTIX_SCHED_AFFINE_ROOT, k.stats.conflicts)
-      ? default_affine_root_closure(k, config_.affine_root_closure, completion_) : ApplyResult::NoOp;
+      default_affine_root_closure(k, config_.affine_root_closure, completion_, schedule);
   if (affine_root == ApplyResult::Unsat ||
       affine_root == ApplyResult::Conflict)
     return finish(20);
@@ -5214,23 +5225,25 @@ int DefaultPolicy::after_restart(Kernel &k, SearchContext &c) {
       if (rooted != ApplyResult::Ok)
         return 20;
     }
-    if (affine_candidate && affine_restart_service(k) == ApplyResult::Unsat)
-      return 20;
-    if (graph_labeling_due(k)) {
-      const auto graph = run_graph_labeling(k);
-      if (graph.status == GraphLabelingSliceStatus::Sat && accept_query_model<Query>(k, c))
-        return 10;
-    }
-    // Scan at a propagated full restart after Reduce. After publishing,
-    // let native inprocessing run before the next restart batch.
-    if (c.last_er_restart_phase != k.stats.inprocess_phases &&
-        c.last_er_restart_reduction != k.stats.reductions && k.conflict_er &&
-        !k.conflict_er->learned_pair_heads.empty() && !kernel_terminating(k)) {
-      const uint64_t definitions = k.stats.conflict_er_definitions;
-      if (scheduled_er(k, inprocess_.schedule, /*consume=*/false, !inprocess_.elim_clock.rounds)) {
-        c.last_er_restart_reduction = k.stats.reductions;
-        if (k.stats.conflict_er_definitions != definitions)
-          c.last_er_restart_phase = k.stats.inprocess_phases;
+    unsigned services = TACTIX_RESTART_SERVICES;
+    while (services) {
+      const auto arm = tactix_schedule_take(&inprocess_.schedule, &services);
+      if (arm == TACTIX_SCHED_AFFINE) {
+        if (affine_candidate && affine_restart_service(k) == ApplyResult::Unsat) return 20;
+      } else if (arm == TACTIX_SCHED_GRAPH) {
+        if (graph_labeling_due(k) &&
+            run_graph_labeling(k).status == GraphLabelingSliceStatus::Sat &&
+            accept_query_model<Query>(k, c)) return 10;
+      } else if (c.last_er_restart_phase != k.stats.inprocess_phases &&
+                 c.last_er_restart_reduction != k.stats.reductions && k.conflict_er &&
+                 !k.conflict_er->learned_pair_heads.empty() && !kernel_terminating(k)) {
+        // After publishing, wait for inprocessing and a new reduction.
+        const uint64_t definitions = k.stats.conflict_er_definitions;
+        if (scheduled_er(k, inprocess_.schedule, /*consume=*/false, !inprocess_.elim_clock.rounds)) {
+          c.last_er_restart_reduction = k.stats.reductions;
+          if (k.stats.conflict_er_definitions != definitions)
+            c.last_er_restart_phase = k.stats.inprocess_phases;
+        }
       }
     }
   }
@@ -6537,6 +6550,7 @@ int DefaultInprocessScheduler::run_structured_root(
   const auto choice = tactix_schedule_budget(&schedule, arm,
       progress_window ? std::min(progress_window, hard) : hard, k.stats.conflicts);
   uint64_t granted_discovery_limit = choice.grant;
+  if (progress_window && choice.grant < choice.native) progress_window = choice.grant;
   const auto initial_discovery_limit = choice.grant < hard || (progress_window && hard_discovery_limit.is_unlimited())
       ? strategy::WorkLimit::bounded(choice.grant) : hard_discovery_limit;
   strategy::Allowance sr_discovery_allowance(
@@ -6602,8 +6616,9 @@ int DefaultInprocessScheduler::run_structured_root(
                   hard_discovery_limit.is_unlimited()
                       ? UINT64_MAX
                       : hard_discovery_limit.amount()});
-      structured_root.sr_discovery_ticks =
-          sr_discovery_allowance.consumed();
+      structured_root.sr_discovery_ticks = sr_discovery_allowance.consumed();
+      tactix_schedule_stage(&schedule, choice, structured_root.sr_discovery_ticks,
+                            advanced.made_rule_progress);
       structured_root.sr_discovery_overflow =
           sr_discovery_allowance.accounting_overflow();
       ++telem.advances;

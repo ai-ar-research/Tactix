@@ -247,6 +247,17 @@ TEST(standing_order_and_safe_reconsideration) {
   assert(tactix_schedule_owner(&s, &window)->instance == 22);
   assert(tactix_schedule_owner(&s, &window)->instance == 19);
   assert(!tactix_schedule_owner(&s, &window));
+  unsigned services = TACTIX_RESTART_SERVICES;
+  s.plan.arm[TACTIX_SCHED_ER].priority = 1;
+  assert(tactix_schedule_take(&s, &services) == TACTIX_SCHED_ER);
+  assert(tactix_schedule_take(&s, &services) == TACTIX_SCHED_AFFINE);
+  assert(tactix_schedule_take(&s, &services) == TACTIX_SCHED_GRAPH);
+  assert(!services && tactix_schedule_take(&s, &services) == TACTIX_SCHED_SEARCH);
+  const tactix_schedule_choice stage{TACTIX_SCHED_STRUCTURE, 100, 60};
+  tactix_schedule_stage(&s, stage, 35, 1);
+  tactix_schedule_stage(&s, stage, 42, 0);
+  const auto &a = s.accounts[TACTIX_SCHED_STRUCTURE];
+  assert(a.calls == 2 && a.publications == 1 && a.work == 42 && a.last_grant == 60);
   o.search = {5, 499, 0, 0, 0};
   assert(!tactix_schedule_review(&s, &planner, o));
   o.search = {5, 500, 0, 0, 2};
