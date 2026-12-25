@@ -225,10 +225,19 @@ budget, `preview=1` permits a read-only estimate near the limit. The
 native `c factor-plan` line reports how many ticks estimates consumed
 and how much matching they avoided. A `result` gives the work actually
 done. A `feedback` record compares subsequent search with earlier
-intervals in the same mode. Frequent affine steps and
-restart events are sampled. A solve that finishes before the first
-optional action can leave the trace empty. The native CLI prints totals
-on `c schedule` lines when tracing or adapting. Use untraced runs for timing.
+intervals in the same mode. The log samples frequent affine steps,
+restarts and repeated policy declines. Use untraced runs for timing.
+
+A `plan` entry marks a review. It reports the next eligible tick,
+the pending action mask and the requested search configuration.
+The native CLI prints `c schedule` totals and a `c plans` summary
+when tracing or adapting. `reviews` includes entry. `proposals` counts
+new evidence for a budget change and `applied` counts reservations.
+`passed` counts actions that finished while their proposal was waiting.
+`max_lag` measures the longest wait to review in search ticks.
+`pending` counts proposals still waiting at exit. `c plan-declines`
+counts explicit deferrals separately from adaptive skips. A solve
+can finish with no opportunity to review a proposal.
 
 See [how to reuse the controller](strategies.md#schedule-optional-reasoning).
 

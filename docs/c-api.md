@@ -230,6 +230,14 @@ the profile in the step's `parameters` field as in the BVE example.
 
 ## Configure the built-in strategy
 
+To adjust a strategy during a solve, include
+[`tactix_schedule.h`](../include/tactix_schedule.h) alongside
+`tactix.h` and call `tactix_solve_planned`.
+[The planner example](strategies.md#drive-the-strategy-with-a-persistent-plan)
+shows how to observe completed work and choose the next search settings.
+This call takes a borrowed planner and has the same 10, 20 and 0
+return codes as `tactix_solve`. Pass a null planner for ordinary solving.
+
 Use `tactix_set_default_option` to configure the strategy that
 `tactix_solve` runs. Use `tactix_ipasir_set_default_option` for a built-in
 IPASIR strategy or prefix a CLI command with `NAME=value`. These options

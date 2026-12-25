@@ -147,9 +147,94 @@ also interrupts delivery, they return UNKNOWN and leave the explanation
 with the session. Clear the interrupt before retrying the required
 `TACTIX_AFFINE_MATRIX_MATERIALIZE_REASONS` operation.
 
-To use the controller in a strategy, zero-initialize one `tactix_schedule`
-per solver. Set `adaptive` to 1 for feedback. At each decision point, do
-the following.
+### Drive the strategy with a persistent plan
+
+Pass a [planner](../include/tactix_plan.h) to the built-in
+`tactix_solve_planned` or the example's `tactix_default_solve_planned`.
+The same callback works in both. This C policy waits for a natural
+full restart, then uses saved phases and caps Walk at half its usual
+allowance if Walk has already spent work without publishing a result.
+
+```c
+#include "tactix.h"
+#include "tactix_schedule.h"
+#include <stddef.h>
+
+static int choose(void *state, const tactix_observation *o, tactix_plan *next) {
+    (void)state;
+    if (!next) return 1;  /* Final observation. */
+    const tactix_schedule *s = o->history;
+    if (s->full_restarts) {
+        next->search.phase = TACTIX_PHASE_SAVED;
+        const tactix_schedule_account *walk = &s->accounts[TACTIX_SCHED_WALK];
+        next->arm[TACTIX_SCHED_WALK].effort =
+            walk->work && !walk->publications ? 500 : 0;
+    }
+    return 1;
+}
+
+int solve_with_plan(tactix *solver) {
+    const tactix_planner planner = {NULL, choose, NULL, 0};
+    return tactix_solve_planned(solver, &planner);
+}
+```
+
+The strategy asks once at entry. It can ask again at a propagated
+full restart after new conflicts and enough search ticks. Set
+`review_ticks` to change the minimum interval. Zero inherits the
+strategy's work reference. Partial restarts preserve the trail prefix
+and never call the planner. Unchanged settings keep their clocks and
+history. On resuming search, `search.branch` chooses native switching,
+VMTF or EVSIDS. Restart and phase guidance can change independently.
+A new choice does not force a restart or discard retained theory state.
+
+The callback gets a copy of the current plan. Return nonzero to accept
+it. A zero-initialized plan inherits the configured solver. Read
+`applicable` and `lucky` as snapshots of current guards. At entry
+`native_due.eliminate` is `UINT64_MAX` until preprocessing establishes
+the first search deadline. Check for this sentinel before arithmetic.
+The executor checks legality and current resources again on use.
+
+* Set an arm's `after_conflicts` to defer it. Use `request` for a
+  one-shot early Probe, Eliminate or Rephase invitation. A legal
+  startup Probe can consume the request. Mandatory propagation
+  and the reduction boundary still apply.
+* Higher `priority` wins among simultaneous offers. A positive
+  search priority defers lower-ranked arms. Ranking Walk above
+  Rephase requests Walk in the next eligible Rephase slot.
+* Set `effort` to -1 to defer, 0 to inherit or 1 through 1,000
+  for a cap in parts per thousand of the native allowance.
+  Indivisible actions run whole or wait. For configured inprocessing
+  steps use `rule[tactix_rule_id(name)]` after checking the ID.
+  Priorities reorder independent steps only. Follow-ups, paired
+  meters and the BVE growth schedule keep their dependencies.
+* Use `omit_lucky` and `lucky_priority` within the original and
+  imported startup windows. Bit `TACTIX_PLAN_CASCADE` is the
+  optional Lucky cascade. An explicit program can still request
+  a legal constructor.
+* For specialized actions, supply a menu of `tactix_root_work`.
+  Each entry names a configured online executor with root steps
+  or an exact extension definition. `program` selects a one-based
+  entry and `advances` bounds calls per eligible root. Zero pauses
+  work. A partial program retains its cursor and step budgets.
+  An exhausted, stale or stalled request needs a fresh selection.
+  Each new definition requires its own request. Inspect `history->last`
+  for the step, work unit, outcome and any new extension variable.
+
+Keep the planner, menu and executors alive through the call. Never
+reenter the solver from the callback. Copy observations and the
+history they reference before returning if you need them later.
+On the final notification the output pointer is null and
+`o->verdict` gives the result. A rejected or malformed plan
+returns UNKNOWN. No training or inference runs inside propagation
+or a branching decision.
+
+### Use the scheduling operations directly
+
+Zero-initialize one `tactix_schedule` per solver. Set `adaptive` to
+1 for feedback and set `minimum` in search ticks. Mark startup with
+`startup = 1`. Use `tactix_schedule_review` at entry when planning
+and `tactix_schedule_start_search` at the end of preprocessing.
 
 1. Read progress with `tactix_schedule_read`. Pass the observation's
    `search` field and a bit mask of legal `TACTIX_OFFER` values to
@@ -163,7 +248,13 @@ the following.
 3. For a completed repeatable action, give `tactix_schedule_complete`
    the choice and the before and after samples. Keep interrupted work
    with its owner. Call `tactix_schedule_settle` at search boundaries.
-   Selection also settles pending feedback.
+   For a pass with nested actions, open it with
+   `tactix_schedule_begin_phase` and complete it on every exit.
+   This charges nested work once against the search interval.
+4. Record the retained prefix with `tactix_schedule_resume`. At
+   a safe full restart use `tactix_schedule_checkpoint` to decide
+   whether to call `tactix_schedule_review`. Install a replacement
+   before running further services. Each guard remains live.
 
 The controller uses fitted search ticks for cost comparisons. Native
 rule meters can count very different operations. For instance, a Walk

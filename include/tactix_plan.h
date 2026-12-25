@@ -82,7 +82,9 @@ typedef struct {
   const struct tactix_schedule *history;
   tactix_schedule_progress search;
   uint64_t decisions, propagations, roots, variables, clauses;
-  tactix_phase_deadlines native_due; /* reference conflict clocks at review, before guards */
+  /* Reference conflict clocks before guards. UINT64_MAX means unarmed,
+   * including Eliminate before preprocessing establishes its limit. */
+  tactix_phase_deadlines native_due;
   uint64_t applicable; /* current public rule guards, bit i = rule i */
   uint32_t lucky; /* Lucky instance guards at this boundary */
   int verdict; /* only on final observation, 0 if interrupted */
