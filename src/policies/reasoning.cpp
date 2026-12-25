@@ -558,8 +558,10 @@ void tactix_schedule_complete(tactix_schedule *s, tactix_schedule_choice choice,
       a.saving = std::min(first ? a.idle : a.saving, idle);
     a.idle = first ? idle : std::min(a.idle, idle);
   } else a.idle = 0;
-  a.price = cost;
-  if (!a.share || changed || a.trial || !cost || !atomic_service(arm)) {
+  // A sub-tick sample cannot price an indivisible future call or
+  // invalidate credit earned against its last measurable cost.
+  if (cost) a.price = cost;
+  if (!a.share || changed || a.trial || !atomic_service(arm)) {
     a.share = whole;
     a.credit = 0;
   }

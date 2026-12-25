@@ -495,6 +495,18 @@ int solve_c(tactix_c_handle *s, const DefaultStrategyConfig &config) {
   return verdict;
 }
 
+std::string planned(const Fixture &f, const std::string &scratch, bool client, const tactix_planner &planner) {
+  return emit(f, scratch, [&](tactix_c_handle *s, const DefaultStrategyConfig &c) {
+    if (client) {
+      api_detail::strategy_configuration(s) = default_policy_configuration(c);
+      return tactix_default_solve_planned(s, nullptr, &planner);
+    }
+    DefaultPolicy policy(c);
+    policy.set_planner(&planner, s);
+    return policy.solve(api_detail::kernel_for_fixed_testing(s), nullptr, api_detail::regions(s));
+  });
+}
+
 // A different strategy drives the same executor. Exercise real full and
 // partial restarts, including a change of all three search axes in place.
 void check_planner(const std::string &scratch, bool adaptive) {
@@ -551,15 +563,7 @@ void check_planner(const std::string &scratch, bool adaptive) {
   const auto run = [&](bool client, bool crossed, uint8_t stable, uint8_t focused) {
     Driver driver{crossed, stable, focused};
     const tactix_planner planner{&driver, Driver::choose, nullptr, 0};
-    auto result = emit(f, scratch, [&](tactix_c_handle *s, const DefaultStrategyConfig &c) {
-      if (client) {
-        api_detail::strategy_configuration(s) = default_policy_configuration(c);
-        return tactix_default_solve_planned(s, nullptr, &planner);
-      }
-      DefaultPolicy policy(c);
-      policy.set_planner(&planner);
-      return policy.solve(api_detail::kernel_for_fixed_testing(s), nullptr, api_detail::regions(s));
-    });
+    auto result = planned(f, scratch, client, planner);
     assert(driver.done && driver.reviews >= 2);
     if (driver.change()) {
       assert(driver.stable && driver.returned == (driver.reviews >= 3));
@@ -597,6 +601,7 @@ void check_early_passes(const std::string &scratch, bool adaptive) {
     const tactix_planner planner{&completed, [](void *state, const tactix_observation *o, tactix_plan *p) {
       if (p) {
         assert(!o->history->reviews && o->native_due.rephase > 4);
+        assert(o->native_due.probe == o->search.conflicts && o->native_due.eliminate == UINT64_MAX);
         p->review_ticks = UINT64_MAX;
         p->request = TACTIX_OFFER(TACTIX_SCHED_REPHASE) | TACTIX_OFFER(TACTIX_SCHED_PROBE) |
                      TACTIX_OFFER(TACTIX_SCHED_ELIMINATE);
@@ -615,19 +620,44 @@ void check_early_passes(const std::string &scratch, bool adaptive) {
       }
       return 1;
     }, nullptr, 0};
-    const auto result = emit(f, scratch, [&](tactix_c_handle *s, const DefaultStrategyConfig &c) {
-      if (client) {
-        api_detail::strategy_configuration(s) = default_policy_configuration(c);
-        return tactix_default_solve_planned(s, nullptr, &planner);
-      }
-      DefaultPolicy policy(c);
-      policy.set_planner(&planner, s);
-      return policy.solve(api_detail::kernel_for_fixed_testing(s), nullptr, api_detail::regions(s));
-    });
+    const auto result = planned(f, scratch, client, planner);
     assert(completed);
     return result;
   };
   assert(run(false) == run(true));
+}
+
+// When startup hands the model constructor to Probe, it can finish the
+// phase before the occurrence session opens.
+void check_structured_terminal(const std::string &scratch, bool adaptive) {
+  Fixture f;
+  f.name = "planned-structured-terminal";
+  f.dimacs = {{1, 2}};
+  f.configure = [adaptive](DefaultStrategyConfig &c, Kernel &) {
+    search_fixture(c);
+    c.startup_count.enabled = false;
+    c.inprocess.adaptive_schedule = adaptive;
+    c.inprocess.structured_root_before_lucky = false;
+    strategy::OnlineInvocation lucky;
+    lucky.id = 1;
+    lucky.rule = "Lucky";
+    strategy::OnlineStrategyProgram root;
+    root.sequence = {lucky};
+    c.inprocess.structured_root_stages = {{root, strategy::BudgetExhaustionPolicy::Continue}};
+  };
+  unsigned completed = 0;
+  const tactix_planner policy{&completed, [](void *state, const tactix_observation *o, tactix_plan *p) {
+    if (p) p->omit_lucky = UINT32_MAX;
+    else {
+      const auto &s = *o->history;
+      assert(o->verdict == 10 && !s.phase && s.startup && !s.lucky_runs);
+      assert(s.accounts[TACTIX_SCHED_PROBE].calls == 1 && s.accounts[TACTIX_SCHED_STRUCTURE].calls);
+      ++*static_cast<unsigned *>(state);
+    }
+    return 1;
+  }, nullptr, 0};
+  const auto native = planned(f, scratch, false, policy);
+  assert(planned(f, scratch, true, policy) == native && completed == 2);
 }
 
 // A copied Condition program and an exact ER request are independently
@@ -803,6 +833,7 @@ int main(int argc, char **argv) {
   if (!extended) {
     check_planner(scratch, adaptive);
     check_early_passes(scratch, adaptive);
+    check_structured_terminal(scratch, adaptive);
     for (bool client : {false, true}) {
       for (unsigned choice : {1u, 2u, 3u}) check_root_work(client, choice);
       check_root_work(client, 1, false);

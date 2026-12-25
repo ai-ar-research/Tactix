@@ -534,7 +534,10 @@ static int restart(strategy *t) {
         tactix_schedule_checkpoint(s, ds_progress(t)) &&
         observe(t, TACTIX_OBSERVE_PROPAGATION_FIXPOINT) && !observe(t, TACTIX_OBSERVE_CONFLICT) &&
         !(t->stop && *t->stop);
-    if (review && ds_review_plan(t) < 0) return STOPPED;
+    if (review) {
+      if (ds_review_plan(t) < 0) return STOPPED;
+      if (t->planner) resume_plan(t);
+    }
     unsigned services = tactix_schedule_services(s, (uint64_t)keep);
     while (services) {
       if (s->external && (observe(t, TACTIX_OBSERVE_CONFLICT) ||
@@ -554,8 +557,6 @@ static int restart(strategy *t) {
         if (batch == 2) t->er_restart_epoch = t->inprocess_epoch;
       }
     }
-    if (review && t->planner && !stat(t, TACTIX_STAT_LEVEL) && !observe(t, TACTIX_OBSERVE_CONFLICT) &&
-        !observe(t, TACTIX_OBSERVE_INCONSISTENT)) resume_plan(t);
   }
   return OK;
 }

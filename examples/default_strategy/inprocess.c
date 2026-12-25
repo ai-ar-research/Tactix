@@ -1476,10 +1476,11 @@ int ds_run_phase(strategy *t, int group) {
           (group == ELIMINATE ? TACTIX_PHASE_ELIMINATE : 0) |
               (factor_bound << TACTIX_PHASE_FACTOR_BOUND_SHIFT));
   const int structured = group == PROBE ? ds_run_structured_root(t) : 0;
-  if (t->unported) {
+  if (t->unported || structured == SAT) {
+    /* Keep the constructed model. No occurrence session was opened. */
     support(t, TACTIX_SUPPORT_LEAVE_INPROCESS_PHASE, 0);
     support(t, TACTIX_SUPPORT_CONFLICT_ER_SCOPE, TACTIX_CONFLICT_ER_PHASE_DISCARD);
-    return finish_phase(t, plan, before_phase, 0);
+    return finish_phase(t, plan, before_phase, structured == SAT ? SAT : 0);
   }
   support(t, TACTIX_SUPPORT_OPEN_OCCURRENCE_SESSION, 0);
   phase_context ctx;

@@ -4344,7 +4344,10 @@ int DefaultPolicy::solve_impl(Kernel &k, volatile sig_atomic_t *stop,
   else {
     // Even a client preserving the phase clocks cannot retain a plan
     // borrowed from the preceding solve or its installed configuration.
-    if (restart_order) DefaultRestartControl::reset(k, config_.restart);
+    if (restart_order) {
+      restart_order = TACTIX_RESTART_NATIVE;
+      DefaultRestartControl::reset_clock(k, config_.restart);
+    }
     default_branching_.phase_order = TACTIX_PHASE_NATIVE;
     inprocess_.schedule = {};
     inprocess_.configure();
@@ -5251,7 +5254,11 @@ int DefaultPolicy::after_restart(Kernel &k, SearchContext &c) {
     const bool review = !c.restart_keep && (s.adaptive || s.external) &&
         tactix_schedule_checkpoint(&s, search_progress(k)) &&
         kernel_propagation_fixpoint(k) && !k.conflict_valid && !kernel_terminating(k);
-    if (review && review_plan(k) < 0) return -1;
+    if (review) {
+      if (review_plan(k) < 0) return -1;
+      // Install at the clean handoff, before a service can publish a conflict.
+      if (planner_) resume_plan(k, c);
+    }
     unsigned services = tactix_schedule_services(&s, c.restart_keep);
     while (services) {
       // A reordered publication may have invalidated the next root window.
@@ -5277,8 +5284,6 @@ int DefaultPolicy::after_restart(Kernel &k, SearchContext &c) {
         }
       }
     }
-    if (review && planner_ && !k.level && !k.conflict_valid && !k.inconsistent)
-      resume_plan(k, c);
   }
   feedback.continue_search(c.restart_keep ? IntervalStart::PartialContinuation
                                 : IntervalStart::NativeContinuation);

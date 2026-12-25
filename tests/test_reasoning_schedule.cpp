@@ -327,9 +327,10 @@ TEST(repeated_service_keeps_settled_evidence_until_review) {
   tactix_schedule_sample before{};
   before.search = o.search;
   auto end = before;
-  end.work = end.cost = 100;
+  end.work = 1; // this sample rounds to zero ticks
   tactix_schedule_complete(&s, {arm, 1, 1}, before, end);
-  assert(a.credit == 50 && a.share == 500);
+  assert(a.credit == 50 && a.share == 500 && a.price == 100);
+  assert(a.calls == 4 && a.cost == 300 && s.proposals == 1);
   assert(!tactix_schedule_step(&s, o.search, false) && !a.credit);
   assert(a.trial && a.saving == 100 && a.skipped == 1);
   assert(tactix_schedule_step(&s, o.search, true));
