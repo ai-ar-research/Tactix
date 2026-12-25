@@ -520,6 +520,44 @@ void check_planner(const std::string &scratch, bool adaptive) {
     c.restart.initial_interval = c.restart.reluctant_period = 8;
     c.restart.glue_margin = 0.5;
   };
+  // Stop from inside a review after real search. Neither client may
+  // install the replacement configuration or enter the next episode.
+  for (bool client : {false, true}) {
+    struct Request {
+      volatile sig_atomic_t stop = 0;
+      int completed = 0;
+      uint64_t conflicts = 0;
+    } request;
+    const tactix_planner planner{&request, [](void *data, const tactix_observation *o, tactix_plan *p) {
+      auto &r = *static_cast<Request *>(data);
+      if (!p) {
+        assert(r.stop && !o->verdict && r.conflicts == o->search.conflicts);
+        assert(o->history->installed.branch == TACTIX_BRANCH_NATIVE);
+        ++r.completed;
+      } else if (o->history->full_restarts) {
+        assert(!r.stop && !o->search.level && o->search.conflicts);
+        p->search.branch = TACTIX_BRANCH_EVSIDS;
+        r.conflicts = o->search.conflicts;
+        r.stop = 1;
+      } else p->review_ticks = 1;
+      return 1;
+    }, nullptr, 0};
+    FILE *log;
+    auto *s = open_session(f, nullptr, &log);
+    auto &k = api_detail::kernel_for_fixed_testing(s);
+    const auto c = configuration(f, k);
+    if (client) {
+      api_detail::strategy_configuration(s) = default_policy_configuration(c);
+      assert(!tactix_default_solve_planned(s, &request.stop, &planner));
+    } else {
+      DefaultPolicy policy(c);
+      policy.set_planner(&planner, s);
+      assert(!tactix_set_interrupt(s, &request.stop));
+      assert(!policy.solve(k, nullptr, api_detail::regions(s)));
+    }
+    assert(request.completed == 1 && !k.level);
+    close_session(s, log);
+  }
   struct Driver {
     bool crossed;
     uint8_t stable_phase, focused_phase;

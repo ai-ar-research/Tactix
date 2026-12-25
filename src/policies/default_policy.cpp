@@ -4142,7 +4142,7 @@ void DefaultPolicy::start_search(Kernel &k) {
 }
 
 int DefaultPolicy::review_plan(const Kernel &k) {
-  if (kernel_stop_requested(k)) return -1;
+  if (planner_ && kernel_stop_requested(k)) return -1;
   auto &s = inprocess_.schedule;
   auto o = planner_ ? plan_observation(k) : tactix_observation{};
   o.search = search_progress(k);
@@ -4150,7 +4150,7 @@ int DefaultPolicy::review_plan(const Kernel &k) {
     o.native_due = tactix_schedule_deadlines(rephase.next_conflicts, inprocess_.probe_clock.next_conflicts,
                                             inprocess_.probe_clock.rounds, inprocess_.elim_clock.next_conflicts);
   const int reviewed = tactix_schedule_review(&s, planner_, o);
-  return (s.plan.program && !view_) || kernel_stop_requested(k) ? -1 : reviewed;
+  return (s.plan.program && !view_) || (planner_ && kernel_stop_requested(k)) ? -1 : reviewed;
 }
 
 // Enter the selected CDCL episode. An unchanged plan leaves all histories
@@ -4210,10 +4210,6 @@ int DefaultPolicy::solve_impl(Kernel &k, volatile sig_atomic_t *stop,
                               session::QuerySolveStatus *query_status,
                               strategy::RegionProgram *regions) {
   KernelStopPublisher stop_published(k, stop);
-  if (kernel_stop_requested(k)) {
-    if constexpr (Query) *query_status = session::QuerySolveStatus::Interrupted;
-    return 0;
-  }
   configure_from_env(k);
   if constexpr (Query) pose_query_programs(config_);
   // The policy picks initial choices; explicit applications keep all.
@@ -4393,6 +4389,9 @@ int DefaultPolicy::solve_impl(Kernel &k, volatile sig_atomic_t *stop,
     return verdict;
   };
 
+  // A client can cancel before its first plan. Preserve solve-entry root
+  // repair, feedback and the owner's existing startup polling positions.
+  if (k.interrupt && *k.interrupt) return finish(0);
   if constexpr (Query) {
     if(query->poll_terminate(stop))return finish(0);
   }
@@ -4920,7 +4919,7 @@ int DefaultPolicy::run_search(Kernel &k, SearchContext &c) {
     // branches without advancing their clocks.
     if (k.affine_matrix_search_session &&
         k.affine_matrix_search_session->has_deferred_reason()) {
-      if (kernel_stop_requested(k)) {
+      if (kernel_stop_requested(k, stop)) {
         if (!discharge_affine_reason(k)) return 0;
         return 0;
       }
@@ -5206,7 +5205,7 @@ int DefaultPolicy::run_search(Kernel &k, SearchContext &c) {
       c.due_group = action == TACTIX_SCHED_PROBE ? SlotGroup::Probe : SlotGroup::Eliminate;
       return SEARCH_PASS_DUE;
     }
-    if (kernel_stop_requested(k))
+    if (kernel_stop_requested(k, stop))
       return 0;
     const Lit decision = search_decide(k);
     event_trace.detail(k, "decision", kernel_externalize(k, decision));
@@ -5352,6 +5351,7 @@ int DefaultPolicy::search_episode(Kernel &k, uint64_t conflicts, bool restart_to
   c.event_trace = nullptr;
   feedback.finish(result, result == 10 ? StopReason::Sat
                           : result == 20 ? StopReason::Unsat
+                          : kernel_stop_requested(k) ? StopReason::Interrupted
                                          : StopReason::Budget);
   completion_ = previous;
   return result;

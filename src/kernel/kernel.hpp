@@ -1887,7 +1887,7 @@ struct KernelStopPublisher {
   volatile sig_atomic_t *saved;
   KernelStopPublisher(Kernel &kk, volatile sig_atomic_t *s)
       : k(kk), saved(kk.stop) {
-    k.stop = s;
+    if (s) k.stop = s;
   }
   ~KernelStopPublisher() { k.stop = saved; }
   KernelStopPublisher(const KernelStopPublisher &) = delete;

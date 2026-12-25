@@ -469,12 +469,14 @@ static void switch_mode(strategy *t) {
 int ds_review_plan(strategy *t) {
   tactix_observation o = {0};
   if (t->planner) {
+    if (t->stop && *t->stop) return -1;
     o = tactix_schedule_observe(t->s);
     o.native_due = tactix_schedule_deadlines(t->rephase.next_conflicts, t->clocks[PROBE].next_conflicts,
                                             t->clocks[PROBE].rounds, t->clocks[ELIMINATE].next_conflicts);
   }
   o.search = ds_progress(t);
-  return tactix_schedule_review(&t->schedule, t->planner, o);
+  const int reviewed = tactix_schedule_review(&t->schedule, t->planner, o);
+  return t->planner && t->stop && *t->stop ? -1 : reviewed;
 }
 
 static void resume_plan(strategy *t) {
