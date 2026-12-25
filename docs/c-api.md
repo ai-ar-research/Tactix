@@ -238,6 +238,15 @@ shows how to observe completed work and choose the next search settings.
 This call takes a borrowed planner and has the same 10, 20 and 0
 return codes as `tactix_solve`. Pass a null planner for ordinary solving.
 
+For either call, install a `volatile sig_atomic_t` flag with
+[`tactix_set_interrupt`](../include/tactix.h#L2337-L2344). Keep it alive
+until you unregister it. The solver reads the flag at safe boundaries.
+If a planner raises it during a review, the solver returns 0 (UNKNOWN)
+without starting search under the proposed settings. Clear the flag before
+retrying or call `tactix_set_interrupt(s, NULL)` to unregister it. On a
+borrowed IPASIR execution view, the session can still request termination
+independently.
+
 Use `tactix_set_default_option` to configure the strategy that
 `tactix_solve` runs. Use `tactix_ipasir_set_default_option` for a built-in
 IPASIR strategy or prefix a CLI command with `NAME=value`. These options
