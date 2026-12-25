@@ -509,10 +509,11 @@ void check_planner(const std::string &scratch, bool adaptive) {
     c.restart.glue_margin = 0.5;
   };
   struct Driver {
-    bool change, crossed;
-    uint8_t phase;
+    bool crossed;
+    uint8_t stable_phase, focused_phase;
     uint64_t reviews = 0, full = 0;
     bool stable = false, returned = false, done = false;
+    bool change() const { return stable_phase || focused_phase; }
     static int choose(void *v, const tactix_observation *o, tactix_plan *p) {
       auto &d = *static_cast<Driver *>(v);
       const auto &s = *o->history;
@@ -520,34 +521,35 @@ void check_planner(const std::string &scratch, bool adaptive) {
       if (!p) {
         d.done = true;
         assert(o->verdict == 20 && s.partial_restarts && s.full_restarts);
+        assert(d.reviews == s.full_restarts + 1);
       } else {
         assert(!o->search.level && (!d.reviews || s.full_restarts > d.full));
         d.full = s.full_restarts;
         ++d.reviews;
       }
       if (s.installed.branch == TACTIX_BRANCH_EVSIDS) {
-        assert(o->search.stable && s.installed.phase == d.phase);
+        assert(o->search.stable && s.installed.phase == d.stable_phase);
         assert(s.installed.restart == (d.crossed ? TACTIX_RESTART_GLUE : TACTIX_RESTART_RELUCTANT));
         d.stable = true;
       }
       if (d.stable && s.installed.branch == TACTIX_BRANCH_VMTF) {
-        assert(!o->search.stable && s.installed.phase == d.phase);
+        assert(!o->search.stable && s.installed.phase == d.focused_phase);
         assert(s.installed.restart == (d.crossed ? TACTIX_RESTART_RELUCTANT : TACTIX_RESTART_GLUE));
         d.returned = true;
       }
       if (!p) return 1;
       p->review_ticks = 1;
-      if (d.change && d.reviews == 2)
+      if (d.change() && d.reviews == 2)
         p->search = {TACTIX_BRANCH_EVSIDS,
-          uint8_t(d.crossed ? TACTIX_RESTART_GLUE : TACTIX_RESTART_RELUCTANT), d.phase};
-      if (d.change && d.reviews == 3)
+          uint8_t(d.crossed ? TACTIX_RESTART_GLUE : TACTIX_RESTART_RELUCTANT), d.stable_phase};
+      if (d.change() && d.reviews == 3)
         p->search = {TACTIX_BRANCH_VMTF,
-          uint8_t(d.crossed ? TACTIX_RESTART_RELUCTANT : TACTIX_RESTART_GLUE), d.phase};
+          uint8_t(d.crossed ? TACTIX_RESTART_RELUCTANT : TACTIX_RESTART_GLUE), d.focused_phase};
       return 1;
     }
   };
-  const auto run = [&](bool client, uint8_t phase, bool crossed) {
-    Driver driver{phase != 0, crossed, phase};
+  const auto run = [&](bool client, bool crossed, uint8_t stable, uint8_t focused) {
+    Driver driver{crossed, stable, focused};
     const tactix_planner planner{&driver, Driver::choose, nullptr, 0};
     auto result = emit(f, scratch, [&](tactix_c_handle *s, const DefaultStrategyConfig &c) {
       if (client) {
@@ -558,17 +560,25 @@ void check_planner(const std::string &scratch, bool adaptive) {
       policy.set_planner(&planner);
       return policy.solve(api_detail::kernel_for_fixed_testing(s), nullptr, api_detail::regions(s));
     });
-    assert(driver.done && driver.reviews >= 3);
-    if (driver.change) assert(driver.stable && driver.returned);
+    assert(driver.done && driver.reviews >= 2);
+    if (driver.change()) {
+      assert(driver.stable && driver.returned == (driver.reviews >= 3));
+      if (focused) assert(driver.returned);
+    }
     return result;
   };
   const auto baseline = emit(f, scratch, solve_policy);
-  assert(run(false, 0, false) == baseline && run(true, 0, false) == baseline);
+  assert(run(false, false, 0, 0) == baseline && run(true, false, 0, 0) == baseline);
+  // The first choice can leave a reusable prefix at *every* subsequent
+  // restart. Test each direction independently, without forcing a restart.
   for (uint8_t phase = TACTIX_PHASE_SAVED; phase <= TACTIX_PHASE_ROTATE; ++phase)
-    for (bool crossed : {false, true}) {
-      const auto changed = run(false, phase, crossed);
-      assert(changed != baseline && changed == run(true, phase, crossed));
-    }
+    for (bool crossed : {false, true})
+      for (bool returning : {false, true}) {
+        const uint8_t stable = returning ? uint8_t(TACTIX_PHASE_SAVED) : phase;
+        const uint8_t focused = returning ? phase : 0;
+        const auto changed = run(false, crossed, stable, focused);
+        assert(changed != baseline && changed == run(true, crossed, stable, focused));
+      }
 }
 
 // A copied Condition program and an exact ER request are independently
