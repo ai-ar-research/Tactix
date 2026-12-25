@@ -720,6 +720,16 @@ TEST(test_invalid_zero_budget_and_stop_do_not_mutate) {
   assert(apply_one(k, parameters, pivot).status ==
          InvocationStatus::Interrupted);
   assert(k.stats.bve_resolutions == 0);
+  stop = 0;
+  volatile sig_atomic_t client = 1;
+  k.interrupt = &client;
+  const auto blocked = apply_one(k, parameters, pivot);
+  assert(blocked.status == InvocationStatus::Interrupted);
+  assert(!blocked.applications && !blocked.work && !k.stats.bve_resolutions);
+  assert(client && !stop);
+  client = 0;
+  assert(apply_one(k, parameters, pivot).applications == 1);
+  k.interrupt = nullptr;
   k.stop = nullptr;
 }
 
