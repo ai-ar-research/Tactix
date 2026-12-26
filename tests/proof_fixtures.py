@@ -318,7 +318,7 @@ def query_namespace_proof(fixture, root):
     """Exact-query namespace refresh across and within native queries."""
     f = Fixture(root, 'query-names')
     unsat_component = ({5, 6}, {-5, 6}, {5, -6}, {-5, -6})
-    for case, mode in product(('cross', 'within', 'repeat', 'replay', 'fresh'),
+    for case, mode in product(('cross', 'within', 'repeat', 'boundary', 'replay', 'fresh'),
                               ('none', 'pbp', 'dsr', 'auto', 'auto-pbp')):
         prefix = f.dir/f'{case}-{mode}'
         env = dict(os.environ, **({'TACTIX_AUTO_PROOF_SWITCH_AT': '1'} if mode == 'auto-pbp' else {}))

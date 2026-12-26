@@ -5,6 +5,7 @@
 #include "temporary_file.hpp"
 #include "rule_test_utils.hpp"
 #include "occurrence_test_utils.hpp"
+#include "engine/affine/work.hpp"
 #include "policies/heuristics.hpp"
 #include "policies/default_policy.hpp"
 #include "rules/backtrackable_inprocess/backtrackable_inprocess.hpp"
@@ -39,8 +40,6 @@ struct ReverseArenaOrder final : ArenaOrdering {
   }
 };
 
-// SP-IRRED-GLUE-1: Kissat's `redundant || !glue` invariant is enforced by the
-// kernel, whatever glue a caller passes for an irredundant clause.
 TEST(test_work_meter_polls_the_same_live_signals_as_direct_interrupts) {
   volatile sig_atomic_t owner = 0, client = 0;
   for (unsigned binding = 0; binding < 4; ++binding) {
@@ -63,6 +62,30 @@ TEST(test_work_meter_polls_the_same_live_signals_as_direct_interrupts) {
   }
 }
 
+TEST(test_affine_work_stops_once_and_rebinds_between_calls) {
+  Kernel k;
+  uint64_t site = 0;
+  volatile sig_atomic_t owner = 0, client = 0;
+  k.stop = &owner;
+  {
+    strategy::affine::Work meter(1, kernel_rule_poller(k, site));
+    assert(meter.charge(1));
+    owner = 1;
+    assert(!meter.charge(1)); // Interrupt takes precedence over the limit.
+    assert(meter.interrupted() && !meter.exhausted());
+    assert(!meter.charge(0) && meter.used() == 1 && site == 1);
+  }
+  k.stop = nullptr;
+  k.interrupt = &client;
+  strategy::affine::Work meter(1, kernel_rule_poller(k, site));
+  assert(meter.charge(1) && !meter.charge(1));
+  client = 1;
+  assert(!meter.charge(0) && meter.exhausted() && !meter.interrupted());
+  assert(site == 1 && k.stats.rule_interrupted == 1);
+}
+
+// SP-IRRED-GLUE-1: Kissat's `redundant || !glue` invariant is enforced by the
+// kernel, whatever glue a caller passes for an irredundant clause.
 TEST(test_irredundant_clause_never_stores_glue) {
   Kernel k = kernel_with_vars(3);
   const Lit lits[3] = {internalize(1), internalize(2), internalize(3)};

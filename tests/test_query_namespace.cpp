@@ -15,6 +15,10 @@ static void run(const std::string &which, const std::string &prefix, const std::
       for (int32_t f : {start,start+1})
         for (int32_t r : {start+2,start+3}) query_test::clause(h,{f,r});
   if (which=="repeat") query_test::clause(h, {3,4});
+  if (which=="boundary") {
+    query_test::clause(h, {3,-8});
+    query_test::clause(h, {4,7});
+  }
   for (auto clause : {std::initializer_list<int32_t>{5,6},{-5,6},{5,-6},{-5,-6}})
     query_test::clause(h, clause);
   if (which=="replay") assert(h.assume(-2)==InputStatus::Ok);
@@ -58,17 +62,20 @@ static void run(const std::string &which, const std::string &prefix, const std::
   sr.clause={kernel_internalize(k,-1)}; sr.witness=sr.clause;
   assert(substitution_redundancy_apply_detailed(k,sr).rule_result==ApplyResult::Ok);
   assert(k.proof->certificate_offset()>0); // first witness isolates live sources
-  if (which=="repeat") {
+  if (which=="repeat" || which=="boundary") {
     assert(bce_try(k,kernel_internalize(k,3))==ApplyResult::Ok && k.stats.bce_deleted==2);
-    // The previous isolation reset the stale bound. The deleted pair
-    // {3,4} must now force a refresh even at its highest coordinate.
     const auto prior = k.proof->query_certificate_state().generations;
-    const Lit pivot = kernel_internalize(k,-4);
-    k.proof->add_rat(++k.next_clause_id, &pivot, 1);
+    if (which=="boundary") {
+      // After isolation, the highest retired name is negative, first
+      // in sorted order, and absent from the most recent deletion.
+      assert(bce_try(k,kernel_internalize(k,4))==ApplyResult::Ok && k.stats.bce_deleted==3);
+      const Lit pivot = kernel_internalize(k,8);
+      k.proof->add_rat(++k.next_clause_id, &pivot, 1);
+    } else {
+      sr.clause={kernel_internalize(k,-3)}; sr.witness=sr.clause;
+      assert(substitution_redundancy_apply_detailed(k,sr).rule_result==ApplyResult::Ok);
+    }
     assert(k.proof->query_certificate_state().generations == prior+1);
-    sr.clause={kernel_internalize(k,-3)}; sr.witness=sr.clause;
-    assert(substitution_redundancy_apply_detailed(k,sr).rule_result==ApplyResult::Ok);
-    assert(k.proof->query_certificate_state().generations>=2);
   } else if (which!="cross") assert(k.proof->query_certificate_state().generations>=1);
   assert(query_test::drive(session,h,false)==20);
   assert(session.flush_proof(session.ticket()));
@@ -82,7 +89,7 @@ static void run(const std::string &which, const std::string &prefix, const std::
 int main(int argc, char **argv) {
   if (argc==4) { run(argv[1],argv[2],argv[3]); return 0; }
   assert(argc==1);
-  for (const std::string which : {"cross","within","repeat","replay","fresh"}) {
+  for (const std::string which : {"cross","within","repeat","boundary","replay","fresh"}) {
     TemporaryFile file; run(which,file.path,"none");
     assert(std::remove((file.path+".cnf").c_str())==0);
   }

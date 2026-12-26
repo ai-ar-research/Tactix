@@ -1890,6 +1890,8 @@ inline auto kernel_rule_poller(Kernel &k, uint64_t &site) {
   const volatile sig_atomic_t *flag = k.stop ? k.stop : k.interrupt;
   if (k.stop_fuzz || (k.stop && k.interrupt)) flag = nullptr;
   return [flag, &k, &site] {
+    assert(!flag || (!k.stop_fuzz && !(k.stop && k.interrupt) &&
+                     flag == (k.stop ? k.stop : k.interrupt)));
     return (flag ? *flag != 0 : kernel_terminating(k)) && kernel_record_rule_interrupt(k, site);
   };
 }
