@@ -131,7 +131,7 @@ inline const Clause *clause_at(const Arena &arena, Ref ref) {
   return reinterpret_cast<const Clause *>(arena.data() + ref);
 }
 
-// Arena records from a known record boundary in address order, garbage included:
+// Every record of an arena in address order, garbage included:
 // `for (const auto [ref, c] : arena_records(k.arena))`. Advancing steps over
 // the allocation (`clause_actual_words`). Always inlined, so each walk keeps
 // its hand-written code shape.
@@ -156,14 +156,13 @@ template <class A> struct ArenaRecords {
     }
   };
   A &arena;
-  Ref start;
-  [[gnu::always_inline]] Iterator begin() const { return {&arena, start}; }
+  [[gnu::always_inline]] Iterator begin() const { return {&arena, 0}; }
   [[gnu::always_inline]] End end() const { return {}; }
 };
 
 template <class A>
-[[gnu::always_inline]] inline ArenaRecords<A> arena_records(A &arena, Ref start = 0) {
-  return {arena, start};
+[[gnu::always_inline]] inline ArenaRecords<A> arena_records(A &arena) {
+  return {arena};
 }
 
 } // namespace tactix

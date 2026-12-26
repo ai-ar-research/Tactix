@@ -633,7 +633,7 @@ struct Kernel {
   const std::vector<uint8_t> *dense_bulk_cleared = nullptr;
   // Reusable marks for the above; never sized per call.
   std::vector<uint8_t> dense_bulk_scratch;
-  // Reuse the survivor list for collection and sparse reattachment.
+  // Collection's survivor list, kernel-owned to avoid reallocation.
   std::vector<Ref> collect_order_scratch;
   // The dense rebuild's reference list (collection's own list is live then).
   std::vector<Ref> dense_order_scratch;
