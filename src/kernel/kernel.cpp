@@ -3637,6 +3637,7 @@ void kernel_check_search_invariants(const Kernel &k) {
     if (a.affine) {
       assert(!a.binary && a.reason == AFFINE_REASON && a.level);
     } else if (a.binary) {
+      // Retiring a root reason can leave the binary tag on UNIT_REASON.
       if (a.level)
         assert(a.reason < k.values.size() && k.values[a.reason] < 0);
     } else if (a.reason != DECISION_REASON && a.reason != UNIT_REASON) {
@@ -3646,7 +3647,9 @@ void kernel_check_search_invariants(const Kernel &k) {
               (reason->detached_reason() && reason->reason() &&
                reason->redundant())) &&
              "live assignment names an unprotected garbage reason");
-      if (a.level) {
+      // In-place strengthening can remove the implied literal between
+      // Analyze and Backjump. The public ConflictAnalysis step fuses both.
+      if (a.level && !k.pending.valid) {
         bool contains = false;
         for (const Lit other : *reason) {
           contains |= other == lit;
