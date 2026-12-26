@@ -41,24 +41,24 @@ struct ReverseArenaOrder final : ArenaOrdering {
 
 // SP-IRRED-GLUE-1: Kissat's `redundant || !glue` invariant is enforced by the
 // kernel, whatever glue a caller passes for an irredundant clause.
-TEST(test_poll_keeps_client_and_owner_independent_of_simulated_stops) {
-  Kernel k;
+TEST(test_work_meter_polls_the_same_live_signals_as_direct_interrupts) {
   volatile sig_atomic_t owner = 0, client = 0;
-  k.stop = &owner;
-  k.interrupt = &client;
-  for (unsigned period : {0u, 1u, 7u}) {
-    k.stop_fuzz = period;
-    for (unsigned i = 0; i < 32; ++i) {
-      owner = i & 1;
-      client = (i >> 1) & 1;
-      const auto state = k.stop_fuzz_state, fires = k.stats.stop_fuzz_fires;
-      assert(kernel_stop_requested(k) == bool(owner || client));
-      assert(k.stop_fuzz_state == state && k.stats.stop_fuzz_fires == fires);
-      const bool stopped = kernel_terminating(k);
-      const auto next = period ? state * 6364136223846793005ull + 1442695040888963407ull : state;
-      const bool simulated = period && (next >> 33) % period == 0;
-      assert(stopped == (simulated || owner || client));
-      assert(k.stop_fuzz_state == next && k.stats.stop_fuzz_fires == fires + simulated);
+  for (unsigned binding = 0; binding < 4; ++binding) {
+    for (unsigned period : {0u, 1u, 7u}) {
+      Kernel direct, metered;
+      direct.stop = metered.stop = binding & 1 ? &owner : nullptr;
+      direct.interrupt = metered.interrupt = binding & 2 ? &client : nullptr;
+      direct.stop_fuzz = metered.stop_fuzz = period;
+      uint64_t expected = 0, observed = 0;
+      const auto poll = kernel_rule_poller(metered, observed);
+      for (unsigned i = 0; i < 32; ++i) {
+        owner = i & 1;
+        client = (i >> 1) & 1;
+        assert(poll() == kernel_rule_interrupt(direct, expected));
+        assert(observed == expected && metered.stats.rule_interrupted == expected);
+        assert(metered.stop_fuzz_state == direct.stop_fuzz_state);
+        assert(metered.stats.stop_fuzz_fires == direct.stats.stop_fuzz_fires);
+      }
     }
   }
 }

@@ -18,16 +18,6 @@
 
 namespace tactix {
 
-// Keep the simulated interrupt out of work-meter polling loops. Draw
-// before reading either flag so the fuzz stream keeps its original order.
-bool kernel_fuzz_terminating(const Kernel &k) {
-  assert(k.stop_fuzz);
-  k.stop_fuzz_state = k.stop_fuzz_state * 6364136223846793005ull + 1442695040888963407ull;
-  if ((k.stop_fuzz_state >> 33) % k.stop_fuzz) return kernel_stop_requested(k);
-  ++k.stats.stop_fuzz_fires;
-  return true;
-}
-
 void kernel_update_target_phases(Kernel &k) {
   if (k.h)
     heuristics_update_target_phases(k);

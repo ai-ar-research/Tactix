@@ -1853,10 +1853,14 @@ inline bool kernel_stop_requested(const Kernel &k, const volatile sig_atomic_t *
   return kernel_stop_signals(k, local).requested();
 }
 
-bool kernel_fuzz_terminating(const Kernel &);
-
 inline bool kernel_terminating(const Kernel &k) {
-  if (k.stop_fuzz) [[unlikely]] return kernel_fuzz_terminating(k);
+  if (k.stop_fuzz) {
+    k.stop_fuzz_state = k.stop_fuzz_state * 6364136223846793005ull + 1442695040888963407ull;
+    if ((k.stop_fuzz_state >> 33) % k.stop_fuzz == 0) {
+      k.stats.stop_fuzz_fires++;
+      return true;
+    }
+  }
   return kernel_stop_requested(k);
 }
 
@@ -1870,12 +1874,24 @@ inline bool kernel_work_budget_exceeded(const Kernel &k, uint64_t spent) {
   return kernel_has_work_budget(k) && spent > k.work_budget;
 }
 
-inline bool kernel_rule_interrupt(Kernel &k, uint64_t &site) {
-  if (!kernel_terminating(k))
-    return false;
+inline bool kernel_record_rule_interrupt(Kernel &k, uint64_t &site) {
   k.stats.rule_interrupted++;
   site++;
   return true;
+}
+
+inline bool kernel_rule_interrupt(Kernel &k, uint64_t &site) {
+  return kernel_terminating(k) && kernel_record_rule_interrupt(k, site);
+}
+
+// A synchronous work meter borrows its signal bindings for one rule.
+// Read the live value at every charge, even for a single source.
+inline auto kernel_rule_poller(Kernel &k, uint64_t &site) {
+  const volatile sig_atomic_t *flag = k.stop ? k.stop : k.interrupt;
+  if (k.stop_fuzz || (k.stop && k.interrupt)) flag = nullptr;
+  return [flag, &k, &site] {
+    return (flag ? *flag != 0 : kernel_terminating(k)) && kernel_record_rule_interrupt(k, site);
+  };
 }
 
 struct KernelStopPublisher {
