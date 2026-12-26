@@ -41,6 +41,28 @@ struct ReverseArenaOrder final : ArenaOrdering {
 
 // SP-IRRED-GLUE-1: Kissat's `redundant || !glue` invariant is enforced by the
 // kernel, whatever glue a caller passes for an irredundant clause.
+TEST(test_poll_keeps_client_and_owner_independent_of_simulated_stops) {
+  Kernel k;
+  volatile sig_atomic_t owner = 0, client = 0;
+  k.stop = &owner;
+  k.interrupt = &client;
+  for (unsigned period : {0u, 1u, 7u}) {
+    k.stop_fuzz = period;
+    for (unsigned i = 0; i < 32; ++i) {
+      owner = i & 1;
+      client = (i >> 1) & 1;
+      const auto state = k.stop_fuzz_state, fires = k.stats.stop_fuzz_fires;
+      assert(kernel_stop_requested(k) == bool(owner || client));
+      assert(k.stop_fuzz_state == state && k.stats.stop_fuzz_fires == fires);
+      const bool stopped = kernel_terminating(k);
+      const auto next = period ? state * 6364136223846793005ull + 1442695040888963407ull : state;
+      const bool simulated = period && (next >> 33) % period == 0;
+      assert(stopped == (simulated || owner || client));
+      assert(k.stop_fuzz_state == next && k.stats.stop_fuzz_fires == fires + simulated);
+    }
+  }
+}
+
 TEST(test_irredundant_clause_never_stores_glue) {
   Kernel k = kernel_with_vars(3);
   const Lit lits[3] = {internalize(1), internalize(2), internalize(3)};

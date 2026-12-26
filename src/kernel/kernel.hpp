@@ -1853,14 +1853,10 @@ inline bool kernel_stop_requested(const Kernel &k, const volatile sig_atomic_t *
   return kernel_stop_signals(k, local).requested();
 }
 
+bool kernel_fuzz_terminating(const Kernel &);
+
 inline bool kernel_terminating(const Kernel &k) {
-  if (k.stop_fuzz) {
-    k.stop_fuzz_state = k.stop_fuzz_state * 6364136223846793005ull + 1442695040888963407ull;
-    if ((k.stop_fuzz_state >> 33) % k.stop_fuzz == 0) {
-      k.stats.stop_fuzz_fires++;
-      return true;
-    }
-  }
+  if (k.stop_fuzz) [[unlikely]] return kernel_fuzz_terminating(k);
   return kernel_stop_requested(k);
 }
 
