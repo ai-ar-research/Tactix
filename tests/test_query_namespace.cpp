@@ -42,11 +42,13 @@ static void run(const std::string &which, const std::string &prefix, const std::
   if (which=="fresh") k.proof->reserve_external_variables(k.nvars+2);
   if (which!="cross") assert(bce_try(k, internalize(1))==ApplyResult::Ok && k.stats.bce_deleted==1);
   if (which=="fresh") {
+    const auto reserved = k.proof->certificate_logical_extent();
     for (int32_t start : {7,11}) {
       FactorGrid grid;
       grid.factors={kernel_internalize(k,start),kernel_internalize(k,start+1)};
       grid.remainders={{kernel_internalize(k,start+2)},{kernel_internalize(k,start+3)}};
       assert(factor_apply_grid(k,grid)==ApplyResult::Ok);
+      assert(k.proof->certificate_logical_extent() == reserved);
       assert(!k.proof->query_certificate_state().generations);
       assert(k.proof->certificate_offset()==0); // either RAT polarity stays beyond stale prefix
     }
@@ -58,6 +60,12 @@ static void run(const std::string &which, const std::string &prefix, const std::
   assert(k.proof->certificate_offset()>0); // first witness isolates live sources
   if (which=="repeat") {
     assert(bce_try(k,kernel_internalize(k,3))==ApplyResult::Ok && k.stats.bce_deleted==2);
+    // The previous isolation reset the stale bound. The deleted pair
+    // {3,4} must now force a refresh even at its highest coordinate.
+    const auto prior = k.proof->query_certificate_state().generations;
+    const Lit pivot = kernel_internalize(k,-4);
+    k.proof->add_rat(++k.next_clause_id, &pivot, 1);
+    assert(k.proof->query_certificate_state().generations == prior+1);
     sr.clause={kernel_internalize(k,-3)}; sr.witness=sr.clause;
     assert(substitution_redundancy_apply_detailed(k,sr).rule_result==ApplyResult::Ok);
     assert(k.proof->query_certificate_state().generations>=2);
