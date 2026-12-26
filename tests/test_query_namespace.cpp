@@ -15,8 +15,9 @@ static void run(const std::string &which, const std::string &prefix, const std::
       for (int32_t f : {start,start+1})
         for (int32_t r : {start+2,start+3}) query_test::clause(h,{f,r});
   if (which=="repeat") query_test::clause(h, {3,4});
-  if (which=="boundary") {
-    query_test::clause(h, {3,-8});
+  const int32_t retired = which=="boundary" ? -8 : which=="positive" ? 8 : 0;
+  if (retired) {
+    query_test::clause(h, {3,retired});
     query_test::clause(h, {4,7});
   }
   for (auto clause : {std::initializer_list<int32_t>{5,6},{-5,6},{5,-6},{-5,-6}})
@@ -62,14 +63,14 @@ static void run(const std::string &which, const std::string &prefix, const std::
   sr.clause={kernel_internalize(k,-1)}; sr.witness=sr.clause;
   assert(substitution_redundancy_apply_detailed(k,sr).rule_result==ApplyResult::Ok);
   assert(k.proof->certificate_offset()>0); // first witness isolates live sources
-  if (which=="repeat" || which=="boundary") {
+  if (which=="repeat" || retired) {
     assert(bce_try(k,kernel_internalize(k,3))==ApplyResult::Ok && k.stats.bce_deleted==2);
     const auto prior = k.proof->query_certificate_state().generations;
-    if (which=="boundary") {
-      // After isolation, the highest retired name is negative, first
-      // in sorted order, and absent from the most recent deletion.
+    if (retired) {
+      // The largest name sorts first or last depending on its sign.
+      // It is absent from the most recent deletion in both cases.
       assert(bce_try(k,kernel_internalize(k,4))==ApplyResult::Ok && k.stats.bce_deleted==3);
-      const Lit pivot = kernel_internalize(k,8);
+      const Lit pivot = kernel_internalize(k,-retired);
       k.proof->add_rat(++k.next_clause_id, &pivot, 1);
     } else {
       sr.clause={kernel_internalize(k,-3)}; sr.witness=sr.clause;
@@ -89,7 +90,7 @@ static void run(const std::string &which, const std::string &prefix, const std::
 int main(int argc, char **argv) {
   if (argc==4) { run(argv[1],argv[2],argv[3]); return 0; }
   assert(argc==1);
-  for (const std::string which : {"cross","within","repeat","boundary","replay","fresh"}) {
+  for (const std::string which : {"cross","within","repeat","boundary","positive","replay","fresh"}) {
     TemporaryFile file; run(which,file.path,"none");
     assert(std::remove((file.path+".cnf").c_str())==0);
   }

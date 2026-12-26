@@ -42,6 +42,14 @@ struct ReverseArenaOrder final : ArenaOrdering {
 
 TEST(test_work_meter_polls_the_same_live_signals_as_direct_interrupts) {
   volatile sig_atomic_t owner = 0, client = 0;
+  Kernel initially_unbound;
+  uint64_t site = 0;
+  const auto dynamic = kernel_rule_poller(initially_unbound, site);
+  assert(!dynamic());
+  initially_unbound.interrupt = &client;
+  client = 1;
+  assert(dynamic() && site == 1 && initially_unbound.stats.rule_interrupted == 1);
+
   for (unsigned binding = 0; binding < 4; ++binding) {
     for (unsigned period : {0u, 1u, 7u}) {
       Kernel direct, metered;
