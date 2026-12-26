@@ -37,6 +37,9 @@ static void run(const std::string &which, const std::string &prefix, const std::
     assert(k.proof->certificate_offset()==0); // RUP-only entry needs no copies
   }
   query_test::export_query(h, prefix);
+  // Reserve both Factor pivots before BCE retires a clause. Neither
+  // name occurs in that clause, so both definitions can stay in place.
+  if (which=="fresh") k.proof->reserve_external_variables(k.nvars+2);
   if (which!="cross") assert(bce_try(k, internalize(1))==ApplyResult::Ok && k.stats.bce_deleted==1);
   if (which=="fresh") {
     for (int32_t start : {7,11}) {

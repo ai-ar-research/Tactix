@@ -847,7 +847,10 @@ void Proof::query_clause(bool add, PopulationClauseView view) {
   context.charge(body.size()+1);
   if (!add) {
     context.dirty = true;
-    context.stale_extent = std::max(context.stale_extent, external_variable_bound());
+    // Only names in the retired clause can become stale here. A proof
+    // producer may already have reserved names for later RAT definitions.
+    for (int32_t literal : body)
+      context.stale_extent = std::max(context.stale_extent, external_variable_of(literal));
     const auto found = context.licensed.find(body);
     if (found != context.licensed.end() && !--found->second) {
       context.literals -= body.size(); context.licensed.erase(found);
