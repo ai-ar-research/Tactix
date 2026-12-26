@@ -14,6 +14,7 @@
 #include "strategy/conflict_analysis_execution.hpp"
 #include "strategy/semantic_variable_advice.hpp"
 
+#include <algorithm>
 #include <cstring>
 #include <string>
 
@@ -399,7 +400,7 @@ void check_subthreshold_batch(int tail_end, size_t expected_offers) {
     assert(!clause_at(k.arena, ref)->garbage());
 }
 
-void check_shared_root_sources() {
+uint64_t check_shared_root_sources(bool smaller_row) {
   Kernel k;
   ScopedHeuristics heuristics(k);
   kernel_reserve_vars(k, 31);
@@ -410,6 +411,7 @@ void check_shared_root_sources() {
       for (int t = 4; t <= 30; ++t)
         if (t != omitted)
           learned.push_back(kernel_internalize(k, t));
+      if (head == 2) std::reverse(learned.begin() + 1, learned.end());
       const uint64_t id = ++k.next_clause_id;
       const Ref ref = kernel_add_large_clause(k, learned.data(), learned.size(), true, 2, id);
       originals.push_back(ref);
@@ -420,16 +422,43 @@ void check_shared_root_sources() {
     }
   const auto nominations = k.conflict_er->learned_pair_heads;
   assert(nominations.size() == 10);
+  // Add a worse copy of one origin and one unmatched tail on the left.
+  // The latter is the only extra lookup in the native direction.
+  std::vector<Ref> extra;
+  for (int omitted : {4, 9}) {
+    std::vector<Lit> learned{kernel_internalize(k, 1)};
+    for (int t = 30; t >= 4; --t)
+      if (t != omitted) learned.push_back(kernel_internalize(k, t));
+    extra.push_back(kernel_add_large_clause(k, learned.data(), learned.size(), true, 3,
+                                            ++k.next_clause_id));
+  }
   kernel_assign_unit(k, kernel_internalize(k, 31));
   assert(!kernel_propagation_fixpoint(k));
   assert(!conflict_er_factor_learned_pairs(k, /*consume_seeds=*/false));
   assert(k.conflict_er->learned_pair_heads == nominations);
   assert(!k.stats.conflict_er_definitions);
   assert(propagate_service(k) == ApplyResult::Ok);
+  const auto cleared = [&] {
+    const auto &pos = k.conflict_er->positions;
+    return std::all_of(pos.begin(), pos.end(), [](uint32_t x) { return !x; });
+  };
+  {
+    volatile sig_atomic_t stop = 1;
+    KernelStopPublisher stopped(k, &stop);
+    assert(conflict_er_factor_learned_pairs(k, /*consume_seeds=*/false, smaller_row));
+    assert(cleared() && !k.stats.conflict_er_definitions);
+    // An admitted scan coalesces repeated nominations before polling.
+    const std::vector<std::pair<int, int>> pending{{1, 2}, {2, 3}};
+    assert(k.conflict_er->learned_pair_heads == pending);
+  }
   // The first quotient replaces one protected source. The other four
   // replace two each, so the batch breaks even on its protected footprint.
   clause_at(k.arena, originals[1])->set_glue(std::max(k.tier1, k.tier2) + 1);
-  assert(conflict_er_factor_learned_pairs(k, /*consume_seeds=*/false));
+  const auto before = k.stats.conflict_er_batch_work;
+  assert(conflict_er_factor_learned_pairs(k, /*consume_seeds=*/false, smaller_row));
+  const auto work = k.stats.conflict_er_batch_work - before;
+  assert(cleared());
+  for (Ref ref : extra) assert(!clause_at(k.arena, ref)->garbage());
   assert(!k.conflict_er->learned_pair_heads.empty());
   assert(conflict_er_factor_learned_pairs(k));
   assert(k.conflict_er->learned_pair_heads.empty());
@@ -455,6 +484,7 @@ void check_shared_root_sources() {
   assert(er.use_epoch[output] == last_use);
   conflict_er_refresh_applied_outputs(k, true);
   assert(er.use_epoch[output] == k.stats.reductions);
+  return work;
 }
 
 void check_equal_lbd_retention_replay() {
@@ -562,7 +592,7 @@ void check_automatic_output_random_selection() {
 }
 
 void exercise_paid_origins(const std::string &stem, const char *format, bool sat,
-                           bool automatic, bool reuse, bool fx) {
+                           bool automatic, bool reuse, bool fx, bool smaller_row) {
   Kernel k;
   ScopedHeuristics heuristics(k);
   Proof proof;
@@ -663,7 +693,15 @@ void exercise_paid_origins(const std::string &stem, const char *format, bool sat
 
     clause_at(k.arena, originals.front())->set_glue(k.tier2);
     k.conflict_er->learned_pair_heads = std::move(heads);
-    conflict_er_factor_learned_pairs(k);
+    // Weaken a learned clause so only the left row has this extra tail.
+    // The proof must use the same ordered sources in either direction.
+    std::vector<Lit> extra{lit(1)};
+    for (int t = 3; t <= tail_end; ++t) extra.push_back(lit(t));
+    const uint64_t id = ++k.next_clause_id;
+    if (k.proof) proof.add_rup(id, extra.data(), extra.size());
+    const Ref unmatched = kernel_add_large_clause(k, extra.data(), extra.size(), true, 2, id);
+    conflict_er_factor_learned_pairs(k, /*consume_seeds=*/true, smaller_row);
+    assert(!clause_at(k.arena, unmatched)->garbage());
     assert(k.stats.conflict_er_factored_words > 0);
     assert(k.stats.conflict_er_definitions == 1);
   } else if (reuse) {
@@ -733,7 +771,8 @@ int main(int argc, char **argv) {
   if ((argc == 6 || argc == 7) && !std::strcmp(argv[1], "factor-learned")) {
     exercise_paid_origins(argv[2], argv[3], !std::strcmp(argv[4], "sat"),
                           !std::strcmp(argv[5], "automatic"),
-                          !std::strcmp(argv[5], "reuse"), argc == 7);
+                          !std::strcmp(argv[5], "reuse"), argc == 7 && !std::strcmp(argv[6], "fx"),
+                          argc == 7 && !std::strcmp(argv[6], "smaller"));
     return 0;
   }
   if (argc == 1) {
@@ -749,7 +788,8 @@ int main(int argc, char **argv) {
     check_public_fx();
     check_subthreshold_batch(7, 0);
     check_subthreshold_batch(30, 4);
-    check_shared_root_sources();
+    const auto native = check_shared_root_sources(false);
+    assert(native == check_shared_root_sources(true) + 27);
     check_equal_lbd_retention_replay();
     check_deferred_sources();
     check_automatic_output_random_selection();

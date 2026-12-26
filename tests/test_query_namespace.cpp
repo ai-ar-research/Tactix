@@ -15,6 +15,11 @@ static void run(const std::string &which, const std::string &prefix, const std::
       for (int32_t f : {start,start+1})
         for (int32_t r : {start+2,start+3}) query_test::clause(h,{f,r});
   if (which=="repeat") query_test::clause(h, {3,4});
+  const int32_t retired = which=="boundary" ? -8 : which=="positive" ? 8 : 0;
+  if (retired) {
+    query_test::clause(h, {3,retired});
+    query_test::clause(h, {4,7});
+  }
   for (auto clause : {std::initializer_list<int32_t>{5,6},{-5,6},{5,-6},{-5,-6}})
     query_test::clause(h, clause);
   if (which=="replay") assert(h.assume(-2)==InputStatus::Ok);
@@ -37,13 +42,18 @@ static void run(const std::string &which, const std::string &prefix, const std::
     assert(k.proof->certificate_offset()==0); // RUP-only entry needs no copies
   }
   query_test::export_query(h, prefix);
+  // Reserve both Factor pivots before BCE retires a clause. Neither
+  // name occurs in that clause, so both definitions can stay in place.
+  if (which=="fresh") k.proof->reserve_external_variables(k.nvars+2);
   if (which!="cross") assert(bce_try(k, internalize(1))==ApplyResult::Ok && k.stats.bce_deleted==1);
   if (which=="fresh") {
+    const auto reserved = k.proof->certificate_logical_extent();
     for (int32_t start : {7,11}) {
       FactorGrid grid;
       grid.factors={kernel_internalize(k,start),kernel_internalize(k,start+1)};
       grid.remainders={{kernel_internalize(k,start+2)},{kernel_internalize(k,start+3)}};
       assert(factor_apply_grid(k,grid)==ApplyResult::Ok);
+      assert(k.proof->certificate_logical_extent() == reserved);
       assert(!k.proof->query_certificate_state().generations);
       assert(k.proof->certificate_offset()==0); // either RAT polarity stays beyond stale prefix
     }
@@ -53,11 +63,20 @@ static void run(const std::string &which, const std::string &prefix, const std::
   sr.clause={kernel_internalize(k,-1)}; sr.witness=sr.clause;
   assert(substitution_redundancy_apply_detailed(k,sr).rule_result==ApplyResult::Ok);
   assert(k.proof->certificate_offset()>0); // first witness isolates live sources
-  if (which=="repeat") {
+  if (which=="repeat" || retired) {
     assert(bce_try(k,kernel_internalize(k,3))==ApplyResult::Ok && k.stats.bce_deleted==2);
-    sr.clause={kernel_internalize(k,-3)}; sr.witness=sr.clause;
-    assert(substitution_redundancy_apply_detailed(k,sr).rule_result==ApplyResult::Ok);
-    assert(k.proof->query_certificate_state().generations>=2);
+    const auto prior = k.proof->query_certificate_state().generations;
+    if (retired) {
+      // The largest name sorts first or last depending on its sign.
+      // It is absent from the most recent deletion in both cases.
+      assert(bce_try(k,kernel_internalize(k,4))==ApplyResult::Ok && k.stats.bce_deleted==3);
+      const Lit pivot = kernel_internalize(k,-retired);
+      k.proof->add_rat(++k.next_clause_id, &pivot, 1);
+    } else {
+      sr.clause={kernel_internalize(k,-3)}; sr.witness=sr.clause;
+      assert(substitution_redundancy_apply_detailed(k,sr).rule_result==ApplyResult::Ok);
+    }
+    assert(k.proof->query_certificate_state().generations == prior+1);
   } else if (which!="cross") assert(k.proof->query_certificate_state().generations>=1);
   assert(query_test::drive(session,h,false)==20);
   assert(session.flush_proof(session.ticket()));
@@ -71,7 +90,7 @@ static void run(const std::string &which, const std::string &prefix, const std::
 int main(int argc, char **argv) {
   if (argc==4) { run(argv[1],argv[2],argv[3]); return 0; }
   assert(argc==1);
-  for (const std::string which : {"cross","within","repeat","replay","fresh"}) {
+  for (const std::string which : {"cross","within","repeat","boundary","positive","replay","fresh"}) {
     TemporaryFile file; run(which,file.path,"none");
     assert(std::remove((file.path+".cnf").c_str())==0);
   }

@@ -4,6 +4,7 @@
 #include "kernel/connected_occurrence.hpp"
 #include "kernel/occ.hpp"
 #include "kernel/splitmix64.hpp"
+#include "kernel/stop_signals.hpp"
 #include "kernel/structural_journal.hpp"
 #include "kernel/query_projection.hpp"
 #include "kernel/types.hpp"
@@ -870,6 +871,9 @@ struct Kernel {
   };
   std::vector<FreshVars> fresh_var_events;
   volatile sig_atomic_t *stop = nullptr;
+  // Only the solve owner can latch a termination callback into stop.
+  // A public client can also supply its own, read-only signal.
+  const volatile sig_atomic_t *interrupt = nullptr;
   uint32_t stop_fuzz = 0;
   mutable uint64_t stop_fuzz_state = 0x9E3779B97F4A7C15ull;
   bool factor_composite = false;
@@ -1841,6 +1845,14 @@ inline bool kernel_probing_rollback_active(const Kernel &k) {
 }
 
 
+inline StopSignals kernel_stop_signals(const Kernel &k, const volatile sig_atomic_t *local = nullptr) {
+  return {k.stop, k.interrupt, local};
+}
+
+inline bool kernel_stop_requested(const Kernel &k, const volatile sig_atomic_t *local = nullptr) {
+  return kernel_stop_signals(k, local).requested();
+}
+
 inline bool kernel_terminating(const Kernel &k) {
   if (k.stop_fuzz) {
     k.stop_fuzz_state = k.stop_fuzz_state * 6364136223846793005ull + 1442695040888963407ull;
@@ -1849,7 +1861,7 @@ inline bool kernel_terminating(const Kernel &k) {
       return true;
     }
   }
-  return k.stop && *k.stop;
+  return kernel_stop_requested(k);
 }
 
 // `work_budget_bounded` distinguishes an explicit zero allowance from
@@ -1862,12 +1874,26 @@ inline bool kernel_work_budget_exceeded(const Kernel &k, uint64_t spent) {
   return kernel_has_work_budget(k) && spent > k.work_budget;
 }
 
-inline bool kernel_rule_interrupt(Kernel &k, uint64_t &site) {
-  if (!kernel_terminating(k))
-    return false;
+inline bool kernel_record_rule_interrupt(Kernel &k, uint64_t &site) {
   k.stats.rule_interrupted++;
   site++;
   return true;
+}
+
+inline bool kernel_rule_interrupt(Kernel &k, uint64_t &site) {
+  return kernel_terminating(k) && kernel_record_rule_interrupt(k, site);
+}
+
+// A synchronous work meter borrows its signal bindings for one rule.
+// Read the live value at every charge, even for a single source.
+inline auto kernel_rule_poller(Kernel &k, uint64_t &site) {
+  const volatile sig_atomic_t *flag = k.stop ? k.stop : k.interrupt;
+  if (k.stop_fuzz || (k.stop && k.interrupt)) flag = nullptr;
+  return [flag, &k, &site] {
+    assert(!flag || (!k.stop_fuzz && !(k.stop && k.interrupt) &&
+                     flag == (k.stop ? k.stop : k.interrupt)));
+    return (flag ? *flag != 0 : kernel_terminating(k)) && kernel_record_rule_interrupt(k, site);
+  };
 }
 
 struct KernelStopPublisher {
@@ -1875,7 +1901,7 @@ struct KernelStopPublisher {
   volatile sig_atomic_t *saved;
   KernelStopPublisher(Kernel &kk, volatile sig_atomic_t *s)
       : k(kk), saved(kk.stop) {
-    k.stop = s;
+    if (s) k.stop = s;
   }
   ~KernelStopPublisher() { k.stop = saved; }
   KernelStopPublisher(const KernelStopPublisher &) = delete;

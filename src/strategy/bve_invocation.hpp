@@ -407,7 +407,7 @@ private:
       out.status = detail::accounting_status(out.budget_status);
       return out;
     }
-    if (k_.stop && *k_.stop) {
+    if (kernel_stop_requested(k_)) {
       out.status = InvocationStatus::Interrupted;
       return out;
     }

@@ -4,6 +4,7 @@
 #include "policies/policy.hpp"
 #include "rules/registry.hpp"
 #include "strategy/bve_schedule.hpp"
+#include "tactix_schedule.h"
 
 #include <cstdlib>
 #include <optional>
@@ -33,6 +34,12 @@ public:
   // A native FX occasion may resume several atomic publications. Match the
   // reference's delayed activation: only its original variables are selectors.
   Var selector_limit = INVALID_VAR;
+  bool preview = false;
+  void begin_sweep(const Kernel &) override {
+    const auto plan = tactix_schedule_growth(preview, discarded_ticks, discarded_columns);
+    preview_grant = plan.grant;
+    preview_price = plan.per_column;
+  }
   double seed_score(const Kernel &, Lit seed, double reference_score) override {
     return var_of(seed) < selector_limit ? reference_score : 0;
   }
@@ -53,7 +60,7 @@ public:
 class DefaultFactorDose {
 public:
   DefaultFactorDose(Kernel &, DefaultFactorMatch &, bool configured_fx,
-                    bool delayed);
+                    bool delayed, bool preview = false);
   ~DefaultFactorDose();
   DefaultFactorDose(const DefaultFactorDose &) = delete;
   DefaultFactorDose &operator=(const DefaultFactorDose &) = delete;
@@ -69,7 +76,7 @@ private:
   Kernel &kernel_;
   DefaultFactorMatch &selection_;
   Var selectors_, previous_selector_limit_;
-  bool previous_allowed_, previous_probe_;
+  bool previous_allowed_, previous_probe_, previous_preview_;
   FactorContinuation *previous_continuation_;
   uint64_t factor_ticks_, discovery_ticks_, publications_;
   bool seeking_, running_, consumed_delay_;
@@ -202,6 +209,7 @@ public:
     bool closure = false;
     strategy::InprocessParameters parameters;
     uint64_t limit = 0;
+    unsigned exhausted = 0;
     bool defer_preprocess = false;
     bool preprocess = false;
     FollowupKind followup = FollowupKind::None;
@@ -241,22 +249,13 @@ public:
 #endif
   };
 
-  struct SlotClock {
-    uint64_t next_conflicts = 0;
-    uint64_t rounds = 0;
-    uint64_t reductions_mark = 0;
-    uint64_t marks_mark = 0;
-    uint64_t fixed_mark = 0;
-    uint64_t material_mark = 0;
-    bool blocked = false;
-    uint64_t blocked_episodes = 0;
-    uint64_t anchor = 0;
-  };
+  using SlotClock = tactix_schedule_clock;
 
   BveBoundPolicy *bve_bound = nullptr;
   CandidateOrderPolicy *candidate_order = nullptr;
   std::vector<SlotEntry> entries;
-  SlotClock probe_clock, elim_clock;
+  SlotClock probe_clock{}, elim_clock{};
+  tactix_schedule schedule{};
   struct StructuredRootStageTelem {
     uint64_t runs = 0;
     uint64_t advances = 0;

@@ -98,6 +98,13 @@ int main(void) {
       assert(tactix_cdcl_set(c, bad[i][0], bad[i][1]) == -1);
     assert(tactix_cdcl_set(NULL, "mode.force", "1") == -1 && !tactix_cdcl_create(NULL));
     assert(tactix_cdcl_run(other, c, 10) == -1 && tactix_cdcl_run(s, NULL, 10) == -1);
+    volatile int stop = 1;
+    assert(!tactix_set_interrupt(s, &stop));
+    assert(!tactix_cdcl_run(s, c, 10));
+    assert(!tactix_stat(s, TACTIX_STAT_DECISIONS) && !tactix_stat(s, TACTIX_STAT_LEVEL));
+    stop = 0;
+    assert(tactix_cdcl_run(s, c, 10) >= 0);
+    assert(tactix_stat(s, TACTIX_STAT_DECISIONS));
     tactix_cdcl_release(c);
     tactix_release(other);
     tactix_release(s);

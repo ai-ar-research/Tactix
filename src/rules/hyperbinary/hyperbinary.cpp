@@ -274,7 +274,7 @@ static uint32_t hyperbinary_semantic_instances(Kernel &k, uint64_t *out,
   for (Lit dom = 0; dom < 2 * k.nvars; ++dom) {
     // Return the partial prefix on an external stop; the typed enumerator
     // reports Interrupted.
-    if (k.stop && *k.stop)
+    if (kernel_stop_requested(k))
       return count;
     if (k.value(dom) != 0)
       continue;

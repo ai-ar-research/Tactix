@@ -142,10 +142,7 @@ struct DefaultGraphLabelingDiagnostics {
 // NLOG2N interval with kissat_scale_delta, `last_ticks` anchors
 // SET_EFFORT_LIMIT, and the delay doubles after a fruitless run and halves
 // after a fruitful one (plan §9.5).
-struct DefaultRootServiceSchedule {
-  uint64_t occurrences = 0, next_conflicts = 0, last_ticks = 0;
-  uint32_t delay_current = 0, delay_count = 0;
-};
+using DefaultRootServiceSchedule = tactix_schedule_service;
 
 class DefaultBranching final : public BranchingPolicy {
 public:
@@ -157,7 +154,7 @@ public:
   Lit pick_for_restart_reuse(Kernel &) override;
   const std::vector<Var> &random_population(const Kernel &);
   // Forced polarity: +1 positive, -1 negative, 0 H's phase.
-  int8_t forced_phase(const Kernel &) const;
+  int8_t forced_phase(const Kernel &);
   // Kissat random.h's fixed 64-bit LCG (generator, not strategy).
   static constexpr uint64_t RANDEC_MULTIPLIER = 6364136223846793005ull;
   static constexpr uint64_t RANDEC_INCREMENT = 1442695040888963407ull;
@@ -166,6 +163,8 @@ public:
   uint64_t randec_sequences = 0;
   uint64_t randec_rng = DefaultStrategyConfig::RANDOM_SEED_DEFAULT;
   bool randec_enabled = true;
+  unsigned phase_order = TACTIX_PHASE_NATIVE;
+  int rotation = 0;
   void start_random_sequence(Kernel &);
   void on_search_propagation_conflict() override {
     if (randec_remaining)
@@ -173,16 +172,17 @@ public:
   }
   void set_config(const DefaultStrategyConfig::Branching *config) {
     config_ = config;
-    focused_phase_epoch_ = UINT64_MAX;
+    phase_switches_ = UINT64_MAX;
   }
   void reset(uint64_t conflicts) {
     const auto &cfg = configured_or_default(config_);
+    phase_order = TACTIX_PHASE_NATIVE;
     randec_remaining = 0;
     randec_next = conflicts + cfg.random_initial_interval;
     randec_sequences = 0;
     randec_rng = cfg.random_seed;
     randec_population_owner_ = nullptr;
-    focused_phase_epoch_ = UINT64_MAX;
+    phase_switches_ = UINT64_MAX;
   }
 
 private:
@@ -195,7 +195,7 @@ private:
   std::vector<Var> randec_population_;
 
   const DefaultStrategyConfig::Branching *config_ = nullptr;
-  uint64_t focused_phase_epoch_ = UINT64_MAX;
+  uint64_t phase_switches_ = UINT64_MAX;
   int8_t focused_phase_ = 0;
 };
 
@@ -262,6 +262,10 @@ public:
   const DefaultInprocessScheduler &inprocess() const { return inprocess_; }
 
   bool reset_schedule_per_solve = true;
+  void set_planner(const tactix_planner *planner, tactix_solver *view = nullptr) {
+    planner_ = planner;
+    view_ = view;
+  }
   uint64_t solves = 0;
   uint32_t chrono_levels = DefaultStrategyConfig::CHRONOLOGICAL_LEVELS_DEFAULT;
   ReductionPolicy *reduction = nullptr;
@@ -313,7 +317,7 @@ private:
   uint64_t affine_refresh_ticks_ = 0, affine_refresh_work_ = 0;
   uint64_t affine_service_allowance_ = 0;
   AffineMatrixInputCursor affine_inputs_;
-  DefaultRootServiceSchedule affine_schedule_;
+  DefaultRootServiceSchedule affine_schedule_{};
   uint64_t affine_usefulness_calls_ = 0, affine_usefulness_yield_ = 0;
   uint64_t affine_usefulness_checks_ = 0;
   bool affine_usefulness_paused_ = false;
@@ -341,9 +345,9 @@ private:
                                uint64_t permille) const;
 
   DefaultGraphLabelingDiagnostics graph_labeling_diagnostics_;
-  DefaultRootServiceSchedule graph_labeling_schedule_;
+  DefaultRootServiceSchedule graph_labeling_schedule_{};
   GraphLabelingAuthenticationResult authenticate_graph_labeling(Kernel &);
-  GraphLabelingSliceResult service_graph_labeling(Kernel &);
+  GraphLabelingSliceResult service_graph_labeling(Kernel &, uint64_t ceiling = UINT64_MAX);
   GraphLabelingSliceResult run_graph_labeling(Kernel &);
   bool graph_labeling_due(const Kernel &);
   void schedule_graph_labeling(const Kernel &, const GraphLabelingSliceResult &);
@@ -383,6 +387,10 @@ private:
   // Signatures name the context, never EventTrace: a production binary
   // carries no symbol of the diagnostic (test_no_event_trace_symbols).
   void switch_search_mode(Kernel &, SearchContext &);
+  const tactix_planner *planner_ = nullptr;
+  tactix_solver *view_ = nullptr;
+  int review_plan(const Kernel &);
+  void resume_plan(Kernel &, SearchContext &);
   static void trace_analysis_deletions(SearchContext &, const Kernel &);
   SearchContext episode_; // what persists between search episodes
   bool episodes_started_ = false, search_settings_changed_ = false;
@@ -432,6 +440,7 @@ struct DefaultRuleSchedule {
 DefaultRuleSchedule default_rule_schedule(const DefaultStrategyConfig &, const char *rule);
 
 int default_solve(Kernel &, volatile sig_atomic_t *stop = nullptr);
-int default_solve(Kernel &, volatile sig_atomic_t *stop, strategy::RegionProgram *);
+int default_solve(Kernel &, volatile sig_atomic_t *stop, strategy::RegionProgram *,
+                  const tactix_planner * = nullptr, tactix_solver * = nullptr);
 
 } // namespace tactix

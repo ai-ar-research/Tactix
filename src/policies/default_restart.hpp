@@ -2,6 +2,7 @@
 
 #include "policies/default_strategy_config.hpp"
 #include "policies/heuristics.hpp"
+#include "tactix_plan.h"
 
 #include <cmath>
 
@@ -49,6 +50,7 @@ public:
     uint64_t counted = 0, interval = 0; // Luby index or geometric interval
   } restart;
 
+  uint8_t restart_order = TACTIX_RESTART_NATIVE;
   enum Policy : uint32_t { NATIVE, GLUE, LUBY, GEOMETRIC, FIXED, NONE };
   struct {
     uint64_t u = 1, v = 1, wait = DefaultStrategyConfig::RELUCTANT_PERIOD_DEFAULT;
@@ -57,8 +59,13 @@ public:
 
   void reset(const Kernel &k, const DefaultStrategyConfig::Restart &settings) {
     averages[0] = averages[1] = {};
+    restart_order = TACTIX_RESTART_NATIVE;
+    reset_clock(k, settings);
+  }
+
+  void reset_clock(const Kernel &k, const DefaultStrategyConfig::Restart &settings) {
     restart.counted = restart.interval = 0;
-    if (counted(settings)) schedule_counted(k, settings);
+    if (!restart_order && counted(settings)) schedule_counted(k, settings);
     else update_restart_limit(k, settings);
     reluctant = {};
     reluctant.wait = settings.reluctant_period;
@@ -66,7 +73,7 @@ public:
 
   void mode_entered(const Kernel &k, const DefaultStrategyConfig::Restart &settings) {
     averages[k.h->stable].saved_decisions = k.stats.decisions;
-    if (k.h->stable) {
+    if (!restart_order && k.h->stable) {
       reluctant = {};
       reluctant.wait = settings.reluctant_period;
     }
@@ -75,8 +82,10 @@ public:
   void restart_completed(const Kernel &k,
                          const DefaultStrategyConfig::Restart &settings) {
     reluctant.trigger = false;
-    if (counted(settings)) schedule_counted(k, settings);
-    else if (settings.policy == GLUE || !k.h->stable) update_restart_limit(k, settings);
+    if (!restart_order && counted(settings)) schedule_counted(k, settings);
+    else if (restart_order == TACTIX_RESTART_GLUE ||
+             (!restart_order && (settings.policy == GLUE || !k.h->stable)))
+      update_restart_limit(k, settings);
   }
 
   void observe_glue(const Kernel &k, const DefaultStrategyConfig::Restart &settings,
@@ -132,20 +141,20 @@ public:
 
   bool want_restart(const Kernel &k,
                     const DefaultStrategyConfig::Restart &settings) const {
-    if (settings.policy == NONE || k.stats.conflicts < restart.next_conflicts)
-      return false;
-    if (counted(settings))
-      return true;
-    if (settings.policy == NATIVE && k.h->stable)
-      return reluctant.trigger;
-    const ModeAverages &avg = averages[settings.policy == GLUE && k.h->stable];
+    if (k.stats.conflicts < restart.next_conflicts) return false;
+    if (!restart_order) {
+      if (settings.policy == NONE) return false;
+      if (counted(settings)) return true;
+      if (settings.policy == NATIVE && k.h->stable) return reluctant.trigger;
+    } else if (restart_order == TACTIX_RESTART_RELUCTANT) return reluctant.trigger;
+    const ModeAverages &avg = averages[k.h->stable];
     return settings.glue_margin * avg.slow_glue.value <=
            avg.fast_glue.value;
   }
 
   void update_restart_limit(const Kernel &k,
                             const DefaultStrategyConfig::Restart &settings) {
-    if (counted(settings)) return; // only a restart advances a counted schedule
+    if (!restart_order && counted(settings)) return; // only a restart advances a counted schedule
     uint64_t delta = settings.initial_interval;
     if (k.stats.restarts)
       delta += static_cast<uint64_t>(

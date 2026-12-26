@@ -79,6 +79,8 @@ add_library(tactix_lib OBJECT
   src/engine/subsolver_proof_export.cpp
   src/policies/heuristics.cpp
   src/policies/default_policy.cpp
+  src/policies/reasoning.cpp
+  src/policies/plan.cpp
   src/policies/strategy_settings.cpp
   src/policies/progress.cpp
   src/policies/structured_root_strategy.cpp
@@ -227,7 +229,7 @@ if(TACTIX_BUILD_SHARED_IPASIR)
 endif()
 install(TARGETS tactix RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(TARGETS tactix_archive ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
-install(FILES include/tactix.h include/tactix_search_demo.h include/tactix_scripted_default.h include/tactix_chvatal.h
+install(FILES include/tactix.h include/tactix_plan.h include/tactix_schedule.h include/tactix_search_demo.h include/tactix_scripted_default.h include/tactix_chvatal.h
   DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 include(CMakePackageConfigHelpers)
 configure_package_config_file(cmake/TactixConfig.cmake.in
@@ -264,7 +266,7 @@ if(TACTIX_BUILD_TESTS)
       ramsey_cli default_public_replay online_inprocess
       connected_occurrence pbp_deletion_identity_cli symmetry_clause_multiset
       event_trace_zero_overhead analysis_native_target automatic_proof
-      feedback_provenance c_default_correspondence_extended)
+      feedback_provenance c_default_correspondence_extended c_default_adaptive_extended)
   # Set labels in the directory that registered the tests for CMake 3.25–3.27.
   function(tactix_label_extended_tests)
     get_property(directory_tests DIRECTORY PROPERTY TESTS)

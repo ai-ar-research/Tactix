@@ -299,6 +299,10 @@ static void build_entries(strategy *t) {
         add_unlisted_entry(t, id, r.appended_enabled);
     }
   free(placed);
+  if (t->planner && t->entry_count) {
+    t->order = calloc((size_t)t->entry_count, sizeof *t->order);
+    if (!t->order) abort();
+  }
   /* The candidate order of a rule is its last occurrence's. */
   for (int i = 0; i < t->entry_count; ++i) t->candidate_orders[t->entries[i].rule] = t->entries[i].order;
 }
@@ -341,7 +345,10 @@ static int followup_admissible(strategy *t, const slot_entry *e, int congruence_
 }
 
 static int slot_entry_admissible(strategy *t, slot_entry *e, int phase_unsat) {
-  if (!e->enabled || phase_unsat) return 0;
+  if (!e->enabled || phase_unsat || (t->schedule.external &&
+      (!tactix_schedule_admit(&t->schedule, e->rule, *t->conflicts) ||
+       (!strcmp(e->name, "Factor") &&
+        !tactix_schedule_allows(&t->schedule, TACTIX_SCHED_FACTOR, *t->conflicts))))) return 0;
   /* FastEl's BVE runs before the first conflict, where BVE otherwise waits. */
   const int preprocessing = !*t->conflicts && !t->fastel_active;
   if ((preprocessing && !e->preprocess) || (e->max_applies && e->applies >= e->max_applies) ||
@@ -361,13 +368,9 @@ static uint64_t ledger_remaining(const strategy *t, const slot_entry *e, uint64_
  * floored at mineffort, Substitute unfloored). */
 static void set_entry_limit(strategy *t, slot_entry *e) {
   const settings *c = &t->set;
-  const uint64_t now = *t->search_ticks, anchor = t->clocks[e->group].anchor;
   const int substitute = !strcmp(e->name, "Substitute");
-  uint64_t reference = now >= anchor ? now - anchor : 0;
-  if (!*t->conflicts)
-    reference = c->inprocess.preprocess_initial_ticks;
-  else if (!substitute && reference < c->inprocess.minimum_effort_ticks)
-    reference = c->inprocess.minimum_effort_ticks;
+  const uint64_t reference = tactix_schedule_reference(ds_progress(t), t->clocks[e->group].anchor,
+      c->inprocess.preprocess_initial_ticks, substitute ? 0 : c->inprocess.minimum_effort_ticks);
   const uint64_t permille =
       t->fastel_active ? c->inprocess.initial_fast_elimination_bve_permille : e->permille;
   const uint64_t spent = meter(t, e);
@@ -377,7 +380,12 @@ static void set_entry_limit(strategy *t, slot_entry *e) {
     delta = scale_permille(reference, c->factor_fx_effort_floor);
     if (delta > UINT64_MAX - spent) delta = UINT64_MAX - spent;
   }
-  e->limit = spent + delta;
+  if (!e->doses && e->budget_aware && !strcmp(e->name, "Factor"))
+    delta = c->inprocess.factor_initial_ticks;
+  const tactix_schedule_arm arm = t->fastel_active ? TACTIX_SCHED_FAST_ELIMINATE :
+      e->group == PROBE ? TACTIX_SCHED_PROBE : TACTIX_SCHED_ELIMINATE;
+  e->limit = spent + tactix_schedule_rule(&t->schedule, arm, e->rule, e->name, delta,
+                                           *t->conflicts, e->exhausted);
   /* One forward-steps ceiling per elimination round, shared by C1 and C2. */
   if (e->shared_meter) {
     if (t->forward_pair_limit)
@@ -385,9 +393,6 @@ static void set_entry_limit(strategy *t, slot_entry *e) {
     else
       t->forward_pair_limit = e->limit;
   }
-  /* Kissat's factoriniticks dose belongs to the first factorization. */
-  if (!e->doses && e->budget_aware && !strcmp(e->name, "Factor"))
-    e->limit = meter(t, e) + c->inprocess.factor_initial_ticks;
 }
 
 /* Kissat's factordelay: Factor waits for its decade threshold of active
@@ -548,11 +553,21 @@ static int run_budgeted_batch(strategy *t, slot_entry *e, uint64_t limit, int fa
 }
 
 static int run_factor_dose(strategy *t, slot_entry *e, uint64_t limit) {
-  const int started = factor_dose_control(t, e->delay_count ? TACTIX_FACTOR_DOSE_BEGIN_DELAYED
-                                                           : TACTIX_FACTOR_DOSE_BEGIN);
-  if (started) --e->delay_count;
+  const tactix_schedule_sample factor = ds_sample(t, TACTIX_SCHED_FACTOR);
+  const tactix_schedule_sample before = ds_sample(t, TACTIX_SCHED_FX);
+  const int available = t->set.factor_fx && !e->delay_count &&
+                        (!tactix_schedule_observing(&t->schedule) || before.available);
+  const tactix_schedule_dose plan = tactix_schedule_factor(&t->schedule, ds_progress(t),
+                                                           limit - meter(t, e), available);
+  limit = meter(t, e) + plan.factor.grant;
+  const int scoped = t->set.factor_fx || plan.preview;
+  const int started = scoped && factor_dose_control(t,
+      (plan.fx.arm == TACTIX_SCHED_FX ? TACTIX_FACTOR_DOSE_BEGIN : TACTIX_FACTOR_DOSE_BEGIN_DELAYED) |
+      (plan.preview ? TACTIX_FACTOR_DOSE_PREVIEW : 0));
+  if (started && e->delay_count) --e->delay_count;
   int code = run_budgeted_batch(t, e, limit, 1);
-  while (code == OK && meter(t, e) < limit && factor_dose_control(t, TACTIX_FACTOR_DOSE_RESUME)) {
+  while (t->set.factor_fx && code == OK && meter(t, e) < limit &&
+         factor_dose_control(t, TACTIX_FACTOR_DOSE_RESUME)) {
     if (ds_propagate(t) == UNSAT) {
       code = UNSAT;
       break;
@@ -562,7 +577,11 @@ static int run_factor_dose(strategy *t, slot_entry *e, uint64_t limit) {
     if (next == UNSAT) code = UNSAT;
     if (next != OK || meter(t, e) <= spent) break;
   }
-  const int productivity = factor_dose_control(t, TACTIX_FACTOR_DOSE_FINISH);
+  const int productivity = scoped ? factor_dose_control(t, TACTIX_FACTOR_DOSE_FINISH) : 0;
+  if (*t->conflicts) {
+    tactix_schedule_complete(&t->schedule, plan.fx, before, ds_sample(t, TACTIX_SCHED_FX));
+    tactix_schedule_complete(&t->schedule, plan.factor, factor, ds_sample(t, TACTIX_SCHED_FACTOR));
+  }
   if (productivity) update_delay(e, productivity == TACTIX_FACTOR_DOSE_UNPRODUCTIVE);
   return code;
 }
@@ -585,7 +604,7 @@ static int batch_application(strategy *t, slot_entry *e, phase_context *ctx, uin
   int code;
   if (budgeted && !strcmp(e->name, "Vivify")) {
     code = run_vivify_dose(t, e, limit);
-  } else if (budgeted && factor_entry && c->factor_fx) {
+  } else if (budgeted && factor_entry) {
     code = run_factor_dose(t, e, limit);
   } else if (budgeted) {
     code = run_budgeted_batch(t, e, limit, factor_entry);
@@ -641,6 +660,7 @@ static int run_batch_entry(strategy *t, slot_entry *e, phase_context *ctx) {
     return 0;
   }
   if (tactix_rule_applicable(t->s, e->rule) != 1) return 0;
+  e->admitted = 1;
   if (!scoped_family(e->parameters.kind))
     return batch_application(t, e, ctx, limit, factor_entry, delayed);
   const tactix_online_parameters saved =
@@ -1129,8 +1149,9 @@ static int run_dosed_entry(strategy *t, slot_entry *e, phase_context *ctx) {
     ds_install(t, e->rule, &saved_bve);
     if (!ctx->phase_unsat && !fastel) t->bve_ran_this_phase = 1;
   }
-  if (fastel) return 0;
 finished:
+  e->admitted = 1;
+  if (fastel) return 0;
   if (bve && ctx->outer == 0) t->bve_rounds_run++;
   if (bve && !ctx->phase_unsat) {
     /* Kissat collects after every completed elimination round; the phase's
@@ -1144,18 +1165,35 @@ finished:
 /* One round over the phase's slots: 1 to stop the phase. */
 static int run_slots(strategy *t, phase_context *ctx) {
   int sweep_pending = 0;
-  for (int slot = 0; slot < t->entry_count && !t->unported; ++slot) {
-    slot_entry *e = &t->entries[slot];
+  for (int i = 0; i < t->entry_count && !t->unported; ++i) {
+    slot_entry *e = &t->entries[t->order ? t->order[i].index : (unsigned)i];
     if (e->group != ctx->group) continue;
     if (t->fastel_active && strcmp(e->name, "BVE")) continue;
     if (t->stop && *t->stop) break;
-    if (!followup_admissible(t, e, ctx->congruence_changed, ctx->sweep_changed)) continue;
-    if (!slot_entry_admissible(t, e, ctx->phase_unsat)) continue;
+    if (!followup_admissible(t, e, ctx->congruence_changed, ctx->sweep_changed) ||
+        !slot_entry_admissible(t, e, ctx->phase_unsat)) {
+      if (t->schedule.trace)
+        tactix_schedule_slot(&t->schedule, e->rule, e->name, *t->conflicts, 0, 0, 0, 0, 0, NULL);
+      continue;
+    }
+    e->admitted = 0;
     const int substitute = !strcmp(e->name, "Substitute");
     if (e->metered &&
         (substitute || ctx->group == PROBE || ctx->outer == 0 || e->shared_meter))
       set_entry_limit(t, e);
+    const uint64_t start = t->schedule.external && e->metered ? meter(t, e) : 0;
+    tactix_schedule_sample before;
+    if (t->schedule.external) before = ds_sample(t, TACTIX_SCHED_SEARCH);
     const int stop = e->dosed && e->instances ? run_dosed_entry(t, e, ctx) : run_batch_entry(t, e, ctx);
+    if (tactix_schedule_observing(&t->schedule)) {
+      int changed = 0;
+      if (t->schedule.external) {
+        const tactix_schedule_sample after = ds_sample(t, TACTIX_SCHED_SEARCH);
+        changed = before.edits != after.edits || before.roots != after.roots;
+      }
+      tactix_schedule_slot(&t->schedule, e->rule, e->name, *t->conflicts, start,
+                           e->metered ? meter(t, e) : 0, e->limit, e->admitted, changed, &e->exhausted);
+    }
     if (!strcmp(e->name, "Congruence")) ctx->congruence_changed = ctx->last_result == OK;
     if (!strcmp(e->name, "Sweep")) {
       ctx->sweep_changed = ctx->last_result == OK;
@@ -1191,34 +1229,21 @@ void ds_inprocess_build(strategy *t) {
 void ds_update_phase_limit(strategy *t, int group) {
   const settings *c = &t->set;
   const int split = (int)c->inprocess.split_clocks;
-  uint64_t n = split ? t->clocks[group].rounds : max_u64(t->clocks[PROBE].rounds, t->clocks[ELIMINATE].rounds);
-  if (!n) n = 1;
-  const double lg = log10((double)n + c->inprocess.logarithm_offset);
-  const double base = split && group == PROBE
-                          ? (double)c->inprocess.probe_interval * (double)n * lg
-                          : (double)c->inprocess.eliminate_interval * (double)n * lg * lg;
-  t->clocks[group].next_conflicts = *t->conflicts + ds_scale_inprocessing_delta(t, (uint64_t)base);
+  const uint64_t n = split ? t->clocks[group].rounds : max_u64(t->clocks[PROBE].rounds, t->clocks[ELIMINATE].rounds);
+  t->clocks[group].next_conflicts = *t->conflicts +
+      tactix_schedule_interval(ds_reasoning_curve(t), n, split && group == PROBE);
 }
 
 int ds_want_phase(strategy *t, int group) {
-  const uint64_t conflicts = *t->conflicts;
-  if (!t->inprocess_initialized || (t->set.inprocess.preprocess_only && conflicts) ||
-      (!conflicts && group == ELIMINATE) || t->last_reduce_conflicts == conflicts)
-    return 0;
-  slot_clock *clock = &t->clocks[group];
-  /* Kissat's Probe tests limit < conflicts, Eliminate limit <= conflicts; the
-   * round-zero Probe deadline is the preprocessing invitation. */
-  const int startup_probe = group == PROBE && !clock->rounds && conflicts == clock->next_conflicts;
-  const int before = group == PROBE ? conflicts <= clock->next_conflicts
-                                    : conflicts < clock->next_conflicts;
-  if (!startup_probe && before) return 0;
-  const int gated =
-      t->set.inprocess.watermarks && clock->rounds &&
-      (group == PROBE ? *t->reductions == clock->reductions_mark
-                      : *t->bve_marks <= clock->marks_mark &&
-                            stat(t, TACTIX_STAT_ROOT_FIXED) <= clock->fixed_mark &&
-                            observe(t, TACTIX_OBSERVE_SUBSUME_MATERIAL) <= clock->material_mark);
-  return !gated;
+  const int probe = group == PROBE;
+  tactix_schedule_clock *clock = &t->clocks[group];
+  if (!t->inprocess_initialized || (t->set.inprocess.preprocess_only && *t->conflicts)) return 0;
+  if (tactix_schedule_early_pass(&t->schedule, probe, *t->conflicts, t->last_reduce_conflicts)) return 1;
+  if (!tactix_schedule_due(clock, probe, *t->conflicts, t->last_reduce_conflicts)) return 0;
+  return !t->set.inprocess.watermarks || !clock->rounds ||
+         tactix_schedule_material(clock, probe, *t->reductions, *t->bve_marks,
+                                  stat(t, TACTIX_STAT_ROOT_FIXED),
+                                  observe(t, TACTIX_OBSERVE_SUBSUME_MATERIAL));
 }
 
 /* run_structured_root: the startup SR program, once, before the first
@@ -1237,8 +1262,12 @@ static int structured_stages(strategy *t, int list) {
     window = max_u64(c->inprocess.structured_root_progress_minimum_ticks,
                      saturated_product(scale, variables));
   }
-  uint64_t granted = hard;
-  if (window && (unlimited || hard > window)) granted = window;
+  const tactix_schedule_arm arm = TACTIX_SCHED_STRUCTURE;
+  if (tactix_schedule_select(&t->schedule, TACTIX_OFFER(arm), ds_progress(t)) != arm) return 0;
+  const uint64_t initial = window && window < hard ? window : hard;
+  const tactix_schedule_choice choice = tactix_schedule_budget(&t->schedule, arm, initial, *t->conflicts);
+  uint64_t granted = choice.grant;
+  if (window && granted < initial) window = granted;
   tactix_sr_discovery_begin(t->s, granted);
   int prior_progress = 0;
   const uint64_t amo_before = *t->meters.sr_unique_literal_amo_binaries;
@@ -1255,15 +1284,21 @@ static int structured_stages(strategy *t, int list) {
     int effective = 0;
     while (!tactix_stage_complete(t->s)) {
       tactix_stage_result advanced;
+      const int observing = tactix_schedule_observing(&t->schedule);
+      tactix_schedule_sample before = ds_sample(t, arm);
+      if (observing) before.work = observe(t, TACTIX_OBSERVE_SR_DISCOVERY_CONSUMED);
       tactix_stage_advance(t->s, window, hard, &advanced);
       effective += advanced.made_rule_progress;
+      if (observing) {
+        tactix_schedule_sample after = ds_sample(t, arm);
+        after.work = observe(t, TACTIX_OBSERVE_SR_DISCOVERY_CONSUMED);
+        tactix_schedule_complete(&t->schedule, choice, before, after);
+      }
       /* Progress (and a required discovery entry) earns the window again. */
-      uint64_t units = saturated_sum(advanced.discovery_progress_units, (uint64_t)advanced.made_rule_progress);
-      if (advanced.discovery_entry_required && units != UINT64_MAX) ++units;
-      if (window && units && !observe(t, TACTIX_OBSERVE_SR_DISCOVERY_OVERFLOW)) {
-        const uint64_t consumed = observe(t, TACTIX_OBSERVE_SR_DISCOVERY_CONSUMED);
-        uint64_t renewed = saturated_sum(max_u64(granted, consumed), saturated_product(units, window));
-        if (!unlimited && renewed > hard) renewed = hard;
+      if (window && !observe(t, TACTIX_OBSERVE_SR_DISCOVERY_OVERFLOW)) {
+        const uint64_t renewed = tactix_schedule_renew(&t->schedule, hard, window, granted,
+            observe(t, TACTIX_OBSERVE_SR_DISCOVERY_CONSUMED), advanced.discovery_progress_units,
+            advanced.made_rule_progress, advanced.discovery_entry_required);
         if (renewed > granted) {
           granted = renewed;
           tactix_sr_discovery_limit(t->s, renewed);
@@ -1402,9 +1437,21 @@ static uint64_t fastel_extension_candidates(strategy *t, const tactix_online_bve
   return eligible;
 }
 
+static int finish_phase(strategy *t, tactix_schedule_choice plan,
+                        tactix_schedule_sample before, int result) {
+  tactix_schedule_complete(&t->schedule, plan, before, ds_sample(t, plan.arm));
+  return result;
+}
+
 int ds_run_phase(strategy *t, int group) {
   const settings *c = &t->set;
-  slot_clock *clock = &t->clocks[group];
+  const tactix_schedule_arm arm = t->fastel_active ? TACTIX_SCHED_FAST_ELIMINATE :
+      group == PROBE ? TACTIX_SCHED_PROBE : TACTIX_SCHED_ELIMINATE;
+  const tactix_schedule_sample before_phase = ds_sample(t, arm);
+  const tactix_schedule_choice plan = tactix_schedule_budget(&t->schedule, arm, PERMILLE, *t->conflicts);
+  tactix_schedule_begin_phase(&t->schedule, arm, before_phase.search);
+  tactix_schedule_clock *clock = &t->clocks[group];
+  clock->blocked = 0;
   ++t->inprocess_epoch;
   clock->reductions_mark = *t->reductions;
   clock->marks_mark = *t->bve_marks;
@@ -1421,7 +1468,7 @@ int ds_run_phase(strategy *t, int group) {
               (group == PROBE ? TACTIX_ROOT_PREPARATION_PROBING
                               : TACTIX_ROOT_PREPARATION_CAPTURE_TARGET) |
                   TACTIX_ROOT_PREPARATION_CONSUME_ROOT_PREFIX) == UNSAT)
-    return UNSAT;
+    return finish_phase(t, plan, before_phase, UNSAT);
   support(t, TACTIX_SUPPORT_CONFLICT_ER_SCOPE, TACTIX_CONFLICT_ER_PHASE_BEGIN);
   const uint64_t kernel_bound = observe(t, TACTIX_OBSERVE_FACTOR_BOUND);
   const uint64_t factor_bound = kernel_bound > factor_snapshot ? kernel_bound : factor_snapshot;
@@ -1429,10 +1476,11 @@ int ds_run_phase(strategy *t, int group) {
           (group == ELIMINATE ? TACTIX_PHASE_ELIMINATE : 0) |
               (factor_bound << TACTIX_PHASE_FACTOR_BOUND_SHIFT));
   const int structured = group == PROBE ? ds_run_structured_root(t) : 0;
-  if (t->unported) {
+  if (t->unported || structured == SAT) {
+    /* Keep the constructed model. No occurrence session was opened. */
     support(t, TACTIX_SUPPORT_LEAVE_INPROCESS_PHASE, 0);
     support(t, TACTIX_SUPPORT_CONFLICT_ER_SCOPE, TACTIX_CONFLICT_ER_PHASE_DISCARD);
-    return 0;
+    return finish_phase(t, plan, before_phase, structured == SAT ? SAT : 0);
   }
   support(t, TACTIX_SUPPORT_OPEN_OCCURRENCE_SESSION, 0);
   phase_context ctx;
@@ -1444,6 +1492,14 @@ int ds_run_phase(strategy *t, int group) {
   const uint64_t rounds = t->fastel_active  ? c->inprocess.initial_fast_elimination_rounds
                           : *t->conflicts ? c->inprocess.phase_rounds
                                           : 1;
+  if (t->order) {
+    for (int i = 0; i < t->entry_count; ++i) {
+      const slot_entry *e = &t->entries[i];
+      const int movable = e->group == group && e->followup == TACTIX_FOLLOWUP_NONE;
+      t->order[i] = (tactix_slot_order){movable ? e->rule : -1, (unsigned)i};
+    }
+    tactix_schedule_order(&t->schedule, t->order, (unsigned)t->entry_count);
+  }
   for (; (uint64_t)ctx.outer < rounds && !ctx.phase_unsat && !(t->stop && *t->stop) && !t->unported;
        ctx.outer++) {
     /* SET_EFFORT_LIMIT(forward_steps) is per elimination round. */
@@ -1465,7 +1521,7 @@ int ds_run_phase(strategy *t, int group) {
     unsat = 1;
   if (t->unported) {
     support(t, TACTIX_SUPPORT_CONFLICT_ER_SCOPE, TACTIX_CONFLICT_ER_PHASE_DISCARD);
-    return 0;
+    return finish_phase(t, plan, before_phase, 0);
   }
   /* The BVE growth-bound ladder: a completed engaged pass climbs one rung and
    * reschedules every variable; the top rung arms the new-material marks. */
@@ -1487,16 +1543,15 @@ int ds_run_phase(strategy *t, int group) {
   if (!t->fastel_active && (group != PROBE || *t->conflicts)) clock->anchor = *t->search_ticks;
   if (unsat) {
     support(t, TACTIX_SUPPORT_CONFLICT_ER_SCOPE, TACTIX_CONFLICT_ER_PHASE_DISCARD);
-    return UNSAT;
+    return finish_phase(t, plan, before_phase, UNSAT);
   }
   if (!t->fastel_active) {
     clock->rounds++;
     ds_update_phase_limit(t, group);
   }
-  if (tactix_conflict_er_nominations(t->s, NULL, 0) > 0) {
-    const uint64_t before = t->clocks[ELIMINATE].rounds ? 0 : TACTIX_CONFLICT_ER_BEFORE_ELIMINATION;
-    support(t, TACTIX_SUPPORT_CONFLICT_ER_BATCH, TACTIX_CONFLICT_ER_CONSUME_NOMINATIONS | before);
-  }
+  finish_phase(t, plan, before_phase, OK);
+  if (tactix_conflict_er_nominations(t->s, NULL, 0) > 0)
+    ds_scheduled_er(t, 1);
   support(t, TACTIX_SUPPORT_CONFLICT_ER_SCOPE, TACTIX_CONFLICT_ER_PHASE_DISCARD);
   return OK;
 }

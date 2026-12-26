@@ -877,7 +877,7 @@ SubLit SubSolver::next_decision() {
 template <bool Interruptible>
 SubResult SubSolver::solve_impl(const std::vector<SubLit> &assumptions,
                                 uint64_t ticks_budget, SubTickMode tick_mode,
-                                const volatile sig_atomic_t *stop) {
+                                StopSignals stop) {
   search_started_ = true;
   // Kissat's `kitten_status` stops being SAT when another solve starts, so an
   // UNSAT-under-assumptions result disables model flipping even though `model_`
@@ -905,7 +905,7 @@ SubResult SubSolver::solve_impl(const std::vector<SubLit> &assumptions,
   };
   conflicts_ = 0;
   if constexpr (Interruptible)
-    if (stop && *stop)
+    if (stop.requested())
       return SubResult::Budget;
   if (inconsistent_) {
     if (!have_derivation_ && pending_refutation_ != NO_REF)
@@ -924,7 +924,7 @@ SubResult SubSolver::solve_impl(const std::vector<SubLit> &assumptions,
   uint32_t stop_poll = 0;
   for (;;) {
     if constexpr (Interruptible)
-      if (!(stop_poll++ & 255u) && stop && *stop)
+      if (!(stop_poll++ & 255u) && stop.requested())
         return SubResult::Budget;
     if (!propagate()) {
       const uint32_t current = static_cast<uint32_t>(frames_.size()) - 1;
@@ -1010,13 +1010,13 @@ SubResult SubSolver::solve(const std::vector<SubLit> &assumptions,
 
 SubResult SubSolver::solve_interruptible(
     const std::vector<SubLit> &assumptions, uint64_t ticks_budget,
-    SubTickMode tick_mode, const volatile sig_atomic_t *stop) {
+    SubTickMode tick_mode, StopSignals stop) {
   return solve_impl<true>(assumptions, ticks_budget, tick_mode, stop);
 }
 
 SubPropagationResult SubSolver::propagate_assumptions_only(
     const std::vector<SubLit> &assumptions, uint64_t ticks_budget,
-    const volatile sig_atomic_t *stop) {
+    StopSignals stop) {
   assert(search_mode_ == SubSearchMode::Fixed);
   model_valid_ = false;
   if (!solved_) {
@@ -1027,11 +1027,10 @@ SubPropagationResult SubSolver::propagate_assumptions_only(
     backtrack(0);
   conflict_ref_ = NO_REF;
   const uint64_t start = ticks_;
-  const auto interrupted = [&] { return stop && *stop; };
   const auto exhausted = [&] {
     return ticks_budget != UINT64_MAX && ticks_ - start >= ticks_budget;
   };
-  if (interrupted())
+  if (stop.requested())
     return SubPropagationResult::Interrupted;
   if (inconsistent_)
     return SubPropagationResult::Conflict;
@@ -1044,7 +1043,7 @@ SubPropagationResult SubSolver::propagate_assumptions_only(
     return SubPropagationResult::Budget;
 
   for (const SubLit assumption : assumptions) {
-    if (interrupted())
+    if (stop.requested())
       return SubPropagationResult::Interrupted;
     if (exhausted())
       return SubPropagationResult::Budget;
@@ -1111,13 +1110,13 @@ void SubSolver::append_oracle_clause(std::vector<SubLit> lits) {
 
 SubRupAdmission SubSolver::admit_rup(const std::vector<SubLit> &lits,
                                     uint64_t ticks_budget,
-                                    const volatile sig_atomic_t *stop,
+                                    StopSignals stop,
                                     SubStep *proof) {
   if (proof) *proof = {};
   if (search_mode_ != SubSearchMode::Fixed || search_started_ || frames_.empty())
     return SubRupAdmission::Unavailable;
   if (!ticks_budget) return SubRupAdmission::Budget;
-  if (stop && *stop) return SubRupAdmission::Interrupted;
+  if (stop.requested()) return SubRupAdmission::Interrupted;
   for (const SubLit l : lits)
     if (sub_var_of(l) >= nvars_) return SubRupAdmission::Invalid;
   if (next_id_ == UINT32_MAX || lits.size() > UINT32_MAX - 2u ||

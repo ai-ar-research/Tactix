@@ -200,6 +200,55 @@ An explicit CLI or session option overrides the environment. The last
 explicit value wins. See [session options](c-api.md#configure-the-built-in-strategy)
 and [extended resolution](extended-resolution.md).
 
+### Schedule optional reasoning
+
+`--schedule-policy=kissat` is the default. To let the controller adjust
+the timing and effort of optional work during a solve, use
+`--schedule-policy=adaptive`. Both policies use the same rule guards,
+proof routes and branching seed.
+
+```sh
+status=0
+TACTIX_SCHEDULE_TRACE=1 build/release/tactix --schedule-policy=adaptive \
+  "$cnf/random3sat-sat.cnf" > adaptive.out 2>schedule.log || status=$?
+test "$status" -eq 10
+python3 tools/fuzz/checkmodel "$cnf/random3sat-sat.cnf" adaptive.out
+head schedule.log
+```
+
+`--schedule-trace=1` also enables the diagnostic stream. Look for
+`[schedule]` on standard error. A `timeline` entry shows a selection,
+`decline` records a skipped opportunity, and `budget` or `rule-budget`
+compares the native allowance with the grant. On an ER budget,
+`smaller_row=1` bounds lookup work by the shorter row. On a Factor
+budget, `preview=1` permits a read-only estimate near the limit. The
+native `c factor-plan` line reports how many ticks estimates consumed
+and how much matching they avoided. A `result` gives the work actually
+done. A `feedback` record compares subsequent search with earlier
+intervals in the same mode. The log samples frequent affine steps,
+restarts and repeated policy declines. Use untraced runs for timing.
+
+A `plan` entry marks a review. It reports the next eligible tick,
+the pending action mask and the requested search configuration.
+The native CLI prints `c schedule` totals and a `c plans` summary
+when tracing or adapting. `reviews` includes entry. `proposals` counts
+new evidence for a budget change and `applied` counts reservations.
+`passed` counts actions that finished while their proposal was waiting.
+`max_lag` measures the longest wait to review in search ticks.
+`pending` counts proposals still waiting at exit. `c plan-declines`
+counts explicit deferrals separately from adaptive skips. A solve
+can finish with no opportunity to review a proposal.
+
+A change in a plan can leave execution unchanged. For example, a
+smaller Eliminate grant can leave both Strengthen and BVE at their
+native limits. To check what happened, match the phase's `budget`
+to the `rule-budget` entries and compare each returned meter with
+its limit. Check the `result` for actual work and the `timeline` for
+changes in the order or timing of actions. The `adjusted` count alone
+doesn't measure work saved.
+
+See [how to reuse the controller](strategies.md#schedule-optional-reasoning).
+
 ## Reproduce a solver run
 
 Record the Tactix revision and build, executable, input hash, arguments,

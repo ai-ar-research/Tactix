@@ -36,18 +36,39 @@ const uint64_t *ds_counter(tactix *s, const char *name) {
 
 /* Startup. */
 
-/* One Lucky opportunity behind its admission predicate: the terminal verdict
- * it proves (10 or 20, as `terminal` allows), else 0. */
-static int lucky(strategy *t, uint64_t instance, int terminal) {
-  if (tactix_instance_applicable(t->s, t->lucky, instance) != 1) return 0;
-  const int code = tactix_apply_instance(t->s, t->lucky, instance);
-  return code == terminal ? code : 0;
+static int startup_window(strategy *t, tactix_startup_window window) {
+  const settings *c = &t->set;
+  const tactix_startup_settings owners = {
+      c->enabled.ramsey_startup, c->enabled.startup_count,
+      c->startup_matching, c->startup_affine_quotient,
+      c->enabled.signed_cardinality_proof, c->enabled.exact_cover_model,
+      c->enabled.independent_set_model, c->enabled.stconn_proof,
+      c->enabled.balanced_signature_model, c->enabled.fermat_model,
+      c->enabled.cerny_model, c->enabled.lookup_circuit_model,
+      c->enabled.simon_model, c->enabled.parity_model, c->enabled.onehot_model};
+  uint32_t remaining = tactix_schedule_window(owners, window);
+  const tactix_startup_action *op;
+  while ((op = tactix_schedule_owner(&t->schedule, &remaining))) {
+    const unsigned id = op->instance;
+    if (tactix_instance_applicable(t->s, t->lucky, id) != 1 ||
+        !tactix_schedule_lucky(&t->schedule, id, *t->conflicts)) continue;
+    const tactix_schedule_sample before = ds_sample(t, TACTIX_SCHED_LUCKY);
+    const int code = tactix_apply_instance(t->s, t->lucky, id);
+    if (t->schedule.external)
+      tactix_schedule_record_lucky(&t->schedule, id, before, ds_sample(t, TACTIX_SCHED_LUCKY), code);
+    if ((code == SAT || code == UNSAT) && (!op->terminal || code == op->terminal)) return code;
+  }
+  return 0;
 }
 
 /* The whole-formula Lucky probes (early before preprocessing, late after). */
 static int lucky_cascade(strategy *t) {
-  if (tactix_rule_applicable(t->s, t->lucky) != 1) return 0;
+  if (tactix_rule_applicable(t->s, t->lucky) != 1 ||
+      !tactix_schedule_lucky(&t->schedule, TACTIX_PLAN_CASCADE, *t->conflicts)) return 0;
+  const tactix_schedule_sample before = ds_sample(t, TACTIX_SCHED_LUCKY);
   const int code = tactix_apply_instance(t->s, t->lucky, TACTIX_INSTANCE_CANONICAL);
+  if (t->schedule.external)
+    tactix_schedule_record_lucky(&t->schedule, TACTIX_PLAN_CASCADE, before, ds_sample(t, TACTIX_SCHED_LUCKY), code);
   return code == SAT || code == UNSAT ? code : 0;
 }
 
@@ -65,6 +86,32 @@ int ds_affine_operation(strategy *t, tactix_online_affine_matrix_initialize_para
   ds_install(t, matrix, basis);
   if (code == REFUSED) return ds_unported(t, "refused AffineMatrixInitialize");
   tactix_read_affine_matrix_result(t->s, out);
+  return OK;
+}
+
+static int execute_affine_root(strategy *t, const tactix_online_parameters *basis) {
+  /* An invalid derived profile poses no closure. */
+  if (tactix_install_parameters(t->s, ds_rule("AffineMatrixInitialize"), basis)) return OK;
+  tactix_online_affine_matrix_initialize_parameters profile;
+  memset(&profile, 0, sizeof profile);
+  profile.basis = basis->value.affine_consequence;
+  profile.admission = TACTIX_AFFINE_MATRIX_COMPLETE_SNAPSHOT;
+  profile.operation = TACTIX_AFFINE_MATRIX_INITIALIZE;
+  tactix_affine_matrix_result result;
+  if (ds_affine_operation(t, profile, basis, &result) || t->unported) return OK;
+  if (result.initialization_status != TACTIX_AFFINE_INITIALIZATION_APPLIED) return OK;
+  profile.operation = TACTIX_AFFINE_MATRIX_SEARCH_STEP; /* non-persistent: complete snapshot */
+  for (;;) {
+    ds_affine_operation(t, profile, basis, &result);
+    if (t->unported) return OK;
+    if (result.service_status != TACTIX_AFFINE_SERVICE_APPLIED) break;
+    if (result.service_result == TACTIX_RULE_RESULT_UNSAT) return UNSAT;
+    if (!result.bcp_pending) abort();
+    const int propagated = ds_propagate(t);
+    if (propagated != OK) return propagated;
+  }
+  /* No dormant matrix survives the startup schedule. */
+  support(t, TACTIX_SUPPORT_RELEASE_AFFINE_MATRIX, TACTIX_AFFINE_MATRIX_RELEASE_DETACHED);
   return OK;
 }
 
@@ -108,29 +155,15 @@ static int affine_root_closure(strategy *t) {
   b->maximum_external_extent = (uint32_t)(extent + additions);
   b->maximum_session_work = CLOSURE(maximum_session_work);
 #undef CLOSURE
-  /* An invalid derived profile poses no closure. */
-  if (tactix_install_parameters(t->s, ds_rule("AffineMatrixInitialize"), &basis)) return OK;
-  tactix_online_affine_matrix_initialize_parameters profile;
-  memset(&profile, 0, sizeof profile);
-  profile.basis = *b;
-  profile.admission = TACTIX_AFFINE_MATRIX_COMPLETE_SNAPSHOT;
-  profile.operation = TACTIX_AFFINE_MATRIX_INITIALIZE;
-  tactix_affine_matrix_result result;
-  if (ds_affine_operation(t, profile, &basis, &result) || t->unported) return OK;
-  if (result.initialization_status != TACTIX_AFFINE_INITIALIZATION_APPLIED) return OK;
-  profile.operation = TACTIX_AFFINE_MATRIX_SEARCH_STEP; /* non-persistent: complete snapshot */
-  for (;;) {
-    ds_affine_operation(t, profile, &basis, &result);
-    if (t->unported) return OK;
-    if (result.service_status != TACTIX_AFFINE_SERVICE_APPLIED) break;
-    if (result.service_result == TACTIX_RULE_RESULT_UNSAT) return UNSAT;
-    if (!result.bcp_pending) abort();
-    const int propagated = ds_propagate(t);
-    if (propagated != OK) return propagated;
-  }
-  /* No dormant matrix survives the startup schedule. */
-  support(t, TACTIX_SUPPORT_RELEASE_AFFINE_MATRIX, TACTIX_AFFINE_MATRIX_RELEASE_DETACHED);
-  return OK;
+  const tactix_schedule_arm arm = TACTIX_SCHED_AFFINE_ROOT;
+  if (tactix_schedule_select(&t->schedule, TACTIX_OFFER(arm), ds_progress(t)) != arm) return OK;
+  const tactix_schedule_choice choice = tactix_schedule_budget(&t->schedule, arm,
+      b->basis_maximum_work, *t->conflicts);
+  b->basis_maximum_work = choice.grant;
+  const tactix_schedule_sample before = ds_sample(t, arm);
+  const int result = execute_affine_root(t, &basis);
+  tactix_schedule_complete(&t->schedule, choice, before, ds_sample(t, arm));
+  return result;
 }
 
 /* reset_schedule: every clock from the current conflict and tick counts. */
@@ -165,7 +198,7 @@ static void reset_schedule(strategy *t) {
   t->randec_next = conflicts + c->branching.random_initial_interval;
   t->randec_sequences = 0;
   t->randec_rng = c->branching.random_seed;
-  t->focused_phase_epoch = UINT64_MAX;
+  t->phase_switches = UINT64_MAX;
   t->er_restart_reduction = *t->reductions;
   t->er_restart_epoch = UINT64_MAX;
   ds_inprocess_reset(t);
@@ -251,7 +284,7 @@ static int structured_root_before_lucky(strategy *t) {
     if (!observe(t, TACTIX_OBSERVE_PROPAGATION_FIXPOINT))
       return ds_unported(t, "unpropagated root after structured stages");
     const int bce = ds_rule("BCE");
-    if (tactix_rule_applicable(t->s, bce) == 1) {
+    if (tactix_rule_applicable(t->s, bce) == 1 && tactix_schedule_admit(&t->schedule, bce, *t->conflicts)) {
       support(t, TACTIX_SUPPORT_ENTER_CONTEXT, TACTIX_CONTEXT_INPROCESSING);
       const int code = tactix_apply(t->s, bce);
       support(t, TACTIX_SUPPORT_LEAVE_CONTEXT, 0);
@@ -270,59 +303,32 @@ static int startup(strategy *t) {
   support(t, TACTIX_SUPPORT_ENTER_CONTEXT, TACTIX_CONTEXT_STARTUP);
   t->contexts++;
   /* The original-input opportunities, then the certificate window closes. */
-  if (c->enabled.ramsey_startup && lucky(t, TACTIX_LUCKY_STARTUP_RAMSEY, UNSAT)) return UNSAT;
-  if (lucky(t, TACTIX_LUCKY_STARTUP_PARITY, UNSAT)) return UNSAT;
-  if (c->enabled.startup_count &&
-      tactix_instance_applicable(t->s, t->lucky, TACTIX_LUCKY_STARTUP_COUNT) == 1) {
-    if (c->startup_matching && lucky(t, TACTIX_LUCKY_STARTUP_MATCHING_COUNT, UNSAT))
-      return UNSAT;
-    if (c->startup_affine_quotient &&
-        tactix_instance_applicable(t->s, t->lucky, TACTIX_LUCKY_STARTUP_AFFINE_QUOTIENT) == 1) {
-      verdict = tactix_apply_instance(t->s, t->lucky, TACTIX_LUCKY_STARTUP_AFFINE_QUOTIENT);
-      if (verdict == SAT || verdict == UNSAT) return verdict;
-    }
-    if (lucky(t, TACTIX_LUCKY_STARTUP_COUNT, UNSAT)) return UNSAT;
-  }
+  if ((verdict = startup_window(t, TACTIX_ORIGINAL))) return verdict;
   support(t, TACTIX_SUPPORT_CLOSE_STARTUP_CERTIFICATE, 0);
   if (ds_propagate(t) != OK) return UNSAT;
   /* Graph labeling authenticates once at the initial root (Lucky 25). */
   if (c->enabled.graph_labeling_model && !stat(t, TACTIX_STAT_LEVEL) &&
-      tactix_instance_applicable(t->s, t->lucky, TACTIX_LUCKY_GRAPH_AUTHENTICATE) == 1) {
+      tactix_instance_applicable(t->s, t->lucky, TACTIX_LUCKY_GRAPH_AUTHENTICATE) == 1 &&
+      tactix_schedule_allows(&t->schedule, TACTIX_SCHED_GRAPH, *t->conflicts) &&
+      tactix_schedule_lucky(&t->schedule, TACTIX_LUCKY_GRAPH_AUTHENTICATE, *t->conflicts)) {
     (void)tactix_apply_instance(t->s, t->lucky, TACTIX_LUCKY_GRAPH_AUTHENTICATE);
     if (observe(t, TACTIX_OBSERVE_GRAPH_LABELING) & 4) return STOPPED;
   }
   verdict = affine_root_closure(t);
   if (verdict == UNSAT || verdict == CONFLICT) return UNSAT;
   if (t->unported) return 0;
-  /* Bounded theory-specific owners at the untouched imported root. */
-  if (c->enabled.signed_cardinality_proof && lucky(t, TACTIX_LUCKY_SIGNED_CARDINALITY_PROOF, UNSAT))
-    return UNSAT;
-  if (c->enabled.exact_cover_model && lucky(t, TACTIX_LUCKY_EXACT_COVER_MODEL, SAT)) return SAT;
-  if (c->enabled.independent_set_model && lucky(t, TACTIX_LUCKY_INDEPENDENT_SET_MODEL, SAT))
-    return SAT;
-  if (c->enabled.stconn_proof && lucky(t, TACTIX_LUCKY_STCONN_PROOF, UNSAT)) return UNSAT;
-  if (c->enabled.balanced_signature_model && lucky(t, TACTIX_LUCKY_BALANCED_SIGNATURE_MODEL, SAT))
-    return SAT;
-  if (c->enabled.fermat_model && lucky(t, TACTIX_LUCKY_FERMAT_MODEL, SAT)) return SAT;
-  if (c->enabled.cerny_model && lucky(t, TACTIX_LUCKY_CERNY_MODEL, SAT)) return SAT;
-  if (c->enabled.lookup_circuit_model && lucky(t, TACTIX_LUCKY_LOOKUP_CIRCUIT_MODEL, SAT)) return SAT;
-  if (c->enabled.simon_model && lucky(t, TACTIX_LUCKY_SIMON_MODEL, SAT)) return SAT;
-  if (lucky(t, TACTIX_LUCKY_PARITY_PROOF, UNSAT)) return UNSAT;
-  if (c->enabled.parity_model && lucky(t, TACTIX_LUCKY_PARITY_MODEL, SAT)) return SAT;
-  /* The exact-one proof reads the parser's binary order: before any
-   * structured-root rule adds helpers. */
-  if (lucky(t, TACTIX_LUCKY_EXACT_ONE_PROOF, UNSAT)) return UNSAT;
+  if ((verdict = startup_window(t, TACTIX_IMPORTED))) return verdict;
   /* Symmetry detection may depend on adjacency order: the structured program
    * runs on the imported root before speculative Lucky propagation. */
   if (!t->cc_deferred && c->inprocess.structured_root_before_lucky &&
       c->inprocess.structured_stages[0] && (verdict = structured_root_before_lucky(t)))
     return verdict;
   if (t->unported) return 0;
-  if (c->enabled.onehot_model && lucky(t, TACTIX_LUCKY_DIRECT_CSP_MODEL, SAT)) return SAT;
+  if ((verdict = startup_window(t, TACTIX_DIRECT_CSP))) return verdict;
   if (observe(t, TACTIX_OBSERVE_INPUT_BINARY_ORDER))
     support(t, TACTIX_SUPPORT_RELEASE_INPUT_ORDER, 0);
   if ((verdict = lucky_cascade(t))) return verdict;
-  if (c->enabled.onehot_model && lucky(t, TACTIX_LUCKY_ONEHOT_MODEL, SAT)) return SAT;
+  if ((verdict = startup_window(t, TACTIX_ONEHOT))) return verdict;
   /* A deferred startup (tactix_defer_startup_state) crosses its first consumer
    * here: state neither root propagation nor early Lucky reads materializes,
    * and the branching heuristic attaches in the retained activation order. */
@@ -339,9 +345,13 @@ static int startup(strategy *t) {
   } while (collected == 2);
   /* Kissat's initial compaction of root-fixed variables, for randec. */
   support(t, TACTIX_SUPPORT_COMPACT_RANDOM_ORDER, 0);
-  if (!t->cc_deferred && ds_want_phase(t, PROBE) && (verdict = ds_run_phase(t, PROBE))) return verdict;
+  if (!t->cc_deferred && ds_want_phase(t, PROBE) &&
+      tactix_schedule_select(&t->schedule, TACTIX_OFFER(TACTIX_SCHED_PROBE), ds_progress(t)) ==
+          TACTIX_SCHED_PROBE &&
+      (verdict = ds_run_phase(t, PROBE))) return verdict;
   if (t->unported) return 0;
   if (!t->cc_deferred && c->inprocess.initial_fast_elimination &&
+      tactix_schedule_allows(&t->schedule, TACTIX_SCHED_FAST_ELIMINATE, *t->conflicts) &&
       (verdict = ds_run_initial_fast_elimination(t)))
     return verdict;
   if (t->unported) return 0;
@@ -356,6 +366,10 @@ static int startup(strategy *t) {
   close_retention(t, 1);
   support(t, TACTIX_SUPPORT_LEAVE_CONTEXT, 0);
   t->contexts--;
+  if (t->schedule.plan.program) {
+    verdict = tactix_schedule_execute(t->s, &t->schedule, t->planner);
+    if (verdict) return verdict < 0 ? STOPPED : verdict;
+  }
   /* Preprocessing consumed the root-unit prefix (Kissat clears it). */
   support(t, TACTIX_SUPPORT_CONSUME_ROOT_PREFIX, 0);
   /* Kissat classifies after startup simplification and again entering
@@ -371,6 +385,11 @@ static int startup(strategy *t) {
 }
 
 int tactix_default_solve(tactix *s, volatile sig_atomic_t *stop) {
+  return tactix_default_solve_planned(s, stop, NULL);
+}
+
+int tactix_default_solve_planned(tactix *s, volatile sig_atomic_t *stop, const tactix_planner *planner) {
+  if (!s || (planner && !planner->choose)) return 0;
   strategy *t = calloc(1, sizeof *t);
   if (!t) return 0;
   t->s = s;
@@ -378,6 +397,13 @@ int tactix_default_solve(tactix *s, volatile sig_atomic_t *stop) {
   tactix_set_guidance_publication(s, TACTIX_GUIDANCE_NATIVE);
   tactix_set_interrupt(s, stop);
   ds_read_settings(s, &t->set);
+  t->planner = planner;
+  t->schedule.minimum = t->set.inprocess.minimum_effort_ticks;
+  t->schedule.startup = 1;
+  t->schedule.adaptive = t->set.adaptive_schedule;
+  t->schedule.trace = t->set.schedule_trace;
+  t->er_definitions = ds_counter(s, "conflict_er_definitions");
+  t->switches = ds_counter(s, "switched");
   t->propagate = ds_rule("Propagate");
   t->conflict_analysis = ds_rule("ConflictAnalysis");
   t->restart_rule = ds_rule("Restart");
@@ -446,10 +472,19 @@ int tactix_default_solve(tactix *s, volatile sig_atomic_t *stop) {
     ds_pose_vivify_tiers(t);
     reset_schedule(t);
     ds_inprocess_build(t);
-    verdict = startup(t);
+    if ((planner || t->schedule.adaptive) && ds_review_plan(t) != 1) verdict = STOPPED;
+    if (!tactix_schedule_allows(&t->schedule, TACTIX_SCHED_WALK, *t->conflicts)) t->cc_deferred = 0;
+    if (!verdict) verdict = startup(t);
     if (!verdict && !t->unported) verdict = ds_search(t);
     ds_end_search_interval(t);
     if (verdict == STOPPED) verdict = 0;
+  }
+  if (tactix_schedule_observing(&t->schedule)) tactix_schedule_settle(&t->schedule, ds_progress(t));
+  if (planner && t->schedule.external) {
+    tactix_observation o = tactix_schedule_observe(t->s);
+    o.history = &t->schedule;
+    o.verdict = t->unported ? 0 : verdict;
+    planner->choose(planner->state, &o, NULL);
   }
   close_retention(t, verdict != 0);
   while (t->contexts-- > 0) support(t, TACTIX_SUPPORT_LEAVE_CONTEXT, 0);
@@ -457,6 +492,7 @@ int tactix_default_solve(tactix *s, volatile sig_atomic_t *stop) {
   last_unported = t->unported;
   if (t->unported) verdict = 0;
   free(t->entries);
+  free(t->order);
   free(t->candidate_orders);
   free(t->ownership.factor_ranges);
   free(t);

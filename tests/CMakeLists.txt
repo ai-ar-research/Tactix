@@ -453,9 +453,12 @@ target_compile_definitions(test_c_default_correspondence PRIVATE
                            TACTIX_EXAMPLE_CNF_DIR="${PROJECT_BINARY_DIR}/examples/cnf/")
 add_dependencies(test_c_default_correspondence example_cnfs)
 add_test(NAME c_default_correspondence COMMAND test_c_default_correspondence)
+tactix_proof_fixture_test(planned_solve_proof c_default_correspondence_proof)
 # The generated, profile and structured fixture families (extended).
 add_test(NAME c_default_correspondence_extended
          COMMAND test_c_default_correspondence --extended)
+add_test(NAME c_default_adaptive COMMAND test_c_default_correspondence --adaptive)
+add_test(NAME c_default_adaptive_extended COMMAND test_c_default_correspondence --extended --adaptive)
 
 # Qualification random strategy: an external client compiled only against the
 # installed C header. It drives one public action at a time and never includes

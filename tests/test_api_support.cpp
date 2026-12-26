@@ -9,6 +9,7 @@
 // producer.
 #include "unit_test.hpp"
 #include "tactix_c_api.hpp"
+#include "tactix_schedule.h"
 
 #include "api/api_internal.hpp"
 #include "policies/default_policy.hpp"
@@ -173,9 +174,7 @@ TEST(test_twins) {
     }
     const int8_t forced = branching.forced_phase(n);
     assert(round != 1 || forced > 0);
-    const uint64_t phase = forced > 0 ? TACTIX_WARMUP_PHASE_POSITIVE
-                           : forced < 0 ? TACTIX_WARMUP_PHASE_NEGATIVE
-                                        : TACTIX_WARMUP_PHASE_HEURISTIC;
+    const unsigned phase = tactix_schedule_warmup(TACTIX_PHASE_NATIVE, -1, forced);
     const auto saved = p.h->saved;
     assert(tactix_support(pub, TACTIX_SUPPORT_WARMUP, phase) == 0);
     (void)execution::execute_action(n, execution::WarmupRequest{},
@@ -247,6 +246,60 @@ TEST(test_contexts) {
   tactix_release(s);
 }
 
+// A forced sign of zero cannot distinguish saved, target and native
+// guidance. Give the first decision opposing phases in both modes.
+TEST(test_planned_warmup) {
+  struct Case {
+    unsigned order;
+    int rotation, target, expected;
+  };
+  const Case cases[] = {
+      {TACTIX_PHASE_SAVED, 0, 1, -1},    {TACTIX_PHASE_TARGET, 0, 1, 1},
+      {TACTIX_PHASE_TARGET, 0, 0, -1},   {TACTIX_PHASE_POSITIVE, 0, 1, 1},
+      {TACTIX_PHASE_NEGATIVE, 0, 1, -1}, {TACTIX_PHASE_ROTATE, 0, 1, -1},
+      {TACTIX_PHASE_ROTATE, 1, 1, 1},    {TACTIX_PHASE_ROTATE, -1, 1, -1}};
+  for (bool stable : {false, true})
+    for (const auto &[order, rotation, target, expected] : cases) {
+      auto *pub = load(), *nat = load();
+      Kernel &p = kernel(pub), &n = kernel(nat);
+      if (stable) {
+        const int mode = tactix_rule_id("SwitchMode");
+        assert(tactix_apply(pub, mode) == 0 && tactix_apply(nat, mode) == 0);
+      }
+      assert(p.h->stable == stable && n.h->stable == stable);
+      const Var v = heuristics_next_active_decision_var(p);
+      assert(v == heuristics_next_active_decision_var(n));
+      p.h->target[v] = n.h->target[v] = target;
+      p.h->saved[v] = n.h->saved[v] = -1;
+      // A forced focused sign must not override an explicit profile.
+      DefaultStrategyConfig config;
+      DefaultBranching branching(&config.branching);
+      p.stats.switched = n.stats.switched = 2;
+      branching.phase_order = order;
+      branching.rotation = rotation;
+      const int forced = branching.forced_phase(n);
+      assert(stable ? !forced : forced > 0);
+      const unsigned phase = tactix_schedule_warmup(order, rotation, forced);
+      if (order == TACTIX_PHASE_SAVED || (order == TACTIX_PHASE_ROTATE && !rotation))
+        assert(phase == TACTIX_WARMUP_PHASE_SAVED);
+      if (order == TACTIX_PHASE_TARGET) assert(phase == TACTIX_WARMUP_PHASE_TARGET);
+      assert(tactix_support(pub, TACTIX_SUPPORT_WARMUP, phase) == 0);
+      (void)execution::execute_action(n, execution::WarmupRequest{},
+          [&] { return branching.pick(n); }, [](Lit) {}, [](size_t) {});
+      same(p, n);
+      assert(p.h->saved[v] == expected);
+      assert(p.stats.ticks == n.stats.ticks && p.stats.warmups == n.stats.warmups);
+      assert(p.stats.warming_decisions == n.stats.warming_decisions);
+      assert(p.stats.warming_propagations == n.stats.warming_propagations);
+      assert(p.stats.warming_conflicts == n.stats.warming_conflicts);
+      tactix_release(pub);
+      tactix_release(nat);
+    }
+  assert(tactix_schedule_warmup(TACTIX_PHASE_NATIVE, 1, 0) == TACTIX_WARMUP_PHASE_HEURISTIC);
+  assert(tactix_schedule_warmup(TACTIX_PHASE_NATIVE, 1, -1) == TACTIX_WARMUP_PHASE_NEGATIVE);
+  assert(tactix_schedule_warmup(TACTIX_PHASE_NATIVE, -1, 1) == TACTIX_WARMUP_PHASE_POSITIVE);
+}
+
 TEST(test_rejections) {
   tactix_c_handle *s = load();
   Kernel &k = kernel(s);
@@ -258,7 +311,9 @@ TEST(test_rejections) {
   assert(tactix_support(s, TACTIX_SUPPORT_ROOT_PREPARATION, 8) == -1);
   assert(tactix_support(s, TACTIX_SUPPORT_COMPACT_VARIABLES, 4) == -1);
   assert(tactix_support(s, TACTIX_SUPPORT_COLLECT_GARBAGE, 4) == -1);
-  assert(tactix_support(s, TACTIX_SUPPORT_WARMUP, 3) == -1);
+  assert(tactix_support(s, TACTIX_SUPPORT_WARMUP, TACTIX_WARMUP_PHASE_TARGET + 1) == -1);
+  assert(tactix_support(s, TACTIX_SUPPORT_WARMUP,
+                        tactix_schedule_warmup(TACTIX_PHASE_ROTATE + 1, 0, 0)) == -1);
   for (int support : {TACTIX_SUPPORT_CLOSE_STARTUP_CERTIFICATE, TACTIX_SUPPORT_SPARSE_COLLECT,
                       TACTIX_SUPPORT_COMPACT_RANDOM_ORDER, TACTIX_SUPPORT_REDUCTION_PREPARATION,
                       TACTIX_SUPPORT_FLUSH_RETIRED_REDUNDANT, TACTIX_SUPPORT_RESEED_GUIDANCE,

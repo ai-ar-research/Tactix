@@ -7,6 +7,7 @@
 #define TACTIX_DEFAULT_STRATEGY_H_INCLUDED
 
 #include "tactix_default.h"
+#include "tactix_schedule.h"
 
 #include <stdint.h>
 
@@ -110,6 +111,7 @@ typedef struct {
   } inprocess;
   uint64_t startup_matching, startup_affine_quotient;
   uint64_t factor_fx, factor_fx_effort_floor;
+  int adaptive_schedule, schedule_trace;
 } settings;
 #undef DS_U64
 #undef DS_REAL
@@ -127,10 +129,7 @@ typedef struct {
 } mode_averages;
 
 /* DefaultRootServiceSchedule: Kissat's root-service occurrences and delay. */
-typedef struct {
-  uint64_t occurrences, next_conflicts, last_ticks;
-  uint32_t delay_current, delay_count;
-} root_service_schedule;
+typedef tactix_schedule_service root_service_schedule;
 
 /* StructuredFastelOwnership: the external variables the structured-root
  * program and its coupled startup Factor introduced, which FastEl leaves to
@@ -142,19 +141,14 @@ typedef struct {
   size_t factor_range_count, factor_range_capacity;
 } fastel_ownership;
 
-/* SlotClock (default_inprocess.hpp). */
-typedef struct {
-  uint64_t next_conflicts, rounds, reductions_mark, marks_mark, fixed_mark;
-  uint64_t material_mark, anchor;
-} slot_clock;
-
 enum { PROBE, ELIMINATE };
 
 /* DefaultInprocessScheduler::SlotEntry: one occurrence of the program. */
 typedef struct {
   uint64_t limit, cursor;
+  unsigned exhausted;
   int rule, group, enabled, preprocess, defer_preprocess, dosed, budget_aware;
-  int instances, cursor_enabled, followup, order, tick_stat;
+  int instances, cursor_enabled, followup, order, tick_stat, admitted;
   int metered, shared_meter, delayed, delay_delta; /* tactix_strategy_read_rule */
   uint32_t permille, delay_permille, max_applies, applies, doses, delay_count, delay_current;
   const char *name;
@@ -172,7 +166,7 @@ typedef struct strategy {
   int conflict_analysis;
   /* live counters */
   const uint64_t *conflicts, *decisions, *search_ticks, *restarts, *reductions;
-  const uint64_t *learned, *learned_glue_sum, *backjumps;
+  const uint64_t *learned, *learned_glue_sum, *backjumps, *er_definitions, *switches;
   const uint64_t *reason_bump_rounds, *reason_bump_aborted, *bve_marks;
   int used_glue;
   int stable;
@@ -193,7 +187,7 @@ typedef struct strategy {
   } rephase, reorder;
   /* DefaultBranching */
   uint64_t randec_remaining, randec_next, randec_sequences, randec_rng;
-  uint64_t focused_phase_epoch;
+  uint64_t phase_switches;
   int focused_phase;
   /* ReasonBumpDelay */
   struct {
@@ -214,10 +208,14 @@ typedef struct strategy {
   uint32_t cc_applications;
   uint64_t cc_release_conflicts, cc_next_conflicts, cc_permille;
   /* DefaultInprocessScheduler */
-  slot_clock clocks[2];
+  tactix_schedule_clock clocks[2];
+  tactix_schedule schedule;
+  const tactix_planner *planner;
+  int rotation;
   int inprocess_initialized, search_limits_initialized, structured_consumed;
   uint64_t last_reduce_conflicts, bve_level;
   slot_entry *entries;
+  tactix_slot_order *order;
   int entry_count;
   int *candidate_orders;       /* per rule id: the last occurrence's order */
   uint32_t bve_level_index, bve_rounds_run;
@@ -295,6 +293,17 @@ static inline int setting_mode(uint64_t enabled) {
   return enabled ? TACTIX_ONLINE_SETTING_ENABLE : TACTIX_ONLINE_SETTING_DISABLE;
 }
 
+static inline tactix_schedule_progress ds_progress(const strategy *t) {
+  const tactix_schedule_progress p = {*t->conflicts, *t->search_ticks, *t->switches, t->stable,
+      tactix_schedule_observing(&t->schedule) ? (uint32_t)tactix_stat(t->s, TACTIX_STAT_LEVEL) : 0};
+  return p;
+}
+
+static inline tactix_schedule_sample ds_sample(strategy *t, tactix_schedule_arm arm) {
+  const tactix_schedule_sample empty = {0};
+  return tactix_schedule_observing(&t->schedule) ? tactix_schedule_read(t->s, arm) : empty;
+}
+
 /* default_strategy.c */
 int ds_unported(strategy *, const char *what);
 int ds_rule(const char *name);
@@ -306,7 +315,8 @@ uint64_t ds_integer_setting(tactix *, const char *key);
 double ds_real_setting(tactix *, const char *key);
 void ds_read_settings(tactix *, settings *);
 /* search.c */
-uint64_t ds_scale_inprocessing_delta(strategy *, uint64_t delta);
+int ds_review_plan(strategy *);
+tactix_schedule_curve ds_reasoning_curve(strategy *);
 tactix_online_parameters ds_read_profile(strategy *, int rule_id, int kind, int source);
 void ds_install(strategy *, int rule_id, const tactix_online_parameters *profile);
 void ds_install_configured(strategy *, const char *rule_name, int kind);
@@ -319,6 +329,7 @@ void ds_reset_reluctant(strategy *);
 void ds_update_restart_limit(strategy *);
 void ds_end_search_interval(strategy *);
 int ds_search(strategy *);
+int ds_scheduled_er(strategy *, int consume);
 /* inprocess.c */
 void ds_inprocess_reset(strategy *);
 void ds_inprocess_build(strategy *);
@@ -333,6 +344,7 @@ int ds_run_graph_labeling(strategy *);
 void ds_reset_affine_search(strategy *);
 int ds_start_affine_search(strategy *);
 int ds_affine_search_step(strategy *);
+int ds_discharge_affine_reason(strategy *);
 int ds_affine_restart_service(strategy *);
 
 #endif

@@ -127,6 +127,193 @@ For example, try `x1 = true` in `(¬x1 ∨ x2) ∧ (¬x1 ∨ ¬x2)`. Propagation
 would have to make `x2` both true and false. Conflict analysis learns
 `¬x1` and returns to the root. Search can continue with `x1 = false`.
 
+## Schedule optional reasoning
+
+The built-in strategy and the [standalone C example](../examples/default_strategy/)
+use the same controller in [tactix_schedule.h](../include/tactix_schedule.h).
+Select a [policy on the CLI](cli.md#schedule-optional-reasoning) or use
+the [session settings](c-api.md#configure-the-built-in-strategy).
+
+The executor owns legal actions, propagation, interruption and certificates.
+It offers Rephase, Probe and Eliminate when their clocks and material
+guards allow them. Walk can also run before an early search or as part of
+Rephase. Root discovery, retained algebraic and graph work, factoring
+(including FX) and conflict-clause extended resolution have their own
+legal boundaries. The controller can give time back to CDCL. With deferred
+algebraic reasons, both strategies allow decisions and propagation while
+an explanation is pending. They require it before conflict analysis or
+model acceptance. On a stop, they attempt to deliver it. If the stop
+also interrupts delivery, they return UNKNOWN and leave the explanation
+with the session. Clear the interrupt before retrying the required
+`TACTIX_AFFINE_MATRIX_MATERIALIZE_REASONS` operation.
+
+### Drive the strategy with a persistent plan
+
+Pass a [planner](../include/tactix_plan.h) to the built-in
+`tactix_solve_planned` or the example's `tactix_default_solve_planned`.
+The same callback works in both. This C policy waits for a natural
+full restart, then uses saved phases and caps Walk at half its usual
+allowance if Walk has already spent work without publishing a result.
+Use it to test a handoff. Keeping saved phases for the rest of a solve
+can disable useful guidance and lead to timeouts. An empty plan keeps
+the native phase policy.
+
+```c
+#include "tactix.h"
+#include "tactix_schedule.h"
+#include <stddef.h>
+
+static int choose(void *state, const tactix_observation *o, tactix_plan *next) {
+    (void)state;
+    if (!next) return 1;  /* Final observation. */
+    const tactix_schedule *s = o->history;
+    if (s->full_restarts) {
+        next->search.phase = TACTIX_PHASE_SAVED;
+        const tactix_schedule_account *walk = &s->accounts[TACTIX_SCHED_WALK];
+        next->arm[TACTIX_SCHED_WALK].effort =
+            walk->work && !walk->publications ? 500 : 0;
+    }
+    return 1;
+}
+
+int solve_with_plan(tactix *solver) {
+    const tactix_planner planner = {NULL, choose, NULL, 0};
+    return tactix_solve_planned(solver, &planner);
+}
+```
+
+The strategy asks once at entry. It can ask again at a propagated
+full restart after new conflicts and enough search ticks. Set
+`review_ticks` to change the minimum interval. Zero inherits the
+strategy's work reference. Partial restarts preserve the trail prefix
+and never call the planner. Unchanged settings keep their clocks and
+history. On resuming search, `search.branch` chooses native switching,
+VMTF or EVSIDS. Restart and phase guidance can change independently.
+A new choice does not force a restart or discard retained theory state.
+
+The phase choice also applies to the temporary assignment before Walk.
+Saved guidance ignores a target even in stable mode. Target guidance
+consults it even in focused mode, falling back to the saved phase.
+A zero in a phase rotation uses the saved phase. A client driving
+warmup directly can use `tactix_schedule_warmup` to select the
+`TACTIX_SUPPORT_WARMUP` argument for the installed profile.
+
+The callback gets a copy of the current plan. Return nonzero to accept
+it. A zero-initialized plan inherits the configured solver. Read
+`applicable` and `lucky` as snapshots of current guards. At entry
+`native_due.eliminate` is `UINT64_MAX` until preprocessing establishes
+the first search deadline. Check for this sentinel before arithmetic.
+The executor checks legality and current resources again on use.
+
+* Set an arm's `after_conflicts` to defer it. Use `request` for a
+  one-shot early Probe, Eliminate or Rephase invitation. A legal
+  startup Probe can consume the request. Mandatory propagation
+  and the reduction boundary still apply.
+* Higher `priority` wins among simultaneous offers. A positive
+  search priority defers lower-ranked arms. Ranking Walk above
+  Rephase requests Walk in the next eligible Rephase slot.
+* Set `effort` to -1 to defer, 0 to inherit or 1 through 1,000
+  for a cap in parts per thousand of the native allowance.
+  Indivisible actions run whole or wait.
+* To control a configured inprocessing rule, look up its ID before
+  solving. Start at zero and stop before `tactix_rule_count()`.
+  Compare `tactix_rule_name(id)` with the desired name. Only use
+  `next->rule[id]` for a match with `id < TACTIX_PLAN_RULES`.
+  Repeated occurrences share this directive. Priorities reorder
+  independent steps only. Follow-ups, paired meters and the BVE
+  growth schedule keep their dependencies.
+* Use `omit_lucky` and `lucky_priority` within the original and
+  imported startup windows. Bit `TACTIX_PLAN_CASCADE` is the
+  optional Lucky cascade. An explicit program can still request
+  a legal constructor.
+* For specialized actions, supply a menu of `tactix_root_work`.
+  Each entry names a configured online executor with root steps
+  or an exact extension definition. `program` selects a one-based
+  entry and `advances` bounds calls per eligible root. Zero pauses
+  work. A partial program retains its cursor and step budgets.
+  An exhausted, stale or stalled request needs a fresh selection.
+  Each new definition requires its own request. Inspect `history->last`
+  for the step, work unit, outcome and any new extension variable.
+
+Keep the planner, menu and executors alive through the call. Never
+reenter the solver from the callback. Copy observations and the
+history they reference before returning if you need them later.
+On the final notification the output pointer is null and
+`o->verdict` gives the result. A rejected or malformed plan
+returns UNKNOWN. No training or inference runs inside propagation
+or a branching decision.
+
+### Use the scheduling operations directly
+
+Zero-initialize one `tactix_schedule` per solver. Set `adaptive` to
+1 for feedback and set `minimum` in search ticks. Mark startup with
+`startup = 1`. Use `tactix_schedule_review` at entry when planning
+and `tactix_schedule_start_search` at the end of preprocessing.
+
+1. Read progress with `tactix_schedule_read`. Pass the observation's
+   `search` field and a bit mask of legal `TACTIX_OFFER` values to
+   `tactix_schedule_select`. Resume search on `TACTIX_SCHED_SEARCH`.
+2. At execution, use `tactix_schedule_budget` to turn the native effort
+   into a grant in the action's own units. Use `tactix_schedule_factor`
+   for the shared Factor and FX ceiling and `tactix_schedule_er` for
+   a conflict-clause batch. Renew a structural discovery window with
+   `tactix_schedule_renew` on progress. Keep atomic operations intact,
+   including any required propagation.
+3. For a completed repeatable action, give `tactix_schedule_complete`
+   the choice and the before and after samples. Keep interrupted work
+   with its owner. Call `tactix_schedule_settle` at search boundaries.
+   For a pass with nested actions, open it with
+   `tactix_schedule_begin_phase` and complete it on every exit.
+   This charges nested work once against the search interval.
+4. Record the retained prefix with `tactix_schedule_resume`. At
+   a safe full restart use `tactix_schedule_checkpoint` to decide
+   whether to call `tactix_schedule_review`. Install a replacement
+   before running further services. Each guard remains live.
+
+The controller uses fitted search ticks for cost comparisons. Native
+rule meters can count very different operations. For instance, a Walk
+step and a resolution have different prices. Adaptation looks for repeated
+idle work, protects immediate results and compares subsequent ticks per
+conflict with earlier search in the same mode. Actions run together share
+the following search interval. After an isolated trial, the controller
+restores the native allowance for the rest of the solve if the extra
+search cost exceeds the predicted saving.
+
+When comparing policies offline, distinguish a requested change,
+a changed rule grant and a change in work. Match the actions before
+the intervention and the search mode, conflict interval and other
+contributors to the subsequent observation. The same actions can
+produce different feedback when one policy closes the interval at
+an earlier restart. A restoration is a conservative response to a
+forecast error. It cannot tell you how search would have progressed
+with the old grant.
+
+Exhausting a Factor allowance can leave unvisited seeds marked for the
+next pass. A pass with no publication can still advance that queue.
+The controller preserves the ordinary ceiling and decides separately
+whether to admit FX. For a dose with `preview` set, add
+`TACTIX_FACTOR_DOSE_PREVIEW` to the begin operation. An abandoned
+growth step funds a read-only estimate in the next sweep. Its mean
+cost per column determines when to try. The executor skips matching
+only if the exact watch degrees prove the count would be discarded
+before candidate selection. The same logical charge still protects
+the seed queue, FX and any earlier profitable prefix. The planner
+prices executed work, including unsuccessful estimates.
+
+An ER batch uses one grant for its entire census.
+When the ER plan sets `smaller_row`, pass
+`TACTIX_CONFLICT_ER_SMALLER_ROW` to `TACTIX_SUPPORT_CONFLICT_ER_BATCH`.
+The executor then bounds lookups by the smaller live row for each pair.
+It checks literal equality on every possible match and publishes the
+surviving pairs in the same order in both directions.
+
+The state contains values only. To compare two choices, copy the controller
+and use the same progress, offers and native allowances. Selection and
+settlement can change the copy. Observations and decisions are separate
+from applying a rule, so an experimental planner can evaluate legal choices
+without modifying the solver. The supplied planner is deterministic and
+uses no wall clock or proof data.
+
 ## Run the teaching examples
 
 From the repository root, build and run the DPLL demo. It contains its own

@@ -553,7 +553,7 @@ bool direct_csp_model(Kernel &k,
         return true;
       }
     }
-    if ((k.stop && *k.stop))
+    if (kernel_stop_requested(k))
       break;
   }
   k.stats.direct_csp_model_work += work;

@@ -19,12 +19,16 @@ for sat in (False, True):
           "native", "fx")
     f.query(stem, "dsr", sat, (sat, "fx-er"), fmt="dsr", audit="dsr")
     for mode in ("none", "dsr", "pbp"):
-        for path, extra in (("automatic", ()), ("explicit", ()), ("reuse", ()), ("automatic", ("fx",))):
-            case = "automatic-fx" if extra else path
+        for path, extra in (("automatic", ()), ("automatic", ("smaller",)),
+                            ("explicit", ()), ("reuse", ()), ("automatic", ("fx",))):
+            case = "automatic-fx" if extra == ("fx",) else path
             stem = f.fresh(f"{sat}-factor-{mode}-{case}")
             f.run(("factor", sat, case), fixture, "factor-learned", stem, mode,
                   "sat" if sat else "unsat", path, *extra)
             cnf, proof = Path(f"{stem}.cnf"), Path(f"{stem}.proof")
+            if case == "automatic" and mode != "none":
+                data = proof.read_bytes()
+                assert data == f.proofs.setdefault(("factor", sat, mode), data)
             # The storage test requires a wide tail. The model and proof
             # checkers certify this fixture without enumerating 2**28 models.
             if sat:

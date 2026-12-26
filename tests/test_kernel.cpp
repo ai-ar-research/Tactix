@@ -5,6 +5,7 @@
 #include "temporary_file.hpp"
 #include "rule_test_utils.hpp"
 #include "occurrence_test_utils.hpp"
+#include "engine/affine/work.hpp"
 #include "policies/heuristics.hpp"
 #include "policies/default_policy.hpp"
 #include "rules/backtrackable_inprocess/backtrackable_inprocess.hpp"
@@ -38,6 +39,58 @@ struct ReverseArenaOrder final : ArenaOrdering {
     std::reverse(refs.begin(), refs.end());
   }
 };
+
+TEST(test_work_meter_polls_the_same_live_signals_as_direct_interrupts) {
+  volatile sig_atomic_t owner = 0, client = 0;
+  Kernel initially_unbound;
+  uint64_t site = 0;
+  const auto dynamic = kernel_rule_poller(initially_unbound, site);
+  assert(!dynamic());
+  initially_unbound.interrupt = &client;
+  client = 1;
+  assert(dynamic() && site == 1 && initially_unbound.stats.rule_interrupted == 1);
+
+  for (unsigned binding = 0; binding < 4; ++binding) {
+    for (unsigned period : {0u, 1u, 7u}) {
+      Kernel direct, metered;
+      direct.stop = metered.stop = binding & 1 ? &owner : nullptr;
+      direct.interrupt = metered.interrupt = binding & 2 ? &client : nullptr;
+      direct.stop_fuzz = metered.stop_fuzz = period;
+      uint64_t expected = 0, observed = 0;
+      const auto poll = kernel_rule_poller(metered, observed);
+      for (unsigned i = 0; i < 32; ++i) {
+        owner = i & 1;
+        client = (i >> 1) & 1;
+        assert(poll() == kernel_rule_interrupt(direct, expected));
+        assert(observed == expected && metered.stats.rule_interrupted == expected);
+        assert(metered.stop_fuzz_state == direct.stop_fuzz_state);
+        assert(metered.stats.stop_fuzz_fires == direct.stats.stop_fuzz_fires);
+      }
+    }
+  }
+}
+
+TEST(test_affine_work_stops_once_and_rebinds_between_calls) {
+  Kernel k;
+  uint64_t site = 0;
+  volatile sig_atomic_t owner = 0, client = 0;
+  k.stop = &owner;
+  {
+    strategy::affine::Work meter(1, kernel_rule_poller(k, site));
+    assert(meter.charge(1));
+    owner = 1;
+    assert(!meter.charge(1)); // Interrupt takes precedence over the limit.
+    assert(meter.interrupted() && !meter.exhausted());
+    assert(!meter.charge(0) && meter.used() == 1 && site == 1);
+  }
+  k.stop = nullptr;
+  k.interrupt = &client;
+  strategy::affine::Work meter(1, kernel_rule_poller(k, site));
+  assert(meter.charge(1) && !meter.charge(1));
+  client = 1;
+  assert(!meter.charge(0) && meter.exhausted() && !meter.interrupted());
+  assert(site == 1 && k.stats.rule_interrupted == 1);
+}
 
 // SP-IRRED-GLUE-1: Kissat's `redundant || !glue` invariant is enforced by the
 // kernel, whatever glue a caller passes for an irredundant clause.
@@ -782,6 +835,34 @@ TEST(test_sparse_collection_retains_pending_prefix_replacement) {
 
   const auto watched_ids = large_watch_ids(k, shared);
   assert((watched_ids == std::vector<uint64_t>{125, 122, 123, 124}));
+  kernel_check_invariants(k);
+}
+
+TEST(test_sparse_reattachment_after_shrunken_prefix) {
+  Kernel k = kernel_with_vars(8);
+  const Lit x = internalize(1);
+  const Lit prefix[] = {x, internalize(2), internalize(3), internalize(4)};
+  const Ref first = kernel_add_large_clause(k, prefix, 4, false, 0, ++k.next_clause_id);
+  const Ref cut = add_large_clause(k, {x, internalize(5), internalize(6)},
+                                   true, 3, ++k.next_clause_id);
+  const auto tail_id = k.next_clause_id;
+  const Ref dead = add_large_clause(k, {x, internalize(7), internalize(8)},
+                                    true, 3, ++k.next_clause_id);
+  kernel_delete_clause(k, clause_at(k.arena, dead));
+  kernel_replace_large_clause_in_place(k, first, ++k.next_clause_id, prefix, 3, 0);
+  assert(clause_at(k.arena, first)->shrunken());
+  kernel_rebuild_large_watches(k);
+  const auto direct = k.watches;
+  // Give the same position an explicit alias to force an ordered rebuild.
+  kernel_inherit_clause_position(k, k.next_clause_id, first);
+  kernel_rebuild_large_watches(k);
+  assert(k.watches.arena == direct.arena && k.watches.holes == direct.holes);
+  clause_at(k.arena, first)->searched = 3;
+  kernel_collect_garbage(k, cut, true);
+  assert(k.arena.size() == 2 * clause_words(3));
+  assert(clause_at(k.arena, 0)->searched == 3);
+  assert(clause_at(k.arena, clause_words(3))->searched == 2);
+  assert((large_watch_ids(k, x) == std::vector<uint64_t>{k.next_clause_id, tail_id}));
   kernel_check_invariants(k);
 }
 

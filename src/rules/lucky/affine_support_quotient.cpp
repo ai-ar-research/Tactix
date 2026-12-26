@@ -307,7 +307,7 @@ ApplyResult startup_affine_quotient_apply(Kernel &k) {
     return ApplyResult::NoOp;
   uint64_t budget = std::min(MAXIMUM_WORK, parameters.maximum_work);
   if (kernel_has_work_budget(k)) budget = std::min(budget, k.work_budget);
-  Work meter(budget, [&] { return kernel_rule_interrupt(k, k.stats.affine_model_interrupted); });
+  Work meter(budget, kernel_rule_poller(k, k.stats.affine_model_interrupted));
   std::vector<std::vector<Lit>> clauses;
   SupportQuotient quotient;
   if (!read_input(k, clauses, meter) || !recover_support_quotient(k, clauses, meter, quotient))

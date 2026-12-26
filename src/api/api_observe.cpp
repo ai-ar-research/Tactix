@@ -10,6 +10,7 @@
 #include "api/parameter_encoding.hpp"
 #include "kernel/kernel.hpp"
 #include "policies/default_policy.hpp"
+#include "policies/reasoning.hpp"
 #include "policies/default_strategy_config.hpp"
 #include "policies/heuristics.hpp"
 #include "policies/ops/reorder/reorder.hpp"
@@ -25,6 +26,7 @@
 #include "rules/registry.hpp"
 #include "rules/semantic_extension/affine_matrix_search.hpp"
 #include "strategy/bve_schedule.hpp"
+#include "strategy/lucky_execution.hpp"
 #include "strategy/online_sequence.hpp"
 #include "strategy/inprocess_program.hpp"
 #include "strategy/online_inprocess.hpp"
@@ -149,38 +151,16 @@ int external_variable(const Kernel &k, Var v) {
   return kernel_externalize(k, make_lit(v, false));
 }
 
-// The admission predicate behind each Lucky instance (lucky.cpp
-// lucky_apply_instance's guarded runs, and the guards DefaultPolicy tests
-// before its startup Ramsey/count opportunities).
-bool lucky_instance_admissible(const Kernel &k, uint64_t instance) {
-  switch (instance) {
-  case INSTANCE_CANONICAL: return true;
-  case TACTIX_LUCKY_PARITY_MODEL: case LUCKY_PARITY_PROOF: return parity_model_guard(k);
-  case TACTIX_LUCKY_ONEHOT_MODEL: case TACTIX_LUCKY_DIRECT_CSP_MODEL:
-  case LUCKY_EXACT_ONE_PROOF: return onehot_model_guard(k);
-  case TACTIX_LUCKY_AFFINE_MODEL: return affine_model_guard(k);
-  case TACTIX_LUCKY_BALANCED_SIGNATURE_MODEL: return balanced_signature_model_guard(k);
-  case TACTIX_LUCKY_FERMAT_MODEL: return fermat_model_guard(k);
-  case TACTIX_LUCKY_CERNY_MODEL: return cerny_model_guard(k);
-  case TACTIX_LUCKY_LOOKUP_CIRCUIT_MODEL: return lookup_circuit_model_guard(k);
-  case TACTIX_LUCKY_SIMON_MODEL: return simon_model_guard(k);
-  case TACTIX_LUCKY_STCONN_PROOF: return stconn_proof_guard(k);
-  case TACTIX_LUCKY_SIGNED_CARDINALITY_PROOF: return signed_cardinality_proof_guard(k);
-  case TACTIX_LUCKY_EXACT_COVER_MODEL: return exact_cover_model_guard(k);
-  case TACTIX_LUCKY_INDEPENDENT_SET_MODEL: return independent_set_model_guard(k);
-  case LUCKY_STARTUP_PARITY: return startup_parity_guard(k);
-  case LUCKY_STARTUP_COUNT:
-  case LUCKY_STARTUP_MATCHING_COUNT: return count_preservation_guard(k);
-  case LUCKY_STARTUP_AFFINE_QUOTIENT: return startup_affine_quotient_guard(k);
-  case LUCKY_STARTUP_RAMSEY: return ramsey_startup_guard(k);
-  case LUCKY_GRAPH_LABELING:
-  case LUCKY_GRAPH_AUTHENTICATE:
-  case LUCKY_GRAPH_CONTINUE: return graph_labeling_model_guard(k);
-  default: return !lucky_unknown_instance(instance);
-  }
-}
 
 } // namespace
+
+tactix_schedule_sample tactix_schedule_read(tactix_c_handle *s, tactix_schedule_arm arm) {
+  return s ? reasoning_sample(kernel_of(s), arm) : tactix_schedule_sample{};
+}
+
+tactix_observation tactix_schedule_observe(tactix_c_handle *s) {
+  return s ? plan_observation(kernel_of(s)) : tactix_observation{};
+}
 
 int tactix_counter_id(const char *name) {
   if (!name) return -1;
@@ -215,7 +195,7 @@ static_assert(std::is_same_v<sig_atomic_t, int>, "tactix_set_interrupt takes a s
 
 int tactix_set_interrupt(tactix_c_handle *s, volatile int *flag) {
   if (!s) return -1;
-  kernel_of(s).stop = flag;
+  kernel_of(s).interrupt = flag;
   return 0;
 }
 
@@ -574,7 +554,7 @@ int tactix_instance_applicable(tactix_c_handle *s, int rule_id, uint64_t instanc
   if (guard != 1) return guard;
   const RuleVTable &rule = tactix_rules()[static_cast<size_t>(rule_id)];
   if (!std::strcmp(rule.name, "Lucky"))
-    return lucky_instance_admissible(kernel_of(s), instance) ? 1 : 0;
+    return execution::lucky_instance_admissible(kernel_of(s), instance) ? 1 : 0;
   return 1;
 }
 
@@ -593,6 +573,20 @@ int tactix_branch_phase(tactix_c_handle *s, int variable) {
   const Var v = internal_variable(k, variable);
   if (v == INVALID_VAR || v >= k.nvars) return 0;
   return kernel_externalize(k, heuristics_decide_lit(k, v));
+}
+
+int tactix_schedule_phase(tactix_c_handle *s, int variable, unsigned phase, int rotation) {
+  if (!s || phase > TACTIX_PHASE_ROTATE) return 0;
+  if (!phase) return tactix_branch_phase(s, variable);
+  const auto &k = kernel_of(s);
+  const Var v = internal_variable(k, variable);
+  if (!k.h || v == INVALID_VAR || v >= k.nvars) return 0;
+  return kernel_externalize(k, guided_literal(k, v, resolve_phase(phase, rotation)));
+}
+
+unsigned tactix_schedule_warmup(unsigned phase, int rotation, int native_sign) {
+  if (phase > TACTIX_PHASE_ROTATE) return ~0u;
+  return static_cast<unsigned>(resolve_phase(phase, rotation, native_sign));
 }
 
 int tactix_branch_restart_level(tactix_c_handle *s, int variable) {

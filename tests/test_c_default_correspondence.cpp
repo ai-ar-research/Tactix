@@ -8,6 +8,7 @@
 
 #define tactix tactix_c_handle
 #include "tactix_default.h"
+#include "tactix_schedule.h"
 #undef tactix
 
 #include <chrono>
@@ -202,10 +203,66 @@ void shipped_stages(DefaultStrategyConfig &c, Kernel &) {
       DefaultStrategyConfig::bounded_backtracking_structured_root_preprocessing_stages();
 }
 
+// Keep the input intact through preprocessing so search must exercise
+// the requested action in both ports.
+void search_fixture(DefaultStrategyConfig &c) {
+  without_startup_models(c);
+  c.affine_root_closure.enabled = false;
+  c.inprocess.program.clear();
+  c.inprocess.append_unlisted_rules = false;
+  c.inprocess.structured_root_large_domain_stages.clear();
+  c.inprocess.initial_fast_elimination = false;
+  c.rephase.walk_warmup = c.rephase.late_lucky = false;
+}
+
+Fixture early_walk() {
+  Fixture f;
+  f.name = "early-walk";
+  constexpr int n = 500;
+  for (int i = 0; i < n; ++i)
+    for (int s : {1, -1})
+      f.dimacs.push_back({s * (i + 5), s * (5 + (i + 1) % n), s * (5 + (i + 2) % n)});
+  // A uniform lucky sweep fails in either order. The first two signs at
+  // each end must differ, but only the next assignment reveals this.
+  for (int s : {1, -1})
+    for (int t : {s, -s}) {
+      f.dimacs.push_back({s, 3 * s, 4 * t});
+      f.dimacs.push_back({2 * s, -3 * s, 4 * t});
+      f.dimacs.push_back({(n + 8) * s, (n + 6) * s, (n + 5) * t});
+      f.dimacs.push_back({(n + 7) * s, -(n + 6) * s, (n + 5) * t});
+    }
+  f.configure = [](DefaultStrategyConfig &c, Kernel &) {
+    search_fixture(c);
+    c.graph_labeling_model.enabled = false;
+  };
+  return f;
+}
+
 // Routine coverage includes the shared, FX and small public-session fixtures.
 // Extended coverage adds larger generated, profile, structured and session fixtures.
 std::vector<Fixture> all_fixtures(bool extended) {
   std::vector<Fixture> out = correspondence::fixtures();
+  out.push_back(early_walk());
+  Fixture two;
+  two.dimacs = xors({{{1, 3, 4}, false}, {{2, 3, 4, 5}, false}});
+  delayed_gates(two, 5);
+  // Exercise pending reasons through search, model acceptance and analysis.
+  using Mode = DefaultStrategyConfig::AffineSearch::ReasonMode;
+  for (const Fixture &base : {two, mixed_affine(4), mixed_affine(6)})
+    for (const auto mode : {Mode::EagerSourceSupport, Mode::Deferred, Mode::DetachedMinimal,
+                            Mode::DetachedSource, Mode::LazySource, Mode::LazyMinimal}) {
+      Fixture f = base;
+      f.name = "affine-reasons-" + std::to_string(max_variable(f)) + "-" +
+               std::to_string(static_cast<int>(mode));
+      f.configure = [mode](DefaultStrategyConfig &c, Kernel &) {
+        search_fixture(c);
+        c.affine_search.reason_mode = mode;
+        c.mode.force = 1;
+        c.branching.focused_phase_switch_span = 1;
+        c.branching.focused_phase_pattern = {-1};
+      };
+      out.push_back(std::move(f));
+    }
   Fixture fx;
   fx.name = "default-fx";
   fx.dimacs = pigeonhole_dimacs(6, 5);
@@ -438,11 +495,401 @@ int solve_c(tactix_c_handle *s, const DefaultStrategyConfig &config) {
   return verdict;
 }
 
+std::string planned(const Fixture &f, const std::string &scratch, bool client, const tactix_planner &planner) {
+  return emit(f, scratch, [&](tactix_c_handle *s, const DefaultStrategyConfig &c) {
+    if (client) {
+      api_detail::strategy_configuration(s) = default_policy_configuration(c);
+      return tactix_default_solve_planned(s, nullptr, &planner);
+    }
+    DefaultPolicy policy(c);
+    policy.set_planner(&planner, s);
+    return policy.solve(api_detail::kernel_for_fixed_testing(s), nullptr, api_detail::regions(s));
+  });
+}
+
+// A different strategy drives the same executor. Exercise real full and
+// partial restarts, including a change of all three search axes in place.
+void check_planner(const std::string &scratch, bool adaptive) {
+  Fixture f;
+  f.name = "planned-search";
+  f.dimacs = pigeonhole_dimacs(7, 6);
+  f.configure = [adaptive](DefaultStrategyConfig &c, Kernel &) {
+    search_fixture(c);
+    c.startup_count.enabled = false;
+    c.inprocess.adaptive_schedule = adaptive;
+    c.restart.initial_interval = c.restart.reluctant_period = 8;
+    c.restart.glue_margin = 0.5;
+  };
+  // Stop from inside a review after real search. Neither client may
+  // install the replacement configuration or enter the next episode.
+  for (bool client : {false, true}) {
+    struct Request {
+      volatile sig_atomic_t stop = 0;
+      int completed = 0;
+      uint64_t conflicts = 0;
+    } request;
+    const tactix_planner planner{&request, [](void *data, const tactix_observation *o, tactix_plan *p) {
+      auto &r = *static_cast<Request *>(data);
+      if (!p) {
+        assert(r.stop && !o->verdict && r.conflicts == o->search.conflicts);
+        assert(o->history->installed.branch == TACTIX_BRANCH_NATIVE);
+        ++r.completed;
+      } else if (o->history->full_restarts) {
+        assert(!r.stop && !o->search.level && o->search.conflicts);
+        p->search.branch = TACTIX_BRANCH_EVSIDS;
+        r.conflicts = o->search.conflicts;
+        r.stop = 1;
+      } else p->review_ticks = 1;
+      return 1;
+    }, nullptr, 0};
+    FILE *log;
+    auto *s = open_session(f, nullptr, &log);
+    auto &k = api_detail::kernel_for_fixed_testing(s);
+    const auto c = configuration(f, k);
+    if (client) {
+      api_detail::strategy_configuration(s) = default_policy_configuration(c);
+      assert(!tactix_default_solve_planned(s, &request.stop, &planner));
+    } else {
+      DefaultPolicy policy(c);
+      policy.set_planner(&planner, s);
+      assert(!tactix_set_interrupt(s, &request.stop));
+      assert(!policy.solve(k, nullptr, api_detail::regions(s)));
+    }
+    assert(request.completed == 1 && !k.level);
+    close_session(s, log);
+  }
+  struct Driver {
+    bool crossed;
+    uint8_t stable_phase, focused_phase;
+    uint64_t reviews = 0, full = 0;
+    bool stable = false, returned = false, done = false;
+    bool change() const { return stable_phase || focused_phase; }
+    static int choose(void *v, const tactix_observation *o, tactix_plan *p) {
+      auto &d = *static_cast<Driver *>(v);
+      const auto &s = *o->history;
+      assert(s.reviews == d.reviews);
+      if (!p) {
+        d.done = true;
+        assert(o->verdict == 20 && s.partial_restarts && s.full_restarts);
+        assert(d.reviews == s.full_restarts + 1);
+      } else {
+        assert(!o->search.level && (!d.reviews || s.full_restarts > d.full));
+        d.full = s.full_restarts;
+        ++d.reviews;
+      }
+      if (s.installed.branch == TACTIX_BRANCH_EVSIDS) {
+        assert(o->search.stable && s.installed.phase == d.stable_phase);
+        assert(s.installed.restart == (d.crossed ? TACTIX_RESTART_GLUE : TACTIX_RESTART_RELUCTANT));
+        d.stable = true;
+      }
+      if (d.stable && s.installed.branch == TACTIX_BRANCH_VMTF) {
+        assert(!o->search.stable && s.installed.phase == d.focused_phase);
+        assert(s.installed.restart == (d.crossed ? TACTIX_RESTART_RELUCTANT : TACTIX_RESTART_GLUE));
+        d.returned = true;
+      }
+      if (!p) return 1;
+      p->review_ticks = 1;
+      if (d.change() && d.reviews == 2)
+        p->search = {TACTIX_BRANCH_EVSIDS,
+          uint8_t(d.crossed ? TACTIX_RESTART_GLUE : TACTIX_RESTART_RELUCTANT), d.stable_phase};
+      if (d.change() && d.reviews == 3)
+        p->search = {TACTIX_BRANCH_VMTF,
+          uint8_t(d.crossed ? TACTIX_RESTART_RELUCTANT : TACTIX_RESTART_GLUE), d.focused_phase};
+      return 1;
+    }
+  };
+  const auto run = [&](bool client, bool crossed, uint8_t stable, uint8_t focused) {
+    Driver driver{crossed, stable, focused};
+    const tactix_planner planner{&driver, Driver::choose, nullptr, 0};
+    auto result = planned(f, scratch, client, planner);
+    assert(driver.done && driver.reviews >= 2);
+    if (driver.change()) {
+      assert(driver.stable && driver.returned == (driver.reviews >= 3));
+      if (focused) assert(driver.returned);
+    }
+    return result;
+  };
+  const auto baseline = emit(f, scratch, solve_policy);
+  assert(run(false, false, 0, 0) == baseline && run(true, false, 0, 0) == baseline);
+  // The first choice can leave a reusable prefix at *every* subsequent
+  // restart. Test each direction independently, without forcing a restart.
+  for (uint8_t phase = TACTIX_PHASE_SAVED; phase <= TACTIX_PHASE_ROTATE; ++phase)
+    for (bool crossed : {false, true})
+      for (bool returning : {false, true}) {
+        const uint8_t stable = returning ? uint8_t(TACTIX_PHASE_SAVED) : phase;
+        const uint8_t focused = returning ? phase : 0;
+        const auto changed = run(false, crossed, stable, focused);
+        assert(changed != baseline && changed == run(true, crossed, stable, focused));
+      }
+}
+
+// A one-shot invitation may bring a complete legal pass forward. Ranking
+// Walk above the ordinary slot exercises the same warmup and publication path.
+void check_early_passes(const std::string &scratch, bool adaptive) {
+  struct Driver {
+    uint8_t phase;
+    bool completed = false;
+    const Stats *stats = nullptr;
+  };
+  const auto run = [&](bool client, uint8_t phase) {
+    Driver driver{phase};
+    Fixture f;
+    f.name = "early-passes";
+    f.dimacs = pigeonhole_dimacs(7, 6);
+    f.configure = [&](DefaultStrategyConfig &c, Kernel &k) {
+      driver.stats = &k.stats;
+      search_fixture(c);
+      c.rephase.walk_warmup = true;
+      c.startup_count.enabled = false;
+      c.inprocess.adaptive_schedule = adaptive;
+      c.branching.focused_phase_pattern = {1, -1};
+    };
+    const tactix_planner planner{&driver, [](void *state, const tactix_observation *o, tactix_plan *p) {
+      auto &d = *static_cast<Driver *>(state);
+      if (p) {
+        assert(!o->history->reviews && o->native_due.rephase > 4);
+        assert(o->native_due.probe == o->search.conflicts && o->native_due.eliminate == UINT64_MAX);
+        p->search.phase = d.phase;
+        p->review_ticks = UINT64_MAX;
+        p->request = TACTIX_OFFER(TACTIX_SCHED_REPHASE) | TACTIX_OFFER(TACTIX_SCHED_PROBE) |
+                     TACTIX_OFFER(TACTIX_SCHED_ELIMINATE);
+        p->arm[TACTIX_SCHED_REPHASE].after_conflicts = 4;
+        p->arm[TACTIX_SCHED_WALK].priority = 1;
+        p->arm[TACTIX_SCHED_WALK].effort = 10;
+        p->arm[TACTIX_SCHED_PROBE].after_conflicts = 5;
+        p->arm[TACTIX_SCHED_ELIMINATE].after_conflicts = 6;
+      } else {
+        const auto &s = *o->history;
+        assert(o->verdict == 20 && s.reviews == 1 && !s.plan.request);
+        for (auto arm : {TACTIX_SCHED_WALK, TACTIX_SCHED_PROBE, TACTIX_SCHED_ELIMINATE})
+          assert(s.accounts[arm].calls);
+        assert(s.accounts[TACTIX_SCHED_WALK].adjusted);
+        assert(d.stats->warmups && d.stats->warming_decisions);
+        assert(s.installed.phase == d.phase && (d.phase != TACTIX_PHASE_ROTATE || s.rotations));
+        d.completed = true;
+      }
+      return 1;
+    }, nullptr, 0};
+    const auto result = planned(f, scratch, client, planner);
+    assert(driver.completed);
+    return result;
+  };
+  for (uint8_t phase = TACTIX_PHASE_NATIVE; phase <= TACTIX_PHASE_ROTATE; ++phase)
+    assert(run(false, phase) == run(true, phase));
+}
+
+// When startup hands the model constructor to Probe, it can finish the
+// phase before the occurrence session opens.
+void check_structured_terminal(const std::string &scratch, bool adaptive) {
+  Fixture f;
+  f.name = "planned-structured-terminal";
+  f.dimacs = {{1, 2}};
+  f.configure = [adaptive](DefaultStrategyConfig &c, Kernel &) {
+    search_fixture(c);
+    c.startup_count.enabled = false;
+    c.inprocess.adaptive_schedule = adaptive;
+    c.inprocess.structured_root_before_lucky = false;
+    strategy::OnlineInvocation lucky;
+    lucky.id = 1;
+    lucky.rule = "Lucky";
+    strategy::OnlineStrategyProgram root;
+    root.sequence = {lucky};
+    c.inprocess.structured_root_stages = {{root, strategy::BudgetExhaustionPolicy::Continue}};
+  };
+  unsigned completed = 0;
+  const tactix_planner policy{&completed, [](void *state, const tactix_observation *o, tactix_plan *p) {
+    if (p) p->omit_lucky = UINT32_MAX;
+    else {
+      const auto &s = *o->history;
+      assert(o->verdict == 10 && !s.phase && s.startup && !s.lucky_runs);
+      assert(s.accounts[TACTIX_SCHED_PROBE].calls == 1 && s.accounts[TACTIX_SCHED_STRUCTURE].calls);
+      ++*static_cast<unsigned *>(state);
+    }
+    return 1;
+  }, nullptr, 0};
+  const auto native = planned(f, scratch, false, policy);
+  assert(planned(f, scratch, true, policy) == native && completed == 2);
+}
+
+// A copied Condition program and an exact ER request are independently
+// selectable through both planned solve entry points.
+void check_root_work(bool client, unsigned selection, bool service = true) {
+  tactix_c_handle *s = tactix_init();
+  for (int lit : {1, 2, 0, 1, 2, 0, -1, 3, 0, -3, 4, 0})
+    assert(!tactix_add_checked(s, lit));
+  int clause[] = {1, 2}, witness[] = {1, 3, 4};
+  tactix_online_condition_instance cube{clause, 2, witness, 3};
+  tactix_online_step step{};
+  step.step_id = 42;
+  step.rule_id = tactix_rule_id("Condition");
+  step.granularity = TACTIX_ONLINE_GRANULARITY_BATCH;
+  step.repeat_mode = TACTIX_ONLINE_REPEAT_ONCE;
+  step.repeat_limit = 1;
+  step.work_unit = TACTIX_ONLINE_WORK_APPLICATIONS;
+  step.budget_unlimited = 1;
+  step.condition_instances = &cube;
+  step.condition_instance_count = 1;
+  // At a fixpoint only an explicit service consumes this step. An
+  // ordinary Propagate is inapplicable and must not skip to Condition.
+  tactix_online_step propagate{};
+  propagate.step_id = 41;
+  if (service) propagate.post_application = TACTIX_ONLINE_POST_PROPAGATE;
+  propagate.rule_id = tactix_rule_id("Propagate");
+  propagate.granularity = TACTIX_ONLINE_GRANULARITY_CANONICAL;
+  propagate.repeat_mode = TACTIX_ONLINE_REPEAT_ONCE;
+  propagate.repeat_limit = 1;
+  propagate.work_unit = TACTIX_ONLINE_WORK_PROPAGATIONS;
+  propagate.budget_unlimited = 1;
+  const tactix_online_step steps[] = {propagate, step};
+  tactix_online_program program{steps, 2, TACTIX_ONLINE_REPEAT_ONCE, 1};
+  auto *e = tactix_online_executor_create(s);
+  assert(e && !tactix_online_executor_configure(s, e, &program, 1, 0));
+  const tactix_root_work menu[] = {{e, 0, 0, 0}, {nullptr, TACTIX_EXTENSION_AND, 1, 2}};
+  struct Request { unsigned choice; bool service; } state{selection, service};
+  auto choose = [](void *state, const tactix_observation *o, tactix_plan *plan) {
+    auto &[choice, service] = *static_cast<Request *>(state);
+    if (!plan) {
+      const auto &r = o->history->last;
+      assert(o->verdict == 10 && r.program == choice);
+      if (service) {
+        assert(r.applications == 1 && r.changed && r.complete);
+        if (choice == 1) assert(r.step == 42);
+        else assert(r.output > 4);
+      } else {
+        assert(r.status == TACTIX_ONLINE_INAPPLICABLE && !r.complete && !r.applications);
+      }
+      choice = 0;
+    } else {
+      for (auto &a : plan->arm) a.effort = -1;
+      plan->arm[TACTIX_SCHED_PROGRAM].effort = 0;
+      plan->program = choice;
+      plan->advances = UINT32_MAX;
+    }
+    return 1;
+  };
+  const tactix_planner p{&state, choose, menu, 2};
+  const int result = client ? tactix_default_solve_planned(s, nullptr, &p) : tactix_solve_planned(s, &p);
+  if (selection <= 2) {
+    assert(!state.choice && result == 10);
+    assert((tactix_value(s, 1) == 1 || tactix_value(s, 2) == 2) &&
+           (tactix_value(s, -1) == -1 || tactix_value(s, 3) == 3) &&
+           (tactix_value(s, -3) == -3 || tactix_value(s, 4) == 4));
+    assert(tactix_online_executor_consumed(e, 42) == (selection == 1 && service));
+  } else assert(!result && state.choice == selection);
+  tactix_online_executor_release(e);
+  tactix_release(s);
+}
+
+// Exercise a scheduled program through a terminal action and the ordinary
+// search continuation. The independent fixture checks both proof formats.
+void planned_proof(const std::string &stem, const std::string &mode, bool client, bool sat, bool gate) {
+  auto *s = tactix_init();
+  if (mode != "none") {
+    const int type = mode == "dsr" ? TACTIX_PROOF_DSR_BINARY :
+                     mode == "pbp" ? TACTIX_PROOF_PBP : TACTIX_PROOF_AUTO;
+    assert(!tactix_proof(s, (stem + ".proof").c_str(), type));
+  }
+  std::ofstream cnf(stem + ".cnf");
+  cnf << "p cnf 2 " << (sat ? 3 : 4) << '\n';
+  for (int a : {1, -1})
+    for (int b : {2, -2}) {
+      if (sat && a < 0 && b < 0) continue;
+      cnf << a << ' ' << b << " 0\n";
+      for (int lit : {a, b, 0}) assert(!tactix_add_checked(s, lit));
+    }
+  tactix_online_step step{};
+  step.step_id = 27;
+  step.rule_id = tactix_rule_id("BVE");
+  step.granularity = TACTIX_ONLINE_GRANULARITY_COMPLETE_PASS;
+  step.repeat_mode = TACTIX_ONLINE_REPEAT_ONCE;
+  step.repeat_limit = 1;
+  step.work_unit = TACTIX_ONLINE_WORK_BVE_TICKS;
+  step.budget_unlimited = 1;
+  const tactix_online_program program{&step, 1, TACTIX_ONLINE_REPEAT_ONCE, 1};
+  auto *e = tactix_online_executor_create(s);
+  assert(e && !tactix_online_executor_configure(s, e, &program, 1, 0));
+  const tactix_root_work job{gate ? nullptr : e, TACTIX_EXTENSION_AND, 1, 2};
+  const tactix_planner planner{&gate, [](void *data, const tactix_observation *o, tactix_plan *p) {
+    if (p) {
+      for (auto &a : p->arm) a.effort = -1;
+      p->arm[TACTIX_SCHED_PROGRAM].effort = 0;
+      p->program = 1;
+      p->advances = UINT32_MAX;
+    } else {
+      const auto &r = o->history->last;
+      assert(r.program == 1 && (o->verdict == 10 || o->verdict == 20));
+      if (*static_cast<bool *>(data)) assert(r.output > 2);
+      else assert(r.step == 27 && r.status != TACTIX_ONLINE_INAPPLICABLE);
+      std::cout << o->verdict << ' ' << o->search.conflicts << ' ' << o->decisions << ' '
+                << o->propagations << ' ' << r.status << ' ' << r.work << ' ' << r.applications << '\n';
+    }
+    return 1;
+  }, &job, 1};
+  const int result = client ? tactix_default_solve_planned(s, nullptr, &planner)
+                            : tactix_solve_planned(s, &planner);
+  assert(result == (sat ? 10 : 20));
+  if (sat)
+    std::ofstream(stem + ".model") << tactix_value(s, 1) << ' ' << tactix_value(s, 2) << " 0\n";
+  tactix_online_executor_release(e);
+  tactix_release(s);
+}
+
+// Discovery can exhaust the startup budget before BVE sees a candidate.
+// A false admission here leaves the verdict and trajectory unchanged.
+void check_discovery_decline(const std::string &scratch, bool adaptive) {
+  Fixture f;
+  f.name = "discovery-budget";
+  f.dimacs = pigeonhole_dimacs(5, 4);
+  f.configure = [adaptive](DefaultStrategyConfig &c, Kernel &) {
+    search_fixture(c);
+    c.inprocess.program = {{92, "BVE", strategy::InprocessPhase::Eliminate, true}};
+    c.inprocess.initial_fast_elimination = true;
+    c.inprocess.preprocess_initial_ticks = 10;
+    c.inprocess.schedule_trace = true;
+    c.inprocess.adaptive_schedule = adaptive;
+  };
+  const auto transcript = [&](const Solver &solve) {
+    FILE *log = std::tmpfile();
+    const int saved = dup(STDERR_FILENO);
+    std::fflush(stderr);
+    assert(log && saved >= 0 && dup2(fileno(log), STDERR_FILENO) >= 0);
+    std::string result = emit(f, scratch, solve);
+    std::fflush(stderr);
+    assert(dup2(saved, STDERR_FILENO) >= 0);
+    close(saved);
+    std::rewind(log);
+    char line[1024];
+    while (std::fgets(line, sizeof line, log))
+      if (!std::strncmp(line, "[schedule] ", 11)) result += line;
+    std::fclose(log);
+    return result;
+  };
+  const std::string reference = transcript(solve_policy);
+  assert(reference.find("[schedule] decline rule=BVE conflicts=0 meter=0 limit=1\n") !=
+         std::string::npos);
+  assert(transcript(solve_c) == reference && unported.empty());
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
+  if (argc == 7 && !std::strcmp(argv[1], "--planned-proof")) {
+    planned_proof(argv[2], argv[3], *argv[4] == 'c', *argv[5] == 's', *argv[6] == 'g');
+    return 0;
+  }
   const bool extended = argc > 1 && !std::strcmp(argv[1], "--extended");
+  const bool adaptive = argc > 1 && !std::strcmp(argv[argc - 1], "--adaptive");
   const std::string scratch = scratch_dir();
+  if (!extended) check_discovery_decline(scratch, adaptive);
+  if (!extended) {
+    check_planner(scratch, adaptive);
+    check_early_passes(scratch, adaptive);
+    check_structured_terminal(scratch, adaptive);
+    for (bool client : {false, true}) {
+      for (unsigned choice : {1u, 2u, 3u}) check_root_work(client, choice);
+      check_root_work(client, 1, false);
+    }
+  }
   int mismatches = 0, matched = 0;
   double policy_seconds = 0, c_seconds = 0;
   const auto timed = [&](double &seconds, const Fixture &fixture, const Solver &solve) {
@@ -455,9 +902,19 @@ int main(int argc, char **argv) {
     bool native_reached = false, c_reached = false;
     const auto record_reach = [&](const Solver &solve, bool &reached) -> Solver {
       return [&, solve](tactix_c_handle *s, const DefaultStrategyConfig &config) {
-        const int verdict = solve(s, config);
+        auto settings = config;
+        settings.inprocess.adaptive_schedule = adaptive;
+        const int verdict = solve(s, settings);
         const auto &stats = api_detail::kernel_for_fixed_testing(s).stats;
-        if (fixture.name.starts_with("first-fx-"))
+        if (fixture.name.starts_with("early-walk"))
+          reached = verdict == 10 && !stats.conflicts && stats.walks && stats.walk_steps &&
+                    stats.walk_improved;
+        else if (fixture.name.starts_with("graph-labeling-permutation"))
+          reached = stats.graph_labeling_recognized && stats.graph_labeling_calls > 1 &&
+                    stats.graph_labeling_work;
+        else if (fixture.name.starts_with("affine-reasons-"))
+          reached = (verdict == 10 || verdict == 20) && stats.affine_matrix_service_applied;
+        else if (fixture.name.starts_with("first-fx-"))
           reached = stats.factor_fx_probes == 1 &&
                     stats.factor_fx_publications == fixture.name.starts_with("first-fx-accept");
         else if (fixture.name.starts_with("default-fx"))

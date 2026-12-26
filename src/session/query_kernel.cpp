@@ -1013,24 +1013,13 @@ bool QueryKernel::decide_assumption(KernelTicket t, size_t index) {
          ApplyResult::Ok;
 }
 
-bool QueryKernel::inprocess_assumptions(KernelTicket t) {
+bool QueryKernel::open_assumption_window(KernelTicket t) {
   if (backtrackable_query_ == t.query || !valid(t)) return false;
   // The first Ready boundary belongs to query startup. Later CDCL decisions
   // must not create a new opportunity if this boundary was already at root.
   backtrackable_query_ = t.query;
   Kernel &k = epoch_->kernel;
-  if (!k.level || assigned_assumption_floor(t) != k.level) return false;
-  static const int rules[] = {tactix_rule_id("BacktrackableSubsume"),
-                              tactix_rule_id("BacktrackableStrengthen"),
-                              tactix_rule_id("BacktrackableEliminate")};
-  for (const int id : rules) {
-    assert(id >= 0);
-    if (id < 0) continue;
-    const auto &rule = tactix_rules()[id];
-    if (rule_guard(rule, k) && apply_rule(rule, k) == ApplyResult::Ok)
-      return true;
-  }
-  return false;
+  return k.level && assigned_assumption_floor(t) == k.level;
 }
 
 bool QueryKernel::publish_assumption_refutation(KernelTicket t) {

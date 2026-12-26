@@ -10,6 +10,7 @@
 #include "api/parameter_fields.hpp"
 #include "session/query_kernel.hpp"
 #include "policies/heuristics.hpp"
+#include "policies/reasoning.hpp"
 #include "kernel/kernel.hpp"
 #include "policies/default_policy.hpp"
 #include "strategy/bve_schedule.hpp"
@@ -88,6 +89,7 @@ struct tactix_solver {
   std::unique_ptr<DefaultPolicy> search_episodes;
   volatile sig_atomic_t *query_stop=nullptr;
   volatile sig_atomic_t *saved_query_stop=nullptr;
+  const volatile sig_atomic_t *saved_interrupt=nullptr;
   uint64_t *saved_tick_sink=nullptr;
   session::QuerySolveStatus query_status=session::QuerySolveStatus::Complete;
   std::vector<Lit> scratch;
@@ -147,8 +149,10 @@ struct tactix_solver {
       :kernel(*q.kernel(q.ticket())),default_options(options),heuristics(*kernel.h),
        proof(*kernel.proof),structural_action_sessions(*q.execution_services(q.ticket())),
        query_owner(&q),query_ticket(q.ticket()),query_policy(&policy),query_stop(stop),
-       saved_query_stop(kernel.stop),saved_tick_sink(kernel.tick_sink),input_completed(true) {
+       saved_query_stop(kernel.stop),saved_interrupt(kernel.interrupt),
+       saved_tick_sink(kernel.tick_sink),input_completed(true) {
     kernel.stop=stop;
+    kernel.interrupt=nullptr;
   }
   ~tactix_solver() {
     bve_schedule.reset();
@@ -165,6 +169,7 @@ struct tactix_solver {
     if (startup_retention) kernel.substitute_retention=retention_before;
     if (query_owner) {
       kernel.stop=saved_query_stop;
+      kernel.interrupt=saved_interrupt;
       kernel.tick_sink=saved_tick_sink;
     }
   }
@@ -174,7 +179,7 @@ struct tactix_online_executor {
   const tactix_solver *owner;
   std::weak_ptr<const int> lifetime;
   strategy::OnlineStrategyExecutor executor;
-  bool configured = false;
+  bool configured = false, root_program = false;
   bool valid(const tactix_solver *s) const {
     return s && owner == s && !lifetime.expired();
   }
@@ -1967,7 +1972,7 @@ int tactix_read_strategy_state(tactix_solver *s, tactix_strategy_state *out) {
       k.stats.sr_applied, k.stats.sr_unique_literal_amo_binaries,
       k.stats.sr_nonforcing_cuts_declined, k.stats.sr_post_amo_nonhelper_applied,
       k.stats.sr_post_amo_graph_root_units,
-      (k.stop && *k.stop) || (s->query_stop && *s->query_stop) ||
+      kernel_stop_requested(k, s->query_stop) ||
           (s->query_owner && s->query_owner->termination_requested()) ? 1 : 0,
       static_cast<int>(s->query_status)};
   return 0;
@@ -2148,11 +2153,16 @@ static int run_default_policy(tactix_solver *s, const std::function<int()> &run)
   return r;
 }
 
-int tactix_solve(tactix_solver *s) {
-  return run_default_policy(s, [s] {
-    if (!s->query_owner) return default_solve(s->kernel, nullptr, s->regions.get());
+int tactix_solve(tactix_solver *s) { return tactix_solve_planned(s, nullptr); }
+
+int tactix_solve_planned(tactix_solver *s, const tactix_planner *planner) {
+  if (!s || (planner && !planner->choose)) return 0;
+  return run_default_policy(s, [s, planner] {
+    if (!s->query_owner) return default_solve(s->kernel, nullptr, s->regions.get(), planner, s);
+    s->query_policy->set_planner(planner, s);
     const auto solved =
         s->query_policy->solve_query(*s->query_owner, s->query_stop, s->regions.get());
+    s->query_policy->set_planner(nullptr);
     s->query_status = solved.status;
     return solved.result;
   });
@@ -2794,6 +2804,16 @@ int tactix_online_executor_configure(tactix_solver *s, tactix_online_executor *e
       !e->executor.configure(program, revision, reconfigure)) return -1;
   input_complete(s);
   e->configured = true;
+  // A root handoff cannot insert a branch, move the trail or change modes.
+  // Classify the immutable sequence once, never at each restart.
+  const auto &steps = e->executor.program().sequence;
+  e->root_program = std::all_of(steps.begin(), steps.end(), [](const auto &step) {
+    const int id = tactix_rule_id(step.rule.c_str());
+    return id >= 0 && (tactix_rules()[id].tier == RuleTier::Inprocess ||
+        step.rule == "LocalSearchGuidance" || step.rule == "SemanticVariableAdvice" ||
+        step.rule == "Propagate" || step.rule == "Lucky" || step.rule == "Walk" ||
+        step.rule == "Rephase");
+  });
   return 0;
 }
 
@@ -2841,6 +2861,75 @@ int tactix_online_executor_advance(tactix_solver *s, tactix_online_executor *e,
   result->discovery_exhausted = out.discovery_exhausted;
   result->query_rejected_model = rejected;
   return 0;
+}
+
+// The caller can offer specialized steps without introducing another
+// strategy loop. The existing executor owns snapshots, effort, publication
+// and certification. A plan can resume a pending cursor at a later root.
+int tactix_schedule_execute(tactix_solver *s, tactix_schedule *h, const tactix_planner *p) {
+  if (!h || !p) return -1;
+  const auto index = h->plan.program;
+  if (!index || !h->plan.advances) return 0;
+  if (!s || !p->menu || index > p->count) return -1;
+  auto &k = s->kernel;
+  const auto at_root = [&] {
+    return !k.level && !k.inconsistent && !k.pending.valid && !k.conflict_valid &&
+           !k.dense && kernel_propagation_fixpoint(k) && !k.probing.recording &&
+           !(k.affine_matrix_search_session && k.affine_matrix_search_session->has_deferred_reason());
+  };
+  const auto &selected = p->menu[index - 1];
+  auto *e = selected.executor;
+  if (e && (!e->valid(s) || !e->root_program)) return -1;
+  if (e && e->executor.complete()) {
+    h->plan.program = 0;
+    return 0;
+  }
+  if (!at_root()) return 0;
+  const auto arm = TACTIX_SCHED_PROGRAM;
+  if (tactix_schedule_select(h, TACTIX_OFFER(arm), search_progress(k)) != arm) return 0;
+  const auto choice = tactix_schedule_budget(h, arm, e ? h->plan.advances : 1, k.stats.conflicts);
+  const auto before = reasoning_sample(k, arm);
+  int verdict = 0;
+  for (uint64_t i = 0; i < choice.grant && at_root(); ++i) {
+    if (kernel_stop_requested(k)) { verdict = -1; break; }
+    auto &r = h->last;
+    if (!e) {
+      r = {};
+      r.program = index;
+      r.rule = tactix_rule_id("ExtendedResolution");
+      r.output = tactix_define_extension(s, selected.gate, selected.left, selected.right);
+      r.status = r.output > 0 ? TACTIX_ONLINE_COMPLETED : TACTIX_ONLINE_INAPPLICABLE;
+      r.changed = r.output > 0;
+      r.applications = r.work = r.changed;
+      r.complete = 1;
+      h->plan.program = 0; // A fresh definition always needs a fresh request.
+      break;
+    }
+    const auto cursor = e->executor.position();
+    tactix_online_execution_result result{};
+    if (tactix_online_executor_advance(s, e, nullptr, &result)) { verdict = -1; break; }
+    const auto &a = result.base;
+    const bool complete = e->executor.complete();
+    if (!complete || a.applications || r.program != index)
+      r = {a.step_id, a.work, a.applications, index, a.rule_id, a.work_unit,
+           a.status, a.made_rule_progress, complete, 0};
+    else r.complete = 1; // Closing a sequence alone does not replace the last application.
+    if (a.status == TACTIX_ONLINE_SAT) verdict = 10;
+    if (a.status == TACTIX_ONLINE_UNSAT) verdict = 20;
+    if (a.status == TACTIX_ONLINE_CONFLICT) break; // the ordinary loop owns analysis
+    if (a.status == TACTIX_ONLINE_INTERRUPTED || a.status == TACTIX_ONLINE_INVALID_REQUEST ||
+        a.status == TACTIX_ONLINE_ACCOUNTING_ERROR || a.status == TACTIX_ONLINE_RESOURCE_EXHAUSTED)
+      verdict = -1;
+    // A stale or stalled selection needs a fresh policy request. A
+    // consumed but unproductive step can still expose another legal step.
+    if (verdict || complete || cursor == e->executor.position() ||
+        a.status == TACTIX_ONLINE_STALE_REQUEST || a.status == TACTIX_ONLINE_BUDGET_EXHAUSTED) {
+      h->plan.program = 0;
+      break;
+    }
+  }
+  tactix_schedule_complete(h, choice, before, reasoning_sample(k, arm));
+  return verdict;
 }
 
 uint64_t tactix_online_executor_consumed(const tactix_online_executor *e, uint64_t id) {
@@ -3245,12 +3334,11 @@ static_assert(execution::PHASE_ELIMINATE == TACTIX_PHASE_ELIMINATE &&
 static_assert(execution::COMPACT_FOLD_FIXED == TACTIX_COMPACT_FOLD_FIXED &&
               execution::COMPACT_PUBLISH_RANDOM_ORDER ==
                   TACTIX_COMPACT_PUBLISH_RANDOM_ORDER);
-static_assert(static_cast<int>(execution::WarmupPhase::Heuristic) ==
-                  TACTIX_WARMUP_PHASE_HEURISTIC &&
-              static_cast<int>(execution::WarmupPhase::Positive) ==
-                  TACTIX_WARMUP_PHASE_POSITIVE &&
-              static_cast<int>(execution::WarmupPhase::Negative) ==
-                  TACTIX_WARMUP_PHASE_NEGATIVE);
+static_assert(static_cast<int>(ResolvedPhase::Heuristic) == TACTIX_WARMUP_PHASE_HEURISTIC &&
+              static_cast<int>(ResolvedPhase::Positive) == TACTIX_WARMUP_PHASE_POSITIVE &&
+              static_cast<int>(ResolvedPhase::Negative) == TACTIX_WARMUP_PHASE_NEGATIVE &&
+              static_cast<int>(ResolvedPhase::Saved) == TACTIX_WARMUP_PHASE_SAVED &&
+              static_cast<int>(ResolvedPhase::Target) == TACTIX_WARMUP_PHASE_TARGET);
 
 // A quiescent root: no pending conflict, analysis, occurrence session or
 // probing transaction.
@@ -3319,10 +3407,13 @@ int default_factor_dose(tactix_solver *s, uint64_t operation) {
   switch (operation) {
   case TACTIX_FACTOR_DOSE_BEGIN:
   case TACTIX_FACTOR_DOSE_BEGIN_DELAYED:
+  case TACTIX_FACTOR_DOSE_BEGIN | TACTIX_FACTOR_DOSE_PREVIEW:
+  case TACTIX_FACTOR_DOSE_BEGIN_DELAYED | TACTIX_FACTOR_DOSE_PREVIEW:
     if (dose) return -1;
     dose = std::make_unique<DefaultFactorDose>(
         k, s->phase_factor_selection, configured.fx,
-        operation == TACTIX_FACTOR_DOSE_BEGIN_DELAYED);
+        (operation & TACTIX_FACTOR_DOSE_BEGIN_DELAYED) != 0,
+        (operation & TACTIX_FACTOR_DOSE_PREVIEW) != 0);
     return dose->consumed_delay();
   case TACTIX_FACTOR_DOSE_RESUME:
   case TACTIX_FACTOR_DOSE_FINISH: {
@@ -3486,10 +3577,10 @@ int tactix_support(tactix_solver *s, int support, uint64_t argument) {
     result = 0;
     break;
   case TACTIX_SUPPORT_WARMUP: {
-    if (argument > TACTIX_WARMUP_PHASE_NEGATIVE || !support_root(k) || !k.h ||
+    if (argument > TACTIX_WARMUP_PHASE_TARGET || !support_root(k) || !k.h ||
         !kernel_propagation_fixpoint(k))
       return -1;
-    const auto phase = static_cast<execution::WarmupPhase>(argument);
+    const auto phase = static_cast<ResolvedPhase>(argument);
     const auto warmed = execution::execute_action(k, execution::WarmupRequest{},
         [&] { return execution::warmup_decision(k, phase); }, [](Lit) {},
         [](size_t) {});
@@ -3668,13 +3759,15 @@ int tactix_support(tactix_solver *s, int support, uint64_t argument) {
     return 0;
   case TACTIX_SUPPORT_CONFLICT_ER_BATCH: {
     if (!flags(TACTIX_CONFLICT_ER_CONSUME_NOMINATIONS |
-               TACTIX_CONFLICT_ER_BEFORE_ELIMINATION))
+               TACTIX_CONFLICT_ER_BEFORE_ELIMINATION |
+               TACTIX_CONFLICT_ER_SMALLER_ROW))
       return -1;
     const uint64_t definitions = k.stats.conflict_er_definitions;
     if (kernel_terminating(k) ||
         !execution::conflict_er_factor_policy_batch(
             k, argument & TACTIX_CONFLICT_ER_CONSUME_NOMINATIONS,
-            argument & TACTIX_CONFLICT_ER_BEFORE_ELIMINATION))
+            argument & TACTIX_CONFLICT_ER_BEFORE_ELIMINATION,
+            argument & TACTIX_CONFLICT_ER_SMALLER_ROW))
       return 1;
     result = k.stats.conflict_er_definitions == definitions ? 0 : 2;
     break;
