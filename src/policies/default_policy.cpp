@@ -3757,26 +3757,21 @@ GraphLabelingSliceResult DefaultPolicy::run_graph_labeling(Kernel &kernel) {
   if (tactix_schedule_select(&schedule, TACTIX_OFFER(arm), search_progress(kernel)) != arm ||
       !tactix_schedule_lucky(&schedule, LUCKY_GRAPH_CONTINUE, kernel.stats.conflicts))
     return result;
-  const auto before = sample_if_enabled(schedule, kernel, arm);
-  const auto choice = tactix_schedule_budget(&schedule, arm,
-      kernel.graph_labeling_session.recommended_continuation_work(), kernel.stats.conflicts);
-  const bool yield = choice.grant < choice.native;
-  bool sliced = false;
   for (;;) {
-    const auto slice = service_graph_labeling(kernel, yield ? choice.grant : UINT64_MAX);
-    if (sliced && slice.status == GraphLabelingSliceStatus::NoStructure) break;
+    const auto before = graph_slice_state(kernel);
+    const auto dose = tactix_schedule_budget(&schedule, arm, before.limit, kernel.stats.conflicts);
+    const auto slice = service_graph_labeling(kernel, before, dose);
+    if (result.status == GraphLabelingSliceStatus::Pending &&
+        slice.status == GraphLabelingSliceStatus::NoStructure) break;
     result = slice;
-    sliced = true;
-    if (result.status == GraphLabelingSliceStatus::Sat) break;
-    if (result.status != GraphLabelingSliceStatus::Pending || yield) break;
+    const bool more = tactix_schedule_graph_continue(&schedule, dose, before, graph_slice_state(kernel));
+    if (result.status != GraphLabelingSliceStatus::Pending || !more) break;
     if (kernel_terminating(kernel)) {
       result.status = GraphLabelingSliceStatus::Interrupted;
       break;
     }
   }
-  if (sliced) schedule_graph_labeling(kernel, result);
-  if (sliced)
-    tactix_schedule_complete(&schedule, choice, before, sample_if_enabled(schedule, kernel, arm));
+  schedule_graph_labeling(kernel, result);
   return result;
 }
 
@@ -3814,23 +3809,16 @@ DefaultPolicy::authenticate_graph_labeling(Kernel &kernel) {
   return result;
 }
 
-GraphLabelingSliceResult DefaultPolicy::service_graph_labeling(Kernel &kernel, uint64_t ceiling) {
+GraphLabelingSliceResult DefaultPolicy::service_graph_labeling(
+    Kernel &kernel, tactix_graph_slice step, tactix_schedule_choice dose) {
   GraphLabelingSliceResult result;
   if (!config_.graph_labeling_model.enabled ||
       !kernel.graph_labeling_session.authenticated() || kernel.level ||
       !graph_labeling_model_guard(kernel))
     return result;
-  // One slice: the profile's Window continuation dose within the budget.
-  const uint64_t suggested =
-      kernel.graph_labeling_session.recommended_continuation_work();
-  const uint64_t allowance = std::min(ceiling, kernel_has_work_budget(kernel)
-      ? std::min(kernel.work_budget, suggested ? suggested : kernel.work_budget)
-      : suggested);
-  port::ScopedRuleWorkBudget work_budget(
-      kernel, suggested
-                  ? strategy::RuleWorkBudget{
-                        strategy::RuleWorkBudgetMode::Bounded, allowance}
-                  : strategy::RuleWorkBudget{});
+  port::ScopedRuleWorkBudget work_budget(kernel, tactix_schedule_graph_bounded(step, dose)
+      ? strategy::RuleWorkBudget{strategy::RuleWorkBudgetMode::Bounded, dose.grant}
+      : strategy::RuleWorkBudget{});
   const strategy::GuidanceOutcomeSnapshot before(kernel);
   result = default_graph_labeling_action(
       kernel, completion_, LUCKY_GRAPH_CONTINUE, "26", "graph-continue",

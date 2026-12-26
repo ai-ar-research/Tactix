@@ -62,6 +62,14 @@ tactix_observation plan_observation(const Kernel &k) {
   return o;
 }
 
+tactix_graph_slice graph_slice_state(const Kernel &k) {
+  const auto &session = k.graph_labeling_session;
+  const uint64_t window = session.recommended_continuation_work();
+  uint64_t limit = window ? window : session.slice_limit();
+  if (kernel_has_work_budget(k)) limit = std::min(limit, k.work_budget);
+  return {reasoning_sample(k, TACTIX_SCHED_GRAPH), limit, window != 0};
+}
+
 // Nonnegative fits on the neutral December four-suite traces. Coefficients
 // are millionths of a search tick. Price deltas of cumulative counters, so
 // the planner never reads a timer or a proof-dependent cost.

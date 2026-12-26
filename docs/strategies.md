@@ -147,6 +147,14 @@ also interrupts delivery, they return UNKNOWN and leave the explanation
 with the session. Clear the interrupt before retrying the required
 `TACTIX_AFFINE_MATRIX_MATERIALIZE_REASONS` operation.
 
+For graph labeling, the plan applies to each slice of the authenticated
+constructor. Each stage has its own work limit plus a publication allowance.
+Window search also has a per-call limit. The controller respects any tighter
+caller limit before scaling the grant. A reduced grant returns control after
+one slice, keeping the next stage or Window cursor for a later eligible root.
+An unchanged Window that cannot pay for its next step also yields. The
+controller records each slice without calling the planner again.
+
 ### Drive the strategy with a persistent plan
 
 Pass a [planner](../include/tactix_plan.h) to the built-in

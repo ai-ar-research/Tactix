@@ -13,6 +13,7 @@ inline tactix_schedule_progress search_progress(const Kernel &k) {
 
 tactix_schedule_sample reasoning_sample(const Kernel &, tactix_schedule_arm);
 tactix_observation plan_observation(const Kernel &);
+tactix_graph_slice graph_slice_state(const Kernel &);
 
 // An explicit zero sign in a rotation means saved, even in stable mode.
 inline ResolvedPhase resolve_phase(unsigned order, int rotation, int native_sign = 0) {

@@ -158,6 +158,10 @@ tactix_schedule_sample tactix_schedule_read(tactix_c_handle *s, tactix_schedule_
   return s ? reasoning_sample(kernel_of(s), arm) : tactix_schedule_sample{};
 }
 
+tactix_graph_slice tactix_schedule_graph_read(tactix_c_handle *s) {
+  return s ? graph_slice_state(kernel_of(s)) : tactix_graph_slice{};
+}
+
 tactix_observation tactix_schedule_observe(tactix_c_handle *s) {
   return s ? plan_observation(kernel_of(s)) : tactix_observation{};
 }

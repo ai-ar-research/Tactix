@@ -7,6 +7,7 @@
 #include "rules/lucky/model.hpp"
 #include "policies/default_policy.hpp"
 #include "policies/heuristics.hpp"
+#include "policies/reasoning.hpp"
 #include "strategy/guidance_outcome.hpp"
 #include "strategy/lucky_execution.hpp"
 #include "strategy/online_inprocess.hpp"
@@ -17,7 +18,8 @@ using namespace tactix::strategy;
 namespace tactix {
 struct DefaultGraphLabelingTestAccess {
   static GraphLabelingSliceResult service(DefaultPolicy &policy, Kernel &kernel) {
-    return policy.service_graph_labeling(kernel);
+    const auto step = graph_slice_state(kernel);
+    return policy.service_graph_labeling(kernel, step, {TACTIX_SCHED_GRAPH, step.limit, step.limit});
   }
 };
 } // namespace tactix
@@ -220,6 +222,48 @@ TEST(window_cursor_survives_bounded_slices) {
   assert(policy_slice.status == GraphLabelingSliceStatus::Pending);
   assert(policy_slice.work <= 64);
   assert(policy_session.recommended_continuation_work() == 64);
+}
+
+// A caller ceiling applies independently of the stage profile. If the
+// next cursor operation does not fit, yield instead of spinning.
+TEST(graph_slice_scope) {
+  Kernel k;
+  ScopedHeuristics h(k);
+  graph_labeling_fixture(k, true);
+  auto &session = k.graph_labeling_session;
+  assert(graph_labeling_model_authenticate(k, session).status ==
+         GraphLabelingAuthenticationStatus::Authenticated);
+  const auto construction = graph_slice_state(k);
+  assert(!construction.window && construction.limit == 200000);
+  assert(graph_labeling_model_slice(k, session).status == GraphLabelingSliceStatus::Pending);
+  const auto window = graph_slice_state(k);
+  assert(window.window && window.limit == 100000);
+  tactix_schedule schedule{};
+  for (uint64_t limit : {0u, 1u}) {
+    ScopedRuleWorkBudget cap(k, {RuleWorkBudgetMode::Bounded, limit});
+    const auto step = graph_slice_state(k);
+    assert(step.window && step.limit == limit);
+    const auto slice = graph_labeling_model_slice(k, session);
+    assert(slice.status == GraphLabelingSliceStatus::Pending && !slice.work);
+    const auto dose = tactix_schedule_budget(&schedule, TACTIX_SCHED_GRAPH, step.limit, 0);
+    assert(!tactix_schedule_graph_continue(&schedule, dose, step, graph_slice_state(k)));
+  }
+  assert(graph_slice_state(k).limit == window.limit);
+  assert(graph_labeling_model_slice(k, session).work);
+}
+
+TEST(disabled_window_advances_to_repair) {
+  Kernel k;
+  ScopedHeuristics h(k);
+  graph_labeling_fixture(k, true);
+  k.graph_labeling_parameters.work[size_t(GraphLabelingStage::Window)] = 0;
+  auto &session = k.graph_labeling_session;
+  assert(graph_labeling_model_authenticate(k, session).status ==
+         GraphLabelingAuthenticationStatus::Authenticated);
+  assert(graph_labeling_model_slice(k, session).status == GraphLabelingSliceStatus::Pending);
+  assert(session.slice_limit() == 100000);
+  assert(graph_labeling_model_slice(k, session).status == GraphLabelingSliceStatus::Pending);
+  assert(session.slice_limit() == 200000);
 }
 
 // The whole-run Lucky instance 21 through the public executor.

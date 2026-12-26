@@ -834,6 +834,30 @@ void planned_proof(const std::string &stem, const std::string &mode, bool client
   tactix_release(s);
 }
 
+// Construction precedes Window. A Window-only suggestion is zero here,
+// even though the first stage has a finite profile and can be shortened.
+void check_graph_budget(const std::string &scratch) {
+  const auto fixtures = action_map::fixtures();
+  const auto it = std::find_if(fixtures.begin(), fixtures.end(), [](const auto &f) {
+    return f.name == "graph-labeling-permutation";
+  });
+  assert(it != fixtures.end());
+  unsigned completed = 0;
+  const tactix_planner planner{&completed, [](void *state, const tactix_observation *o, tactix_plan *p) {
+    if (p) p->arm[TACTIX_SCHED_GRAPH].effort = 1;
+    else {
+      const auto &a = o->history->accounts[TACTIX_SCHED_GRAPH];
+      assert(o->verdict == 10 && a.calls == 1 && a.adjusted == 1);
+      assert(a.last_native == 200000 && a.last_grant == 200);
+      assert(a.work && a.work <= a.last_grant);
+      ++*static_cast<unsigned *>(state);
+    }
+    return 1;
+  }, nullptr, 0};
+  const auto native = planned(*it, scratch, false, planner);
+  assert(planned(*it, scratch, true, planner) == native && completed == 2);
+}
+
 // Discovery can exhaust the startup budget before BVE sees a candidate.
 // A false admission here leaves the verdict and trajectory unchanged.
 void check_discovery_decline(const std::string &scratch, bool adaptive) {
@@ -885,6 +909,7 @@ int main(int argc, char **argv) {
     check_planner(scratch, adaptive);
     check_early_passes(scratch, adaptive);
     check_structured_terminal(scratch, adaptive);
+    check_graph_budget(scratch);
     for (bool client : {false, true}) {
       for (unsigned choice : {1u, 2u, 3u}) check_root_work(client, choice);
       check_root_work(client, 1, false);
