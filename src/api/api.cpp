@@ -2269,7 +2269,10 @@ static int result_code(tactix_solver *solver, ApplyResult res) {
 // roots, terminal states, dense steps and all other rule boundaries.
 static void check_rule_boundary(const Kernel &k, const RuleVTable *rule = nullptr) {
 #ifndef NDEBUG
-  static const bool exhaustive = std::getenv("TACTIX_CHECK_EXHAUSTIVE");
+  static const bool exhaustive = [] {
+    const char *value = std::getenv("TACTIX_CHECK_EXHAUSTIVE");
+    return value && !std::strcmp(value, "1");
+  }();
   if (!exhaustive && (!rule || search_step(*rule)) && k.level && !k.dense &&
       !k.inconsistent && !has_sat_assignment(k)) {
     kernel_check_search_invariants(k);

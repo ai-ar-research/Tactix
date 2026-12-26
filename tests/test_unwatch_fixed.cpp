@@ -1,11 +1,11 @@
 // Remember the linked library's build mode before enabling test assertions.
-#ifdef NDEBUG
-static constexpr bool library_assertions = false;
-#else
-static constexpr bool library_assertions = true;
+#ifndef NDEBUG
+#define TEST_DEBUG_AUDITS
 #endif
 #include "unit_test.hpp"
 #include "rule_test_utils.hpp"
+#include "tactix_c_api.hpp"
+#include "api/api_internal.hpp"
 #include <csignal>
 #include <sys/resource.h>
 #include <sys/wait.h>
@@ -35,6 +35,7 @@ static void fixed_slot(bool positive, bool flushed) {
   kernel_check_invariants(k);
 }
 
+#ifdef TEST_DEBUG_AUDITS
 template <class Check> static void expect_abort(Check check) {
   const pid_t child = fork();
   assert(child >= 0);
@@ -75,21 +76,58 @@ static void check_search_boundaries() {
     k.assigned[var_of(internalize(4))].reason = ref;
     kernel_check_search_invariants(k);
   });
+  expect_abort([&] {
+    for (Lit &lit : *clause_at(k.arena, ref))
+      if (lit == internalize(3))
+        lit = negate(lit); // all false and the implied literal is missing
+    kernel_check_search_invariants(k);
+  });
+
+  Kernel binary = kernel_with_vars(2);
+  add_external_clause(binary, {1, 2});
+  binary.watches.compact(a, [](WatchEntry) { return false; });
+  kernel_assign_decision(binary, negate(a));
+  assert(!kernel_propagate(binary) && !binary.values[b]);
+  expect_abort([&] { kernel_check_search_invariants(binary); });
 }
+
+static void check_public_boundaries() {
+  auto *solver = tactix_init();
+  for (int lit : {1, 2, 3, 0})
+    tactix_add(solver, lit);
+  assert(tactix_status(solver) == 0);
+  Kernel &k = api_detail::kernel_for_fixed_testing(solver);
+  const auto [ref, clause] = *arena_records(k.arena).begin();
+  kernel_unwatch_large(k, clause->lits[0], ref);
+  // Each child reads the setting for the first time at Decide.
+  expect_abort([&] {
+    setenv("TACTIX_CHECK_EXHAUSTIVE", "1", 1);
+    tactix_decide(solver, 3);
+  });
+  setenv("TACTIX_CHECK_EXHAUSTIVE", "0", 1);
+  assert(tactix_decide(solver, 3) == 0);
+  expect_abort([&] {
+    // Enumeration reaches the precheck without applying Restart.
+    tactix_rule_instances(solver, tactix_rule_id("Restart"), nullptr, 0);
+  });
+  tactix_release(solver);
+}
+#endif
 
 int main() {
   for (bool positive : {false, true})
     for (bool flushed : {false, true}) fixed_slot(positive, flushed);
-  if (library_assertions) {
-    check_search_boundaries();
-    for (int assigned : {0, 1, -1})
-      expect_abort([&] {
-        Kernel k = kernel_with_vars(3);
-        const Ref ref = add_external_clause(k, {1, 2, 3});
-        if (assigned) kernel_assign_decision(k, internalize(assigned));
-        kernel_unwatch_large(k, internalize(1), ref);
-        kernel_unwatch_large(k, internalize(1), ref); // absent, not fixed
-      });
-  }
+#ifdef TEST_DEBUG_AUDITS
+  check_search_boundaries();
+  check_public_boundaries();
+  for (int assigned : {0, 1, -1})
+    expect_abort([&] {
+      Kernel k = kernel_with_vars(3);
+      const Ref ref = add_external_clause(k, {1, 2, 3});
+      if (assigned) kernel_assign_decision(k, internalize(assigned));
+      kernel_unwatch_large(k, internalize(1), ref);
+      kernel_unwatch_large(k, internalize(1), ref); // absent, not fixed
+    });
+#endif
   puts("test_unwatch_fixed OK");
 }

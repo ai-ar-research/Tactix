@@ -3637,7 +3637,8 @@ void kernel_check_search_invariants(const Kernel &k) {
     if (a.affine) {
       assert(!a.binary && a.reason == AFFINE_REASON && a.level);
     } else if (a.binary) {
-      assert(a.reason < k.values.size() && k.values[a.reason] < 0);
+      if (a.level)
+        assert(a.reason < k.values.size() && k.values[a.reason] < 0);
     } else if (a.reason != DECISION_REASON && a.reason != UNIT_REASON) {
       assert(a.reason < k.arena.size());
       const Clause *reason = clause_at(k.arena, a.reason);
@@ -3778,19 +3779,19 @@ static void check_propagation_fixpoint(const Kernel &k) {
   if (kernel_propagation_fixpoint(k) && !k.conflict_valid && !k.pending.valid &&
       !k.inconsistent) {
     for (Lit lit = 0; lit < 2 * k.nvars; lit++) {
-      if (k.values[lit] >= 0)
+      if (k.values[lit] > 0)
         continue;
       for (const WatchEntry w : k.watches.entries(lit)) {
         if (!w.binary())
           continue;
-        // at a fixpoint, a binary watched by a false literal has its other
-        // literal true (else a missed conflict or unit)
+        // Check from either endpoint, even if the false literal's watch
+        // was lost. An unsatisfied binary must have two open literals.
         const Lit o = w.other();
-        if (k.values[o] <= 0) {
+        if (k.values[o] <= 0 && (k.values[lit] < 0 || k.values[o] < 0)) {
           fprintf(stderr,
                   "INVARIANT: %s binary (%d %d); "
                   "levels %u %u trailpos %u %u head %u size %zu level %u\n",
-                  k.values[o] < 0 ? "falsified" : "unit", externalize(lit),
+                  k.values[lit] && k.values[o] ? "falsified" : "unit", externalize(lit),
                   externalize(o), k.assigned[var_of(lit)].level,
                   k.assigned[var_of(o)].level, k.assigned[var_of(lit)].trail,
                   k.assigned[var_of(o)].trail, k.propagate_head,
