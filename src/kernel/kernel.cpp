@@ -3564,7 +3564,9 @@ uint64_t kernel_irredundant_clauses(const Kernel &k) {
 }
 
 #ifndef NDEBUG
-void kernel_check_invariants(const Kernel &k) {
+static void check_propagation_fixpoint(const Kernel &k);
+
+void kernel_check_search_invariants(const Kernel &k) {
   heuristics_check(k); // `H` sized to nvars (catches a missed Factor growth)
   // The proof never holds a root unit the kernel lacks, while the kernel is
   // consistent (a closing speculative round may leave retracted literals).
@@ -3634,81 +3636,71 @@ void kernel_check_invariants(const Kernel &k) {
     assert(a.level <= k.level);
     if (a.affine) {
       assert(!a.binary && a.reason == AFFINE_REASON && a.level);
-    } else if (!a.binary && a.reason != DECISION_REASON &&
-               a.reason != UNIT_REASON) {
+    } else if (a.binary) {
+      assert(a.reason < k.values.size() && k.values[a.reason] < 0);
+    } else if (a.reason != DECISION_REASON && a.reason != UNIT_REASON) {
       assert(a.reason < k.arena.size());
       const Clause *reason = clause_at(k.arena, a.reason);
       assert((!reason->garbage() ||
               (reason->detached_reason() && reason->reason() &&
                reason->redundant())) &&
              "live assignment names an unprotected garbage reason");
+      if (a.level) {
+        bool contains = false;
+        for (const Lit other : *reason) {
+          contains |= other == lit;
+          assert(other == lit || k.values[other] < 0);
+        }
+        assert(contains && "reason does not imply the assigned literal");
+      }
     }
     // a literal sits at or after the start of its level's frame; true-level
     // assignment leaves the trail non-level-sorted, so no upper bound.
     assert(a.level == 0 || i >= k.frames[a.level]);
   }
-  // every live large clause is watched on exactly lits[0] and lits[1], and the
-  // eager-subsumption register holds only real clause starts. Redundancy is
-  // not a register invariant: consumers re-test it (cadical analyze.cpp
-  // eager_subsume_recent; kissat learn.c:163).
-  uint32_t eager_seen = 0;
-  for (const auto [ref, c] : arena_records(k.arena)) {
-    for (const Ref r : k.eager_recent)
-      if (r == ref)
-        eager_seen++; // a live clause START; see the count check below
-    if (!c->garbage() && k.large_watches_connected && ref != k.stashed_clause &&
-        ref != k.stashed_negative_parent) {
-      // ...except on a root-assigned watched literal: the sparse collect
-      // drops a fixed literal's large entries (kissat collect.c, `if
-      // (!lit_fixed)`) while the unswept prefix clause stays live. Pinned by
-      // tests/test_kernel.cpp::test_sparse_collection_flushes_fixed_prefix_watch.
-      for (int w = 0; w < 2; w++) {
-        const Lit lit = c->lits[w];
-        bool found = false;
-        for (const WatchEntry w : k.watches.entries(lit))
-          if (!w.binary() && w.ref() == ref)
-            found = true;
-        assert((found || kernel_root_value(k, lit) != 0) &&
-               "clause not watched on a watched literal");
-      }
-    }
-  }
-  {
-    uint32_t eager_live = 0;
-    for (const Ref r : k.eager_recent)
-      if (r != INVALID_REF)
-        eager_live++;
-    assert(eager_seen == eager_live && "stale eager-subsumption register ref");
-  }
+  check_propagation_fixpoint(k);
+}
+
+void kernel_check_invariants(const Kernel &k) {
+  kernel_check_search_invariants(k);
+  // Record the two watched positions while checking the lists. Searching
+  // a whole list per clause is quadratic when many watches share a literal.
+  // Distinct clause starts are at least one header apart.
+  std::vector<uint8_t> watched(
+      k.large_watches_connected ? k.arena.size() / CLAUSE_HEADER_WORDS + 1 : 0);
+  std::vector<std::pair<Lit, Lit>> edges;
+  edges.reserve(2 * k.watches.binary_clauses());
   // A set per-list order bit permits the binary propagator's early break.
   std::vector<uint32_t> physical_binary, ordered_binary;
   std::vector<Ref> physical_large, ordered_large;
   for (Lit lit = 0; lit < 2 * k.nvars; lit++) {
     uint32_t binaries = 0;
-    if (k.watches.heads[lit].binaries_first()) {
-      bool large = false;
-      for (const WatchEntry w : k.watches.entries(lit)) {
-        if (w.binary()) {
-          binaries++;
-          assert(!large && "binary watch after a large one under binary-first");
-        } else
-          large = true;
-      }
-    } else {
-      for (const WatchEntry w : k.watches.entries(lit))
-        binaries += w.binary();
-    }
-    assert(binaries == k.watches.binary_size(lit) &&
-           "stale binary watch population");
+    bool large = false;
     for (const WatchEntry w : k.watches.entries(lit)) {
-      if (w.binary())
+      if (w.binary()) {
+        edges.emplace_back(lit, w.other());
+        binaries++;
+        assert((!large || !k.watches.heads[lit].binaries_first()) &&
+               "binary watch after a large one under binary-first");
         continue;
+      }
+      large = true;
+      assert(w.ref() < k.arena.size());
       const Clause *c = clause_at(k.arena, w.ref());
+      if (k.large_watches_connected && !c->garbage()) {
+        auto &mask = watched[w.ref() / CLAUSE_HEADER_WORDS];
+        if (c->lits[0] == lit)
+          mask |= 1;
+        if (c->lits[1] == lit)
+          mask |= 2;
+      }
       bool blocker_is_member = false;
       for (const Lit member : *c)
         blocker_is_member |= member == w.blocking();
       assert(blocker_is_member && "large-watch blocker outside its clause");
     }
+    assert(binaries == k.watches.binary_size(lit) &&
+           "stale binary watch population");
     if (!k.large_watches_connected)
       assert(!k.watches.heads[lit].has_large() &&
              "large watch retained while globally disconnected");
@@ -3740,37 +3732,61 @@ void kernel_check_invariants(const Kernel &k) {
              "dense ordered stream lost its cached large population");
     }
   }
-  // binary watch symmetry: every (l -> other) has its mirror (other -> l)
-  for (Lit lit = 0; lit < 2 * k.nvars; lit++) {
-    for (const WatchEntry w : k.watches.entries(lit)) {
-      if (!w.binary())
-        continue;
-      const Lit o = w.other();
-      bool mirror = false;
-      for (const WatchEntry m : k.watches.entries(o))
-        if (m.binary() && m.other() == lit)
-          mirror = true;
-      if (!mirror) {
-        fprintf(stderr, "INVARIANT: binary watch (%d %d) lost its mirror\n",
-                externalize(lit), externalize(o));
-        assert(false && "asymmetric binary watch");
+  // every live large clause is watched on exactly lits[0] and lits[1], and the
+  // eager-subsumption register holds only real clause starts. Redundancy is
+  // not a register invariant: consumers re-test it (cadical analyze.cpp
+  // eager_subsume_recent; kissat learn.c:163).
+  uint32_t eager_seen = 0;
+  for (const auto [ref, c] : arena_records(k.arena)) {
+    for (const Ref r : k.eager_recent)
+      if (r == ref)
+        eager_seen++; // a live clause START; see the count check below
+    if (!c->garbage() && k.large_watches_connected && ref != k.stashed_clause &&
+        ref != k.stashed_negative_parent) {
+      // ...except on a root-assigned watched literal: the sparse collect
+      // drops a fixed literal's large entries (kissat collect.c, `if
+      // (!lit_fixed)`) while the unswept prefix clause stays live. Pinned by
+      // tests/test_kernel.cpp::test_sparse_collection_flushes_fixed_prefix_watch.
+      for (int w = 0; w < 2; w++) {
+        const Lit lit = c->lits[w];
+        const auto mask = watched[ref / CLAUSE_HEADER_WORDS];
+        assert(((mask & (1u << w)) || kernel_root_value(k, lit) != 0) &&
+               "clause not watched on a watched literal");
       }
     }
   }
+  {
+    uint32_t eager_live = 0;
+    for (const Ref r : k.eager_recent)
+      if (r != INVALID_REF)
+        eager_live++;
+    assert(eager_seen == eager_live && "stale eager-subsumption register ref");
+  }
+  // Binary watch symmetry, without rescanning every neighbour's list.
+  std::sort(edges.begin(), edges.end());
+  for (const auto &[lit, other] : edges)
+    if (!std::binary_search(edges.begin(), edges.end(), std::pair{other, lit})) {
+      fprintf(stderr, "INVARIANT: binary watch (%d %d) lost its mirror\n",
+              externalize(lit), externalize(other));
+      assert(false && "asymmetric binary watch");
+    }
+}
 
+static void check_propagation_fixpoint(const Kernel &k) {
   // propagation completeness: fully propagated + no conflict in flight means
   // no clause is falsified; an outstanding binary-only debt is no fixpoint.
-  if (k.propagate_head == k.trail.size() &&
-      k.binary_only_head >= k.propagate_head && !k.conflict_valid &&
-      !k.pending.valid && !k.inconsistent) {
+  if (kernel_propagation_fixpoint(k) && !k.conflict_valid && !k.pending.valid &&
+      !k.inconsistent) {
     for (Lit lit = 0; lit < 2 * k.nvars; lit++) {
+      if (k.values[lit] >= 0)
+        continue;
       for (const WatchEntry w : k.watches.entries(lit)) {
         if (!w.binary())
           continue;
         // at a fixpoint, a binary watched by a false literal has its other
         // literal true (else a missed conflict or unit)
         const Lit o = w.other();
-        if (k.values[lit] < 0 && k.values[o] <= 0) {
+        if (k.values[o] <= 0) {
           fprintf(stderr,
                   "INVARIANT: %s binary (%d %d); "
                   "levels %u %u trailpos %u %u head %u size %zu level %u\n",
@@ -3794,8 +3810,9 @@ void kernel_check_invariants(const Kernel &k) {
           Lit last = INVALID_LIT;
           for (const Lit l : *c)
             if (k.values[l] >= 0) {
-              nonfalse++;
               last = l;
+              if (++nonfalse == 2)
+                break;
             }
           // fixpoint: no live clause may be falsified or unit
           assert(nonfalse > 0 && "falsified large clause escaped propagation");

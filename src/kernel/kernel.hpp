@@ -1984,6 +1984,7 @@ void kernel_flush_retired_redundant(Kernel &);
 uint64_t kernel_irredundant_clauses(const Kernel &);
 #ifndef NDEBUG
 void kernel_check_binirr_counts(const Kernel &);
+void kernel_check_search_invariants(const Kernel &);
 #endif
 
 void kernel_check_invariants(const Kernel &);

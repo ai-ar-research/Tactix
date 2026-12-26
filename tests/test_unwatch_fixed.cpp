@@ -35,19 +35,14 @@ static void fixed_slot(bool positive, bool flushed) {
   kernel_check_invariants(k);
 }
 
-static void missing_nonroot_remains_fatal(int assigned) {
+template <class Check> static void expect_abort(Check check) {
   const pid_t child = fork();
   assert(child >= 0);
   if (!child) {
     const rlimit no_core{0, 0};
     assert(setrlimit(RLIMIT_CORE, &no_core) == 0);
     close(STDERR_FILENO);
-    Kernel k = kernel_with_vars(3);
-    const Lit lits[3] = {internalize(1), internalize(2), internalize(3)};
-    const Ref ref = kernel_add_large_clause(k, lits, 3, false, 0);
-    if (assigned) kernel_assign_decision(k, internalize(assigned));
-    kernel_unwatch_large(k, lits[0], ref);
-    kernel_unwatch_large(k, lits[0], ref); // now absent, but NOT root-fixed
+    check();
     _exit(0);
   }
   int status = 0;
@@ -55,10 +50,46 @@ static void missing_nonroot_remains_fatal(int assigned) {
   assert(WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT);
 }
 
+static void check_search_boundaries() {
+  Kernel k = kernel_with_vars(5);
+  const Lit a = internalize(1), b = internalize(2);
+  const Ref ref = add_external_clause(k, {1, 2, 3});
+  add_external_clause(k, {1, 2, 4}); // same two lists, different clause
+  kernel_check_invariants(k);
+  for (const Lit lit : {a, b})
+    expect_abort([&] {
+      kernel_unwatch_large(k, lit, ref);
+      kernel_check_invariants(k);
+    });
+
+  kernel_assign_decision(k, negate(a));
+  kernel_assign_decision(k, negate(b));
+  kernel_check_search_invariants(k); // propagation is still owed
+  expect_abort([&] {
+    k.propagate_head = k.trail.size(); // simulate a missed nonroot unit
+    kernel_check_search_invariants(k);
+  });
+  assert(!kernel_propagate(k));
+  kernel_check_search_invariants(k);
+  expect_abort([&] {
+    k.assigned[var_of(internalize(4))].reason = ref;
+    kernel_check_search_invariants(k);
+  });
+}
+
 int main() {
   for (bool positive : {false, true})
     for (bool flushed : {false, true}) fixed_slot(positive, flushed);
-  if (library_assertions)
-    for (int assigned : {0, 1, -1}) missing_nonroot_remains_fatal(assigned);
+  if (library_assertions) {
+    check_search_boundaries();
+    for (int assigned : {0, 1, -1})
+      expect_abort([&] {
+        Kernel k = kernel_with_vars(3);
+        const Ref ref = add_external_clause(k, {1, 2, 3});
+        if (assigned) kernel_assign_decision(k, internalize(assigned));
+        kernel_unwatch_large(k, internalize(1), ref);
+        kernel_unwatch_large(k, internalize(1), ref); // absent, not fixed
+      });
+  }
   puts("test_unwatch_fixed OK");
 }

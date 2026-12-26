@@ -1795,6 +1795,14 @@ int configure_online_program(tactix_solver *solver, const tactix_online_program 
   return 0;
 }
 
+#ifndef NDEBUG
+static bool search_step(const RuleVTable &r) {
+  return r.tier == RuleTier::Micro &&
+         (r.guard == propagate_guard || r.guard == decide_guard ||
+          r.guard == analyze_guard);
+}
+#endif
+
 // The rule a public entry point names: registered, unretired and admitted by
 // its guard. `rejected` is the caller's own argument check, made before the
 // guard runs.
@@ -1806,6 +1814,11 @@ const RuleVTable *guarded_rule(tactix_solver *s, int rule_id,
       rejected)
     return nullptr;
   const RuleVTable &r = rules[rule_id];
+#ifndef NDEBUG
+  // Catch a damaged watch before a restart or rebuild can hide it.
+  if (s->kernel.level && !search_step(r))
+    kernel_check_invariants(s->kernel);
+#endif
   return rule_guard(r, s->kernel) ? &r : nullptr;
 }
 
@@ -2251,13 +2264,30 @@ static int result_code(tactix_solver *solver, ApplyResult res) {
   return 1;
 }
 
+// Direct Decide and Propagate also come through here. Always check the
+// trail, reasons and propagation completeness. Audit watch structure at
+// roots, terminal states, dense steps and all other rule boundaries.
+static void check_rule_boundary(const Kernel &k, const RuleVTable *rule = nullptr) {
+#ifndef NDEBUG
+  static const bool exhaustive = std::getenv("TACTIX_CHECK_EXHAUSTIVE");
+  if (!exhaustive && (!rule || search_step(*rule)) && k.level && !k.dense &&
+      !k.inconsistent && !has_sat_assignment(k)) {
+    kernel_check_search_invariants(k);
+    return;
+  }
+#else
+  (void)rule;
+#endif
+  kernel_check_invariants(k);
+}
+
 int tactix_apply(tactix_solver *s, int rule_id) {
   const RuleVTable *r = guarded_rule(s, rule_id);
   if (!r)
     return -1;
   const ApplyResult res =
       apply_published(s, [&] { return apply_rule(*r, s->kernel); });
-  kernel_check_invariants(s->kernel); // no-op in NDEBUG
+  check_rule_boundary(s->kernel, r);
   return result_code(s, res);
 }
 
@@ -2280,7 +2310,7 @@ int tactix_apply_instance(tactix_solver *s, int rule_id, uint64_t instance) {
       return apply_rule(*r, s->kernel); // canonical (the only instance if no slot)
     return apply_rule_instance(*r, s->kernel, instance);
   });
-  kernel_check_invariants(s->kernel); // no-op in NDEBUG
+  check_rule_boundary(s->kernel, r);
   return result_code(s, res);
 }
 
@@ -2737,7 +2767,7 @@ int tactix_apply_semantic_instance(tactix_solver *s, int rule_id,
       return apply_rule_semantic_instance(*r, s->kernel, instance);
     return apply_rule_instance(*r, s->kernel, instance);
   });
-  kernel_check_invariants(s->kernel);
+  check_rule_boundary(s->kernel, r);
   return result_code(s, result);
 }
 
@@ -3453,7 +3483,7 @@ int tactix_propagate(tactix_solver *s) {
   execution::execute_action(k, execution::CloseStartupCertificateRequest{});
   const ApplyResult result = propagate_publishing_roots(s);
   external_state_change(s);
-  kernel_check_invariants(k);
+  check_rule_boundary(k);
   return result_code(s, result);
 }
 
@@ -3891,7 +3921,7 @@ int tactix_decide(tactix_solver *s, int elit) {
     heuristics_note_target_decision(s->kernel, l, s->kernel.h->stable);
   if (!ok)
     external_state_change(s);
-  kernel_check_invariants(s->kernel); // no-op in NDEBUG
+  check_rule_boundary(s->kernel);
   return ok;
 }
 
