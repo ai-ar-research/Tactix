@@ -389,9 +389,7 @@ static int analyze_conflict(strategy *t) {
   const uint64_t rounds = *t->reason_bump_rounds, aborted = *t->reason_bump_aborted;
   uint64_t target = TACTIX_ANALYZE_TARGET_CHRONO;
   if (t->set.analysis.conflict_er &&
-      tactix_schedule_allows(&t->schedule, TACTIX_SCHED_ER, *t->conflicts) &&
-      (!t->set.analysis.conflict_er_auto ||
-       tactix_schedule_nominate(&t->schedule, t->clocks[ELIMINATE].rounds, *t->er_definitions)))
+      tactix_schedule_allows(&t->schedule, TACTIX_SCHED_ER, *t->conflicts))
     target = t->set.analysis.conflict_er_auto ? TACTIX_ANALYZE_TARGET_CHRONO_ER_AUTO
                                              : TACTIX_ANALYZE_TARGET_CHRONO_ER;
   const int code = tactix_apply_semantic_instance(t->s, t->conflict_analysis, target);
@@ -529,7 +527,7 @@ static int restart(strategy *t) {
     const int affine = t->set.enabled.affine_search && (observe(t, TACTIX_OBSERVE_AFFINE_SESSION) & 2);
     if ((affine || ds_graph_labeling_due(t)) && ds_propagate(t) != OK) return UNSAT;
     tactix_schedule *s = &t->schedule;
-    const int review = !keep && (s->adaptive || s->external) &&
+    const int review = !keep && s->external &&
         tactix_schedule_checkpoint(s, ds_progress(t)) &&
         observe(t, TACTIX_OBSERVE_PROPAGATION_FIXPOINT) && !observe(t, TACTIX_OBSERVE_CONFLICT) &&
         !(t->stop && *t->stop);

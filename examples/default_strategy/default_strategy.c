@@ -400,7 +400,6 @@ int tactix_default_solve_planned(tactix *s, volatile sig_atomic_t *stop, const t
   t->planner = planner;
   t->schedule.minimum = t->set.inprocess.minimum_effort_ticks;
   t->schedule.startup = 1;
-  t->schedule.adaptive = t->set.adaptive_schedule;
   t->schedule.trace = t->set.schedule_trace;
   t->er_definitions = ds_counter(s, "conflict_er_definitions");
   t->switches = ds_counter(s, "switched");
@@ -472,7 +471,7 @@ int tactix_default_solve_planned(tactix *s, volatile sig_atomic_t *stop, const t
     ds_pose_vivify_tiers(t);
     reset_schedule(t);
     ds_inprocess_build(t);
-    if ((planner || t->schedule.adaptive) && ds_review_plan(t) != 1) verdict = STOPPED;
+    if (planner && ds_review_plan(t) != 1) verdict = STOPPED;
     if (!tactix_schedule_allows(&t->schedule, TACTIX_SCHED_WALK, *t->conflicts)) t->cc_deferred = 0;
     if (!verdict) verdict = startup(t);
     if (!verdict && !t->unported) verdict = ds_search(t);

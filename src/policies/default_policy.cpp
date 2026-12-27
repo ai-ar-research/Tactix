@@ -1526,9 +1526,7 @@ void DefaultStrategyConfig::visit_settings(Sink &sink) const {
       ("sweep_resume", ip.sweep_parameters.resume)
       ("sweep_force_general_proof", ip.sweep_parameters.force_general_proof)
       TACTIX_SNAPSHOT_DEFAULT_SETTINGS(INPROCESS_PRODUCTIVITY, ip);
-  if (ip.adaptive_schedule || ip.schedule_trace)
-    SnapshotGroup<Sink>{sink, "schedule"}
-        ("adaptive", ip.adaptive_schedule)("trace", ip.schedule_trace);
+  if (ip.schedule_trace) SnapshotGroup<Sink>{sink, "schedule"}("trace", ip.schedule_trace);
   if (ip.factor_parameters.fx) {
     const auto &fx = ip.factor_parameters.fx_options;
     SnapshotGroup<Sink>{sink, "factor_fx"}
@@ -2803,8 +2801,6 @@ void configure_strategy_options(DefaultStrategyConfig &config_) {
 #undef CHOICE
 #undef SPECIAL
 
-  if (const int mode = strategy_choice("TACTIX_SCHEDULE_POLICY"); mode >= 0)
-    config_.inprocess.adaptive_schedule = mode != 0;
   if (const int mode = strategy_choice("TACTIX_CONFLICT_ER"); mode >= 0) {
     config_.analysis.conflict_er = mode != 0;
     config_.analysis.conflict_er_auto = mode == 2;
@@ -2921,7 +2917,6 @@ void DefaultPolicy::configure_from_env(const Kernel &) {
 
 void DefaultInprocessScheduler::configure() {
   const auto &cfg = config();
-  schedule.adaptive = cfg.adaptive_schedule;
   schedule.trace = cfg.schedule_trace;
   closure_delay_ = cfg.closure_delay;
   slot_clocks_split_ = cfg.split_clocks;
@@ -2934,7 +2929,6 @@ void DefaultInprocessScheduler::configure() {
 
 void DefaultInprocessScheduler::reset(const Kernel &) {
   schedule = {};
-  schedule.adaptive = config().adaptive_schedule;
   schedule.trace = config().schedule_trace;
   initialized_ = false;
   search_limits_initialized_ = false;
@@ -3942,10 +3936,7 @@ auto DefaultPolicy::analyze_search_conflict(Kernel &k, SearchContext &c) {
   request.target_mode = AnalysisTarget::Chrono;
   request.retier_schedule = retier_;
   if (config_.analysis.conflict_er &&
-      tactix_schedule_allows(&inprocess_.schedule, TACTIX_SCHED_ER, k.stats.conflicts) &&
-      (!config_.analysis.conflict_er_auto ||
-       tactix_schedule_nominate(&inprocess_.schedule, inprocess_.elim_clock.rounds,
-                                k.stats.conflict_er_definitions)))
+      tactix_schedule_allows(&inprocess_.schedule, TACTIX_SCHED_ER, k.stats.conflicts))
     request.conflict_er = config_.analysis.conflict_er_auto
         ? execution::ConflictErMode::Automatic : execution::ConflictErMode::Eager;
   assert(k.conflict_reuse_chrono_levels == chrono_levels);
@@ -4435,7 +4426,7 @@ int DefaultPolicy::solve_impl(Kernel &k, volatile sig_atomic_t *stop,
     }
   }
 
-  if (planner_ || schedule.adaptive) {
+  if (planner_) {
     if (review_plan(k) != 1) return finish(0);
     if (!tactix_schedule_allows(&schedule, TACTIX_SCHED_WALK, k.stats.conflicts))
       configuration_checking_preprocessing_deferred_ = false;
@@ -5235,7 +5226,7 @@ int DefaultPolicy::after_restart(Kernel &k, SearchContext &c) {
         return 20;
     }
     auto &s = inprocess_.schedule;
-    const bool review = !c.restart_keep && (s.adaptive || s.external) &&
+    const bool review = !c.restart_keep && s.external &&
         tactix_schedule_checkpoint(&s, search_progress(k)) &&
         kernel_propagation_fixpoint(k) && !k.conflict_valid && !kernel_terminating(k);
     if (review) {
@@ -6321,9 +6312,10 @@ DefaultInprocessScheduler::run_batch_entry(Kernel &k, SlotEntry &e, const RuleVT
     ar = run_vivify_dose(k, e, r, limit, ctx.completion);
   } else if (budgeted && factor_entry) {
     const auto factor = sample_if_enabled(schedule, k, TACTIX_SCHED_FACTOR);
-    const auto before_fx = sample_if_enabled(schedule, k, TACTIX_SCHED_FX);
-    const bool available = (config().factor_parameters.fx || k.factor_fx) && !e.delay_count &&
-                           (!tactix_schedule_observing(&schedule) || before_fx.available);
+    // Eligibility is identical with and without an observer.
+    const auto before_fx = reasoning_sample(k, TACTIX_SCHED_FX);
+    const bool available = (config().factor_parameters.fx || k.factor_fx) &&
+                           !e.delay_count && before_fx.available;
     const auto plan = tactix_schedule_factor(&schedule, search_progress(k),
                                              limit - e.meter(k), available);
     const auto ceiling = e.meter(k) + plan.factor.grant;
@@ -6919,7 +6911,7 @@ int DefaultInprocessScheduler::run_phase(Kernel &k, SlotGroup group,
       if (!followup) e.tm.dec_preprocess++;
       if (!followup || !slot_entry_admissible(e, k, ctx)) {
         if (schedule.trace)
-          tactix_schedule_slot(&schedule, e.rule, r.name, k.stats.conflicts, 0, 0, 0, false, false, nullptr);
+          tactix_schedule_slot(&schedule, e.rule, r.name, k.stats.conflicts, 0, 0, 0, false, false);
         continue;
       }
       const bool substitute = !std::strcmp(r.name, "Substitute");
@@ -6968,8 +6960,7 @@ int DefaultInprocessScheduler::run_phase(Kernel &k, SlotGroup group,
       if (tactix_schedule_observing(&schedule))
         tactix_schedule_slot(&schedule, e.rule, r.name, k.stats.conflicts, start_meter,
                              e.meter ? e.meter(k) : 0, e.limit, e.tm.admitted != admitted_before,
-                             k.touch_epoch != edits || k.stats.root_assignments != root_assignments_before,
-                             &e.exhausted);
+                             k.touch_epoch != edits || k.stats.root_assignments != root_assignments_before);
       // Kissat's root assignment removes a variable from both rankings at once;
       // publish that lifecycle at the rule boundary before
       // eliminated/substituted events. Substitute consumed roots per SCC round,
@@ -7201,7 +7192,7 @@ void DefaultInprocessScheduler::set_entry_limit(SlotEntry &e, Kernel &k) {
   const auto arm = startup_fast_bve ? TACTIX_SCHED_FAST_ELIMINATE :
       e.group == SlotGroup::Probe ? TACTIX_SCHED_PROBE : TACTIX_SCHED_ELIMINATE;
   e.limit = e.meter(k) + tactix_schedule_rule(&schedule, arm, e.rule, rules[e.rule].name,
-                                               delta, k.stats.conflicts, e.exhausted);
+                                               delta, k.stats.conflicts);
 #ifdef TACTIX_ENABLE_RULE_JOURNAL
   e.journal_reference = reference;
 #endif

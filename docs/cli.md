@@ -202,17 +202,15 @@ and [extended resolution](extended-resolution.md).
 
 ### Schedule optional reasoning
 
-`--schedule-policy=kissat` is the default. To let the controller adjust
-the timing and effort of optional work during a solve, use
-`--schedule-policy=adaptive`. Both policies use the same rule guards,
-proof routes and branching seed.
+The default controller follows Kissat's schedule. To inspect the
+choices without changing the policy, enable the trace.
 
 ```sh
 status=0
-TACTIX_SCHEDULE_TRACE=1 build/release/tactix --schedule-policy=adaptive \
-  "$cnf/random3sat-sat.cnf" > adaptive.out 2>schedule.log || status=$?
+TACTIX_SCHEDULE_TRACE=1 build/release/tactix \
+  "$cnf/random3sat-sat.cnf" > solver.out 2>schedule.log || status=$?
 test "$status" -eq 10
-python3 tools/fuzz/checkmodel "$cnf/random3sat-sat.cnf" adaptive.out
+python3 tools/fuzz/checkmodel "$cnf/random3sat-sat.cnf" solver.out
 head schedule.log
 ```
 
@@ -228,16 +226,12 @@ done. A `feedback` record compares subsequent search with earlier
 intervals in the same mode. The log samples frequent affine steps,
 restarts and repeated policy declines. Use untraced runs for timing.
 
-A `plan` entry marks a review. It reports the next eligible tick,
-the pending action mask and the requested search configuration.
-The native CLI prints `c schedule` totals and a `c plans` summary
-when tracing or adapting. `reviews` includes entry. `proposals` counts
-new evidence for a budget change and `applied` counts reservations.
-`passed` counts actions that finished while their proposal was waiting.
-`max_lag` measures the longest wait to review in search ticks.
-`pending` counts proposals still waiting at exit. `c plan-declines`
-counts explicit deferrals separately from adaptive skips. A solve
-can finish with no opportunity to review a proposal.
+When tracing, the native CLI prints `c schedule` totals.
+Clients with a [planner](strategies.md#schedule-optional-reasoning)
+also see a `plan` entry at each review, including the initial choice,
+with the next eligible tick and the requested search configuration.
+`c plans` reports the review count and `c plan-declines` counts
+explicit deferrals.
 
 A change in a plan can leave execution unchanged. For example, a
 smaller Eliminate grant can leave both Strengthen and BVE at their

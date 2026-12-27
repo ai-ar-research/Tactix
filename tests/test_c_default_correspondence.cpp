@@ -509,14 +509,13 @@ std::string planned(const Fixture &f, const std::string &scratch, bool client, c
 
 // A different strategy drives the same executor. Exercise real full and
 // partial restarts, including a change of all three search axes in place.
-void check_planner(const std::string &scratch, bool adaptive) {
+void check_planner(const std::string &scratch) {
   Fixture f;
   f.name = "planned-search";
   f.dimacs = pigeonhole_dimacs(7, 6);
-  f.configure = [adaptive](DefaultStrategyConfig &c, Kernel &) {
+  f.configure = [](DefaultStrategyConfig &c, Kernel &) {
     search_fixture(c);
     c.startup_count.enabled = false;
-    c.inprocess.adaptive_schedule = adaptive;
     c.restart.initial_interval = c.restart.reluctant_period = 8;
     c.restart.glue_margin = 0.5;
   };
@@ -625,7 +624,7 @@ void check_planner(const std::string &scratch, bool adaptive) {
 
 // A one-shot invitation may bring a complete legal pass forward. Ranking
 // Walk above the ordinary slot exercises the same warmup and publication path.
-void check_early_passes(const std::string &scratch, bool adaptive) {
+void check_early_passes(const std::string &scratch) {
   struct Driver {
     uint8_t phase;
     bool completed = false;
@@ -641,7 +640,6 @@ void check_early_passes(const std::string &scratch, bool adaptive) {
       search_fixture(c);
       c.rephase.walk_warmup = true;
       c.startup_count.enabled = false;
-      c.inprocess.adaptive_schedule = adaptive;
       c.branching.focused_phase_pattern = {1, -1};
     };
     const tactix_planner planner{&driver, [](void *state, const tactix_observation *o, tactix_plan *p) {
@@ -680,14 +678,13 @@ void check_early_passes(const std::string &scratch, bool adaptive) {
 
 // When startup hands the model constructor to Probe, it can finish the
 // phase before the occurrence session opens.
-void check_structured_terminal(const std::string &scratch, bool adaptive) {
+void check_structured_terminal(const std::string &scratch) {
   Fixture f;
   f.name = "planned-structured-terminal";
   f.dimacs = {{1, 2}};
-  f.configure = [adaptive](DefaultStrategyConfig &c, Kernel &) {
+  f.configure = [](DefaultStrategyConfig &c, Kernel &) {
     search_fixture(c);
     c.startup_count.enabled = false;
-    c.inprocess.adaptive_schedule = adaptive;
     c.inprocess.structured_root_before_lucky = false;
     strategy::OnlineInvocation lucky;
     lucky.id = 1;
@@ -860,17 +857,16 @@ void check_graph_budget(const std::string &scratch) {
 
 // Discovery can exhaust the startup budget before BVE sees a candidate.
 // A false admission here leaves the verdict and trajectory unchanged.
-void check_discovery_decline(const std::string &scratch, bool adaptive) {
+void check_discovery_decline(const std::string &scratch) {
   Fixture f;
   f.name = "discovery-budget";
   f.dimacs = pigeonhole_dimacs(5, 4);
-  f.configure = [adaptive](DefaultStrategyConfig &c, Kernel &) {
+  f.configure = [](DefaultStrategyConfig &c, Kernel &) {
     search_fixture(c);
     c.inprocess.program = {{92, "BVE", strategy::InprocessPhase::Eliminate, true}};
     c.inprocess.initial_fast_elimination = true;
     c.inprocess.preprocess_initial_ticks = 10;
     c.inprocess.schedule_trace = true;
-    c.inprocess.adaptive_schedule = adaptive;
   };
   const auto transcript = [&](const Solver &solve) {
     FILE *log = std::tmpfile();
@@ -902,13 +898,13 @@ int main(int argc, char **argv) {
     return 0;
   }
   const bool extended = argc > 1 && !std::strcmp(argv[1], "--extended");
-  const bool adaptive = argc > 1 && !std::strcmp(argv[argc - 1], "--adaptive");
+  const bool observed = argc > 1 && !std::strcmp(argv[argc - 1], "--observed");
   const std::string scratch = scratch_dir();
-  if (!extended) check_discovery_decline(scratch, adaptive);
-  if (!extended) {
-    check_planner(scratch, adaptive);
-    check_early_passes(scratch, adaptive);
-    check_structured_terminal(scratch, adaptive);
+  if (!extended && !observed) {
+    check_discovery_decline(scratch);
+    check_planner(scratch);
+    check_early_passes(scratch);
+    check_structured_terminal(scratch);
     check_graph_budget(scratch);
     for (bool client : {false, true}) {
       for (unsigned choice : {1u, 2u, 3u}) check_root_work(client, choice);
@@ -924,12 +920,26 @@ int main(int argc, char **argv) {
     return line;
   };
   for (const Fixture &fixture : all_fixtures(extended)) {
+    if (observed) {
+      // A passive reader must not change even the first FX invitation or delay.
+      const tactix_planner reader{nullptr, [](void *, const tactix_observation *o, tactix_plan *) {
+        assert(o->history && !o->search.level);
+        return 1;
+      }, nullptr, 0};
+      const auto reference = emit(fixture, scratch, solve_policy);
+      const auto prior = mismatches;
+      for (bool client : {false, true})
+        if (planned(fixture, scratch, client, reader) != reference) {
+          std::cout << fixture.name << " diverged with a passive planner, client=" << client << '\n';
+          ++mismatches;
+        }
+      if (prior == mismatches) ++matched;
+      continue;
+    }
     bool native_reached = false, c_reached = false;
     const auto record_reach = [&](const Solver &solve, bool &reached) -> Solver {
       return [&, solve](tactix_c_handle *s, const DefaultStrategyConfig &config) {
-        auto settings = config;
-        settings.inprocess.adaptive_schedule = adaptive;
-        const int verdict = solve(s, settings);
+        const int verdict = solve(s, config);
         const auto &stats = api_detail::kernel_for_fixed_testing(s).stats;
         if (fixture.name.starts_with("early-walk"))
           reached = verdict == 10 && !stats.conflicts && stats.walks && stats.walk_steps &&

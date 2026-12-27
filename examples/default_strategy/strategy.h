@@ -111,7 +111,7 @@ typedef struct {
   } inprocess;
   uint64_t startup_matching, startup_affine_quotient;
   uint64_t factor_fx, factor_fx_effort_floor;
-  int adaptive_schedule, schedule_trace;
+  int schedule_trace;
 } settings;
 #undef DS_U64
 #undef DS_REAL
@@ -146,7 +146,6 @@ enum { PROBE, ELIMINATE };
 /* DefaultInprocessScheduler::SlotEntry: one occurrence of the program. */
 typedef struct {
   uint64_t limit, cursor;
-  unsigned exhausted;
   int rule, group, enabled, preprocess, defer_preprocess, dosed, budget_aware;
   int instances, cursor_enabled, followup, order, tick_stat, admitted;
   int metered, shared_meter, delayed, delay_delta; /* tactix_strategy_read_rule */

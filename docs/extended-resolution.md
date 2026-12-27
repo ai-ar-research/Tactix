@@ -46,10 +46,9 @@ increase of two clauses before other simplification.
 The default is `--conflict-er=auto`. Try `--conflict-er=1` for eager definitions or
 `--conflict-er=0` to disable them. Library clients can set `TACTIX_CONFLICT_ER` to
 `"auto"`, `"1"` or `"0"` with `tactix_set_default_option`.
-The [adaptive schedule](cli.md#schedule-optional-reasoning) stops collecting
-automatic candidates if the first Eliminate pass ends with no conflict-clause
-definition. Later automatic batches need an existing definition to run.
-Eager mode keeps collecting candidates.
+After the first Eliminate pass, automatic batches require an
+existing definition. A [caller plan](strategies.md#schedule-optional-reasoning)
+can defer ER or select smaller-row lookups for a batch.
 
 At a propagated sparse root, `tactix_factor_learned_pair` takes two live
 learned clauses of at least three literals each. Supply the two heads and

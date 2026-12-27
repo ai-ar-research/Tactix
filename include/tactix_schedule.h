@@ -24,17 +24,12 @@ typedef struct {
 } tactix_schedule_choice;
 
 typedef struct {
-  uint64_t runs, last_tick, last_conflict, price, idle, saving, credit;
-  uint64_t offers, calls, adjusted, skipped, declined, work, cost, last_native, last_grant;
-  uint64_t observed_cost, observed_search, resume, proposed_cost, proposed_search;
-  unsigned share;
+  uint64_t offers, calls, adjusted, declined, work, cost, last_native, last_grant;
   uint64_t publications, later_conflicts, later_ticks, later_expected;
   unsigned bundle;
-  int trial, blocked;
 } tactix_schedule_account;
 
-/* Zero initialize for native scheduling. Each solver owns one instance.
- * Only completed observations can train a subsequent reservation. */
+/* Per-rule observations use the rule's own work units. */
 typedef struct {
   uint64_t offers, runs, granted, work, effects;
 } tactix_rule_history;
@@ -48,7 +43,7 @@ typedef struct {
 } tactix_program_result;
 
 typedef struct tactix_schedule {
-  int adaptive, trace;
+  int trace;
   tactix_schedule_account accounts[TACTIX_SCHED_COUNT];
   tactix_schedule_progress start, phase_start;
   tactix_schedule_arm phase;
@@ -58,10 +53,8 @@ typedef struct tactix_schedule {
   unsigned pending;
   int started;
   tactix_plan plan;
-  uint64_t minimum, reviews, next_review, last_review, since, proposals;
-  uint64_t applied, passed, max_lag, rotations;
+  uint64_t minimum, reviews, next_review, last_review, rotations;
   tactix_search_profile installed;
-  unsigned ready, withheld;
   int external;
   tactix_rule_history rules[TACTIX_PLAN_RULES];
   uint32_t lucky_offers, lucky_runs;
@@ -78,7 +71,7 @@ int tactix_schedule_execute(struct tactix_solver *, tactix_schedule *, const tac
 tactix_observation tactix_schedule_observe(struct tactix_solver *);
 static inline int tactix_schedule_due_review(const tactix_schedule *s, uint64_t conflicts,
                                              uint64_t ticks) {
-  return (s->ready || s->external) && ticks >= s->next_review && conflicts > s->last_review;
+  return s->external && ticks >= s->next_review && conflicts > s->last_review;
 }
 static inline int tactix_schedule_allows(const tactix_schedule *s, tactix_schedule_arm arm,
                                          uint64_t conflicts) {
@@ -193,7 +186,7 @@ int tactix_schedule_checkpoint(tactix_schedule *, tactix_schedule_progress);
 /* One optional propagation service at an authenticated fixpoint. Existing
  * reasons must always be delivered, even if future work is deferred. */
 static inline int tactix_schedule_step(tactix_schedule *s, tactix_schedule_progress p, int owed) {
-  return owed || (!s->adaptive && !s->trace && !s->external) ||
+  return owed || (!s->trace && !s->external) ||
          tactix_schedule_select(s, TACTIX_OFFER(TACTIX_SCHED_AFFINE_STEP), p) ==
              TACTIX_SCHED_AFFINE_STEP;
 }
@@ -202,10 +195,10 @@ static inline int tactix_schedule_step(tactix_schedule *s, tactix_schedule_progr
  * effort floor, the shared forward meter and the BVE ramp retain their
  * native meanings. Pass the allowance remaining on this occurrence. */
 uint64_t tactix_schedule_rule(tactix_schedule *, tactix_schedule_arm phase,
-    int id, const char *rule, uint64_t native, uint64_t conflicts, unsigned exhausted);
+    int id, const char *rule, uint64_t native, uint64_t conflicts);
 void tactix_schedule_slot(tactix_schedule *, int id, const char *rule, uint64_t conflicts,
                           uint64_t start, uint64_t meter, uint64_t limit, int admitted,
-                          int effective, unsigned *exhausted);
+                          int effective);
 
 /* A dose is offered after the ordinary budget, material and delay guards.
  * FX uses the owner's shared meter. Discovery and atomic continuations
@@ -253,20 +246,13 @@ static inline tactix_schedule_intersection tactix_schedule_er(
   tactix_schedule_intersection plan = {{TACTIX_SCHED_SEARCH, 0, 0}, 0};
   if (tactix_schedule_select(s, TACTIX_OFFER(TACTIX_SCHED_ER), p) == TACTIX_SCHED_ER) {
     plan.batch = tactix_schedule_budget(s, TACTIX_SCHED_ER, 1, p.conflicts);
-    plan.smaller_row = s->adaptive;
+    plan.smaller_row = s->plan.er_smaller_row;
   }
   return plan;
 }
 
-/* An ER nomination has no consumer once the automatic policy's window
- * for a first definition has closed. Explicit/eager ER is independent. */
-static inline int tactix_schedule_nominate(const tactix_schedule *s,
-                                          uint64_t eliminations, uint64_t definitions) {
-  return !s->adaptive || !eliminations || definitions;
-}
-
 static inline int tactix_schedule_observing(const tactix_schedule *s) {
-  return s->adaptive || s->trace || s->external;
+  return s->trace || s->external;
 }
 
 /* Shared Kissat curve for phase clocks and natural-root services. */

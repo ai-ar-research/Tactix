@@ -256,8 +256,8 @@ or a branching decision.
 
 ### Use the scheduling operations directly
 
-Zero-initialize one `tactix_schedule` per solver. Set `adaptive` to
-1 for feedback and set `minimum` in search ticks. Mark startup with
+Zero-initialize one `tactix_schedule` per solver. Set `minimum` in
+search ticks for the default review interval. Mark startup with
 `startup = 1`. Use `tactix_schedule_review` at entry when planning
 and `tactix_schedule_start_search` at the end of preprocessing.
 
@@ -281,28 +281,27 @@ and `tactix_schedule_start_search` at the end of preprocessing.
    whether to call `tactix_schedule_review`. Install a replacement
    before running further services. Each guard remains live.
 
-The controller uses fitted search ticks for cost comparisons. Native
-rule meters can count very different operations. For instance, a Walk
-step and a resolution have different prices. Adaptation looks for repeated
-idle work, protects immediate results and compares subsequent ticks per
-conflict with earlier search in the same mode. Actions run together share
-the following search interval. After an isolated trial, the controller
-restores the native allowance for the rest of the solve if the extra
-search cost exceeds the predicted saving.
+The controller reports estimated costs in fitted search ticks.
+A Walk step and a resolution have different prices. The caller can
+inspect work, publications and the next search interval in the
+account for each action. Actions performed together share that
+interval. The controller compares ticks per conflict against earlier
+intervals in the same mode. The default policy keeps its own clocks
+and allowances regardless of this estimate.
 
 When comparing policies offline, distinguish a requested change,
 a changed rule grant and a change in work. Match the actions before
 the intervention and the search mode, conflict interval and other
 contributors to the subsequent observation. The same actions can
 produce different feedback when one policy closes the interval at
-an earlier restart. A restoration is a conservative response to a
-forecast error. It cannot tell you how search would have progressed
-with the old grant.
+an earlier restart. A single observation cannot tell you how
+search would have progressed with a different grant.
 
 Exhausting a Factor allowance can leave unvisited seeds marked for the
 next pass. A pass with no publication can still advance that queue.
 The controller preserves the ordinary ceiling and decides separately
-whether to admit FX. For a dose with `preview` set, add
+whether to admit FX. Set `factor_preview` on a plan to enable estimates
+after search starts. For a dose with `preview` set, add
 `TACTIX_FACTOR_DOSE_PREVIEW` to the begin operation. An abandoned
 growth step funds a read-only estimate in the next sweep. Its mean
 cost per column determines when to try. The executor skips matching
@@ -311,7 +310,8 @@ before candidate selection. The same logical charge still protects
 the seed queue, FX and any earlier profitable prefix. The planner
 prices executed work, including unsuccessful estimates.
 
-An ER batch uses one grant for its entire census.
+An ER batch uses one grant for its entire census. A planner can set
+`er_smaller_row` to bound the work of each intersection.
 When the ER plan sets `smaller_row`, pass
 `TACTIX_CONFLICT_ER_SMALLER_ROW` to `TACTIX_SUPPORT_CONFLICT_ER_BATCH`.
 The executor then bounds lookups by the smaller live row for each pair.
@@ -322,8 +322,8 @@ The state contains values only. To compare two choices, copy the controller
 and use the same progress, offers and native allowances. Selection and
 settlement can change the copy. Observations and decisions are separate
 from applying a rule, so an experimental planner can evaluate legal choices
-without modifying the solver. The supplied planner is deterministic and
-uses no wall clock or proof data.
+without modifying the solver. To keep search deterministic, base proposals
+on these observations and exclude wall time and proof data.
 
 ## Run the teaching examples
 

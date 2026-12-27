@@ -266,7 +266,7 @@ if(TACTIX_BUILD_TESTS)
       ramsey_cli default_public_replay online_inprocess
       connected_occurrence pbp_deletion_identity_cli symmetry_clause_multiset
       event_trace_zero_overhead analysis_native_target automatic_proof
-      feedback_provenance c_default_correspondence_extended c_default_adaptive_extended)
+      feedback_provenance c_default_correspondence_extended c_default_observed_extended)
   # Set labels in the directory that registered the tests for CMake 3.25–3.27.
   function(tactix_label_extended_tests)
     get_property(directory_tests DIRECTORY PROPERTY TESTS)

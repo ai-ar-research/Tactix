@@ -385,7 +385,7 @@ static void set_entry_limit(strategy *t, slot_entry *e) {
   const tactix_schedule_arm arm = t->fastel_active ? TACTIX_SCHED_FAST_ELIMINATE :
       e->group == PROBE ? TACTIX_SCHED_PROBE : TACTIX_SCHED_ELIMINATE;
   e->limit = spent + tactix_schedule_rule(&t->schedule, arm, e->rule, e->name, delta,
-                                           *t->conflicts, e->exhausted);
+                                           *t->conflicts);
   /* One forward-steps ceiling per elimination round, shared by C1 and C2. */
   if (e->shared_meter) {
     if (t->forward_pair_limit)
@@ -554,9 +554,8 @@ static int run_budgeted_batch(strategy *t, slot_entry *e, uint64_t limit, int fa
 
 static int run_factor_dose(strategy *t, slot_entry *e, uint64_t limit) {
   const tactix_schedule_sample factor = ds_sample(t, TACTIX_SCHED_FACTOR);
-  const tactix_schedule_sample before = ds_sample(t, TACTIX_SCHED_FX);
-  const int available = t->set.factor_fx && !e->delay_count &&
-                        (!tactix_schedule_observing(&t->schedule) || before.available);
+  const tactix_schedule_sample before = tactix_schedule_read(t->s, TACTIX_SCHED_FX);
+  const int available = t->set.factor_fx && !e->delay_count && before.available;
   const tactix_schedule_dose plan = tactix_schedule_factor(&t->schedule, ds_progress(t),
                                                            limit - meter(t, e), available);
   limit = meter(t, e) + plan.factor.grant;
@@ -1173,7 +1172,7 @@ static int run_slots(strategy *t, phase_context *ctx) {
     if (!followup_admissible(t, e, ctx->congruence_changed, ctx->sweep_changed) ||
         !slot_entry_admissible(t, e, ctx->phase_unsat)) {
       if (t->schedule.trace)
-        tactix_schedule_slot(&t->schedule, e->rule, e->name, *t->conflicts, 0, 0, 0, 0, 0, NULL);
+        tactix_schedule_slot(&t->schedule, e->rule, e->name, *t->conflicts, 0, 0, 0, 0, 0);
       continue;
     }
     e->admitted = 0;
@@ -1192,7 +1191,7 @@ static int run_slots(strategy *t, phase_context *ctx) {
         changed = before.edits != after.edits || before.roots != after.roots;
       }
       tactix_schedule_slot(&t->schedule, e->rule, e->name, *t->conflicts, start,
-                           e->metered ? meter(t, e) : 0, e->limit, e->admitted, changed, &e->exhausted);
+                           e->metered ? meter(t, e) : 0, e->limit, e->admitted, changed);
     }
     if (!strcmp(e->name, "Congruence")) ctx->congruence_changed = ctx->last_result == OK;
     if (!strcmp(e->name, "Sweep")) {
