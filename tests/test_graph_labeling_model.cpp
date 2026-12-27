@@ -18,8 +18,13 @@ using namespace tactix::strategy;
 namespace tactix {
 struct DefaultGraphLabelingTestAccess {
   static GraphLabelingSliceResult service(DefaultPolicy &policy, Kernel &kernel) {
-    const auto step = graph_slice_state(kernel);
-    return policy.service_graph_labeling(kernel, step, {TACTIX_SCHED_GRAPH, step.limit, step.limit});
+    tactix_graph_run run{};
+    assert(tactix_schedule_graph_next(&policy.inprocess_.schedule, &run,
+                                      graph_slice_state(kernel), kernel.stats.conflicts));
+    return policy.service_graph_labeling(kernel, run);
+  }
+  static GraphLabelingSliceResult run(DefaultPolicy &policy, Kernel &kernel) {
+    return policy.run_graph_labeling(kernel);
   }
 };
 } // namespace tactix
@@ -238,18 +243,35 @@ TEST(graph_slice_scope) {
   assert(graph_labeling_model_slice(k, session).status == GraphLabelingSliceStatus::Pending);
   const auto window = graph_slice_state(k);
   assert(window.window && window.limit == 100000);
-  tactix_schedule schedule{};
+  DefaultStrategyConfig config;
+  config.graph_labeling_model.enabled = true;
+  config.graph_labeling_model.parameters = k.graph_labeling_parameters;
+  DefaultPolicy policy(config);
   for (uint64_t limit : {0u, 1u}) {
     ScopedRuleWorkBudget cap(k, {RuleWorkBudgetMode::Bounded, limit});
     const auto step = graph_slice_state(k);
     assert(step.window && step.limit == limit);
-    const auto slice = graph_labeling_model_slice(k, session);
+    const auto count = policy.graph_labeling_diagnostics().slices;
+    const auto slice = DefaultGraphLabelingTestAccess::run(policy, k);
     assert(slice.status == GraphLabelingSliceStatus::Pending && !slice.work);
-    const auto dose = tactix_schedule_budget(&schedule, TACTIX_SCHED_GRAPH, step.limit, 0);
-    assert(!tactix_schedule_graph_continue(&schedule, dose, step, graph_slice_state(k)));
+    assert(policy.graph_labeling_diagnostics().slices == count + 1);
+    assert(!policy.graph_labeling_diagnostics().fruitless_runs);
+    assert(k.work_budget_bounded && k.work_budget == limit);
   }
   assert(graph_slice_state(k).limit == window.limit);
   assert(graph_labeling_model_slice(k, session).work);
+}
+
+// Hint preparation may add charged work without paying for the cursor.
+// Only a change in cursor position enables another Window slice in this run.
+TEST(graph_cursor_controls_repetition) {
+  tactix_schedule schedule{};
+  tactix_graph_run run{};
+  assert(tactix_schedule_graph_next(&schedule, &run, {200, 0, 0}, 0));
+  assert(tactix_schedule_graph_next(&schedule, &run, {64, 0, 1}, 0));
+  assert(tactix_schedule_graph_next(&schedule, &run, {64, 32, 1}, 0));
+  assert(!tactix_schedule_graph_next(&schedule, &run, {64, 32, 1}, 0));
+  assert(run.total.native == 328 && run.total.grant == 328);
 }
 
 TEST(disabled_window_advances_to_repair) {

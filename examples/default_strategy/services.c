@@ -36,24 +36,23 @@ int ds_graph_labeling_due(strategy *t) {
 }
 
 /* Apply exactly one Lucky 26 slice within the selected allowance. */
-static int graph_labeling_slice(strategy *t, tactix_graph_slice step, tactix_schedule_choice dose) {
+static int graph_labeling_slice(strategy *t, const tactix_graph_run *run) {
   if (!t->set.enabled.graph_labeling_model || !(observe(t, TACTIX_OBSERVE_GRAPH_LABELING) & 1) ||
       stat(t, TACTIX_STAT_LEVEL) ||
       tactix_instance_applicable(t->s, t->lucky, TACTIX_LUCKY_GRAPH_CONTINUE) != 1)
     return SLICE_NONE;
   tactix_work_settings work;
-  const int bounded = tactix_schedule_graph_bounded(step, dose);
-  if (bounded) {
+  if (run->bounded) {
     tactix_read_work_settings(t->s, &work);
     tactix_work_settings scoped;
     memset(&scoped, 0, sizeof scoped);
     scoped.fields = TACTIX_WORK_BUDGET | TACTIX_WORK_OFFSET | TACTIX_WORK_BOUNDED | TACTIX_WORK_MIDROUND;
-    scoped.budget = dose.grant;
+    scoped.budget = run->grant;
     scoped.bounded = scoped.midround = 1;
     tactix_install_work_settings(t->s, &scoped);
   }
   (void)tactix_apply_instance(t->s, t->lucky, TACTIX_LUCKY_GRAPH_CONTINUE);
-  if (bounded) {
+  if (run->bounded) {
     work.fields = TACTIX_WORK_BUDGET | TACTIX_WORK_OFFSET | TACTIX_WORK_BOUNDED | TACTIX_WORK_MIDROUND;
     tactix_install_work_settings(t->s, &work);
   }
@@ -65,23 +64,24 @@ int ds_run_graph_labeling(strategy *t) {
   const tactix_schedule_arm arm = TACTIX_SCHED_GRAPH;
   if (tactix_schedule_select(&t->schedule, TACTIX_OFFER(arm), ds_progress(t)) != arm ||
       !tactix_schedule_lucky(&t->schedule, TACTIX_LUCKY_GRAPH_CONTINUE, *t->conflicts)) return 0;
+  const tactix_schedule_sample before = ds_sample(t, arm);
+  tactix_graph_run run = {0};
   int result = SLICE_NONE;
-  for (;;) {
-    const tactix_graph_slice before = tactix_schedule_graph_read(t->s);
-    const tactix_schedule_choice dose = tactix_schedule_budget(&t->schedule, arm, before.limit, *t->conflicts);
-    const int slice = graph_labeling_slice(t, before, dose);
+  while (tactix_schedule_graph_next(&t->schedule, &run, tactix_schedule_graph_read(t->s), *t->conflicts)) {
+    const int slice = graph_labeling_slice(t, &run);
     if (result == SLICE_PENDING && slice == SLICE_NONE) break;
     result = slice;
-    const int more = tactix_schedule_graph_continue(&t->schedule, dose, before, tactix_schedule_graph_read(t->s));
-    if (result != SLICE_PENDING || !more) break;
+    if (result != SLICE_PENDING) break;
     if (t->stop && *t->stop) {
       result = SLICE_INTERRUPTED;
       break;
     }
   }
-  if (result != SLICE_INTERRUPTED) tactix_schedule_judge(&t->graph_schedule, result == SLICE_SAT);
+  if (result != SLICE_INTERRUPTED && result != SLICE_PENDING)
+    tactix_schedule_judge(&t->graph_schedule, result == SLICE_SAT);
   schedule_occurrence(t, &t->graph_schedule);
   t->graph_schedule.last_ticks = *t->search_ticks;
+  tactix_schedule_complete(&t->schedule, run.total, before, ds_sample(t, arm));
   return result == SLICE_SAT ? SAT : 0;
 }
 

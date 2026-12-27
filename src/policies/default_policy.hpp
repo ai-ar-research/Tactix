@@ -347,7 +347,7 @@ private:
   DefaultGraphLabelingDiagnostics graph_labeling_diagnostics_;
   DefaultRootServiceSchedule graph_labeling_schedule_{};
   GraphLabelingAuthenticationResult authenticate_graph_labeling(Kernel &);
-  GraphLabelingSliceResult service_graph_labeling(Kernel &, tactix_graph_slice, tactix_schedule_choice);
+  GraphLabelingSliceResult service_graph_labeling(Kernel &, const tactix_graph_run &);
   GraphLabelingSliceResult run_graph_labeling(Kernel &);
   bool graph_labeling_due(const Kernel &);
   void schedule_graph_labeling(const Kernel &, const GraphLabelingSliceResult &);

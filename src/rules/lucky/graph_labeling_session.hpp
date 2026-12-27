@@ -27,6 +27,7 @@ public:
   uint64_t recommended_continuation_work() const;
   // Stage plus publication ceiling before any policy or caller limit.
   uint64_t slice_limit() const;
+  uint64_t window_work() const;
   void clear();
   // The typed result of the last public Lucky 25/26 application: its public
   // observation (null before one).

@@ -150,10 +150,13 @@ with the session. Clear the interrupt before retrying the required
 For graph labeling, the plan applies to each slice of the authenticated
 constructor. Each stage has its own work limit plus a publication allowance.
 Window search also has a per-call limit. The controller respects any tighter
-caller limit before scaling the grant. A reduced grant returns control after
+per-slice caller limit before scaling the grant. A reduced grant returns control after
 one slice, keeping the next stage or Window cursor for a later eligible root.
-An unchanged Window that cannot pay for its next step also yields. The
-controller records each slice without calling the planner again.
+An unchanged Window that cannot pay for its next step also yields. If
+that limit persists, later stages can remain pending. Grants cover
+publication too, so a short slice can run out of work before publishing
+a candidate. The controller records total grants and cost once per run.
+There is no planner callback between slices.
 
 ### Drive the strategy with a persistent plan
 

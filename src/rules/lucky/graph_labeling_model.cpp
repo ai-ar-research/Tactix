@@ -82,6 +82,9 @@ uint64_t GraphLabelingModelSession::candidate_fingerprint() const {
   for (uint32_t label : state_->best.labels) mix(label);
   return result;
 }
+uint64_t GraphLabelingModelSession::window_work() const {
+  return state_ && state_->window ? state_->window->work() : 0;
+}
 uint64_t GraphLabelingModelSession::slice_limit() const {
   if (!state_ || complete()) return 0;
   // Valid profiles bound the sum of all stage allowances.

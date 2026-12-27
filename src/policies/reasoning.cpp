@@ -67,7 +67,7 @@ tactix_graph_slice graph_slice_state(const Kernel &k) {
   const uint64_t window = session.recommended_continuation_work();
   uint64_t limit = window ? window : session.slice_limit();
   if (kernel_has_work_budget(k)) limit = std::min(limit, k.work_budget);
-  return {reasoning_sample(k, TACTIX_SCHED_GRAPH), limit, window != 0};
+  return {limit, session.window_work(), window != 0};
 }
 
 // Nonnegative fits on the neutral December four-suite traces. Coefficients
@@ -419,6 +419,24 @@ tactix_schedule_choice tactix_schedule_budget(tactix_schedule *s, tactix_schedul
         " native=%" PRIu64 " grant=%" PRIu64 "%s\n", names[arm], conflicts, native, grant,
         arm == TACTIX_SCHED_ER && s->adaptive ? " smaller_row=1" : "");
   return {arm, native, grant};
+}
+
+int tactix_schedule_graph_next(tactix_schedule *s, tactix_graph_run *run,
+                               tactix_graph_slice step, uint64_t conflicts) {
+  auto &total = run->total;
+  // A shorter slice yields to search. Repeating an unaffordable Window
+  // cannot advance it, even if publishing the hint charged more work.
+  if (total.grant < total.native ||
+      (run->window && step.window && run->cursor == step.cursor)) return 0;
+  const auto dose = tactix_schedule_budget(s, TACTIX_SCHED_GRAPH, step.limit, conflicts);
+  run->cursor = step.cursor;
+  run->window = step.window;
+  run->bounded = step.window || dose.grant < dose.native;
+  run->grant = dose.grant;
+  total.arm = dose.arm;
+  total.native = add(total.native, dose.native);
+  total.grant = add(total.grant, dose.grant);
+  return 1;
 }
 
 void tactix_schedule_order(const tactix_schedule *s, tactix_slot_order *slots, unsigned count) {

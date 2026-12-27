@@ -3731,11 +3731,12 @@ bool DefaultPolicy::graph_labeling_due(const Kernel &kernel) {
 
 void DefaultPolicy::schedule_graph_labeling(
     const Kernel &kernel, const GraphLabelingSliceResult &result) {
-  // No model: owner dose exhausted, fruitless; interruption defers.
+  // Only a finished trajectory can be judged fruitless.
   auto &d = graph_labeling_diagnostics_;
   ++d.runs;
   const bool fruitful = result.status == GraphLabelingSliceStatus::Sat;
-  if (result.status != GraphLabelingSliceStatus::Interrupted) {
+  if (result.status != GraphLabelingSliceStatus::Interrupted &&
+      result.status != GraphLabelingSliceStatus::Pending) {
     tactix_schedule_judge(&graph_labeling_schedule_, fruitful);
     ++(fruitful ? d.fruitful_runs : d.fruitless_runs);
   }
@@ -3757,21 +3758,21 @@ GraphLabelingSliceResult DefaultPolicy::run_graph_labeling(Kernel &kernel) {
   if (tactix_schedule_select(&schedule, TACTIX_OFFER(arm), search_progress(kernel)) != arm ||
       !tactix_schedule_lucky(&schedule, LUCKY_GRAPH_CONTINUE, kernel.stats.conflicts))
     return result;
-  for (;;) {
-    const auto before = graph_slice_state(kernel);
-    const auto dose = tactix_schedule_budget(&schedule, arm, before.limit, kernel.stats.conflicts);
-    const auto slice = service_graph_labeling(kernel, before, dose);
+  const auto before = sample_if_enabled(schedule, kernel, arm);
+  tactix_graph_run run{};
+  while (tactix_schedule_graph_next(&schedule, &run, graph_slice_state(kernel), kernel.stats.conflicts)) {
+    const auto slice = service_graph_labeling(kernel, run);
     if (result.status == GraphLabelingSliceStatus::Pending &&
         slice.status == GraphLabelingSliceStatus::NoStructure) break;
     result = slice;
-    const bool more = tactix_schedule_graph_continue(&schedule, dose, before, graph_slice_state(kernel));
-    if (result.status != GraphLabelingSliceStatus::Pending || !more) break;
+    if (result.status != GraphLabelingSliceStatus::Pending) break;
     if (kernel_terminating(kernel)) {
       result.status = GraphLabelingSliceStatus::Interrupted;
       break;
     }
   }
   schedule_graph_labeling(kernel, result);
+  tactix_schedule_complete(&schedule, run.total, before, sample_if_enabled(schedule, kernel, arm));
   return result;
 }
 
@@ -3810,14 +3811,14 @@ DefaultPolicy::authenticate_graph_labeling(Kernel &kernel) {
 }
 
 GraphLabelingSliceResult DefaultPolicy::service_graph_labeling(
-    Kernel &kernel, tactix_graph_slice step, tactix_schedule_choice dose) {
+    Kernel &kernel, const tactix_graph_run &run) {
   GraphLabelingSliceResult result;
   if (!config_.graph_labeling_model.enabled ||
       !kernel.graph_labeling_session.authenticated() || kernel.level ||
       !graph_labeling_model_guard(kernel))
     return result;
-  port::ScopedRuleWorkBudget work_budget(kernel, tactix_schedule_graph_bounded(step, dose)
-      ? strategy::RuleWorkBudget{strategy::RuleWorkBudgetMode::Bounded, dose.grant}
+  port::ScopedRuleWorkBudget work_budget(kernel, run.bounded
+      ? strategy::RuleWorkBudget{strategy::RuleWorkBudgetMode::Bounded, run.grant}
       : strategy::RuleWorkBudget{});
   const strategy::GuidanceOutcomeSnapshot before(kernel);
   result = default_graph_labeling_action(

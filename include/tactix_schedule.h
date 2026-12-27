@@ -171,25 +171,20 @@ void tactix_schedule_complete(tactix_schedule *, tactix_schedule_choice,
                               tactix_schedule_sample before, tactix_schedule_sample after);
 void tactix_schedule_settle(tactix_schedule *, tactix_schedule_progress);
 
-/* The graph constructor has several stages. Only Window normally slices
- * its own work. A policy may shorten any stage and yield after that slice. */
+/* One run can span several stages. Only Window has a resumable cursor.
+ * Zero-initialize a run at admission. Finish its total once on return. */
 typedef struct {
-  tactix_schedule_sample sample;
-  uint64_t limit;
+  uint64_t limit, cursor;
   int window;
 } tactix_graph_slice;
+typedef struct {
+  tactix_schedule_choice total;
+  uint64_t grant, cursor;
+  int bounded, window;
+} tactix_graph_run;
 tactix_graph_slice tactix_schedule_graph_read(struct tactix_solver *);
-static inline int tactix_schedule_graph_bounded(tactix_graph_slice step,
-                                                 tactix_schedule_choice dose) {
-  return step.window || dose.grant < dose.native;
-}
-static inline int tactix_schedule_graph_continue(tactix_schedule *s, tactix_schedule_choice dose,
-                                                  tactix_graph_slice before, tactix_graph_slice after) {
-  tactix_schedule_complete(s, dose, before.sample, after.sample);
-  /* Repeating an unchanged Window with no paid work cannot advance it. */
-  return dose.grant == dose.native &&
-      !(before.window && after.window && before.sample.work == after.sample.work);
-}
+int tactix_schedule_graph_next(tactix_schedule *, tactix_graph_run *, tactix_graph_slice,
+                               uint64_t conflicts);
 
 /* Cheap at a full restart. A pending observation earns a whole native
  * interval before the clock itself may close it. */
