@@ -129,9 +129,14 @@ the [extension guide](extended-resolution.md) for defining new variables.
 In Debug builds, each core search step checks the trail and reasons.
 At a propagation fixpoint, it also checks for missed units and conflicts.
 Full checks of the watch lists run at the root, at terminal states and
-after other rule applications. To check watch structure after every
-core step as well, set `TACTIX_CHECK_EXHAUSTIVE=1` before starting the
-client. Unset it for normal Debug runs. Release builds ignore it.
+after other rule applications. A single online Decide, Propagate or
+ConflictAnalysis without parameters or follow-up uses the same checks
+as a direct step. Composite programs and calls that apply no rule get
+the full audit. Above the root, Debug checks the state before any
+other online program or a handoff to the default policy can rebuild it.
+To check watch structure after every core step as well, set
+`TACTIX_CHECK_EXHAUSTIVE=1` before starting the client. Unset it for
+normal Debug runs. Release builds ignore it.
 
 ## Apply an inprocessing rule
 

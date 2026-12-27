@@ -99,17 +99,67 @@ static void check_public_boundaries() {
   Kernel &k = api_detail::kernel_for_fixed_testing(solver);
   const auto [ref, clause] = *arena_records(k.arena).begin();
   kernel_unwatch_large(k, clause->lits[0], ref);
-  // Each child reads the setting for the first time at Decide.
+  tactix_online_step step{};
+  step.step_id = 1;
+  step.rule_id = tactix_rule_id("Propagate");
+  step.granularity = TACTIX_ONLINE_GRANULARITY_CANONICAL;
+  step.repeat_mode = TACTIX_ONLINE_REPEAT_ONCE;
+  step.repeat_limit = 1;
+  step.work_unit = TACTIX_ONLINE_WORK_PROPAGATIONS;
+  step.budget_unlimited = 1;
+  tactix_online_program program{&step, 1, TACTIX_ONLINE_REPEAT_ONCE, 1};
+  assert(!tactix_online_configure(solver, &program, 1, TACTIX_ONLINE_RECONFIGURE_RESET));
+  tactix_online_result result{};
+  // Each child reads the setting at its first public search boundary.
   expect_abort([&] {
     setenv("TACTIX_CHECK_EXHAUSTIVE", "1", 1);
     tactix_decide(solver, 3);
   });
+  expect_abort([&] {
+    setenv("TACTIX_CHECK_EXHAUSTIVE", "1", 1);
+    kernel_assign_decision(k, kernel_internalize(k, 3));
+    tactix_online_advance(solver, &result);
+  });
   setenv("TACTIX_CHECK_EXHAUSTIVE", "0", 1);
   assert(tactix_decide(solver, 3) == 0);
+  tactix_online_step restart = step;
+  restart.step_id = 2;
+  restart.rule_id = tactix_rule_id("Restart");
+  restart.work_unit = TACTIX_ONLINE_WORK_APPLICATIONS;
+  const tactix_online_step pair[] = {step, restart};
+  tactix_online_program sequence{pair, 2, TACTIX_ONLINE_REPEAT_ONCE, 1};
+  assert(!tactix_online_configure(solver, &sequence, 2, TACTIX_ONLINE_RECONFIGURE_RESET));
+  expect_abort([&] { tactix_online_advance(solver, &result); });
+  step.post_application = TACTIX_ONLINE_POST_PROPAGATE;
+  assert(!tactix_online_configure(solver, &program, 3, TACTIX_ONLINE_RECONFIGURE_RESET));
+  expect_abort([&] { tactix_online_advance(solver, &result); });
+  step.post_application = TACTIX_ONLINE_POST_NONE;
+  assert(!tactix_online_configure(solver, &program, 4, TACTIX_ONLINE_RECONFIGURE_RESET));
+  assert(!tactix_online_advance(solver, &result));
+  assert(result.applications == 1 && result.rule_id == static_cast<uint32_t>(step.rule_id));
+  expect_abort([&] {
+    // The next call has no application and must run the full audit.
+    tactix_online_advance(solver, &result);
+  });
   expect_abort([&] {
     // Enumeration reaches the precheck without applying Restart.
     tactix_rule_instances(solver, tactix_rule_id("Restart"), nullptr, 0);
   });
+  k.watches.push_large(clause->lits[0], clause->lits[1], ref);
+  kernel_check_invariants(k);
+  expect_abort([&] {
+    ++k.assigned[var_of(k.trail.back())].trail;
+    tactix_solve(solver);
+  });
+  step = restart;
+  assert(!tactix_online_configure(solver, &program, 5, TACTIX_ONLINE_RECONFIGURE_RESET));
+  expect_abort([&] {
+    // The full restart erases this trail entry. Only a precheck can see it.
+    ++k.assigned[var_of(k.trail.back())].trail;
+    tactix_online_advance(solver, &result);
+  });
+  assert(!tactix_online_advance(solver, &result));
+  assert(result.applications == 1 && k.level == 0);
   tactix_release(solver);
 }
 #endif

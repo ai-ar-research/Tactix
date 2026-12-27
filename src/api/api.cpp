@@ -1732,18 +1732,73 @@ void online_result(const strategy::InvocationResult &source,
   target.configuration_revision = source.configuration_revision;
 }
 
+#ifndef NDEBUG
+static bool search_step(const RuleVTable &r) {
+  return r.tier == RuleTier::Micro &&
+         (r.guard == propagate_guard || r.guard == decide_guard ||
+          r.guard == analyze_guard);
+}
+
+// Classify before dispatch. A sequence can skip empty steps, so the last
+// reported rule alone cannot rule out a restart or a watch rebuild.
+template <class Executor>
+static const RuleVTable *single_search_step(const Executor &executor) {
+  if constexpr (std::is_same_v<Executor, strategy::OnlineStrategyExecutor>) {
+    const auto &steps = executor.program().sequence;
+    if (steps.size() == 1 && steps[0].post_application == strategy::PostApplication::None &&
+        std::holds_alternative<std::monostate>(steps[0].parameters)) {
+      const int id = tactix_rule_id(steps[0].rule.c_str());
+      if (id >= 0 && search_step(tactix_rules()[id])) return &tactix_rules()[id];
+    }
+  }
+  return nullptr;
+}
+#endif
+
+// A plain online search step shares the direct rule's checks. Direct
+// Decide and Propagate omit the rule. Always check the trail, reasons
+// and propagation completeness. Audit watch structure at
+// roots, terminal states, dense steps and all other rule boundaries.
+static void check_rule_boundary(const Kernel &k, const RuleVTable *rule = nullptr) {
+#ifndef NDEBUG
+  static const bool exhaustive = [] {
+    const char *value = std::getenv("TACTIX_CHECK_EXHAUSTIVE");
+    return value && !std::strcmp(value, "1");
+  }();
+  if (!exhaustive && (!rule || search_step(*rule)) && k.level && !k.dense &&
+      !k.inconsistent && !has_sat_assignment(k)) {
+    kernel_check_search_invariants(k);
+    return;
+  }
+#else
+  (void)rule;
+#endif
+  kernel_check_invariants(k);
+}
+
 template <class Executor>
 bool advance_online(tactix_solver *s, Executor &executor,
                     strategy::InvocationResult &advanced,
                     strategy::Allowance *discovery = nullptr,
                     strategy::DiscoveryFeedbackPolicy feedback = {}) {
   input_complete(s);
+#ifndef NDEBUG
+  const auto *core = single_search_step(executor);
+  if (!core && s->kernel.level) kernel_check_invariants(s->kernel);
+#endif
   // Every online continuation uses the same publication/certification path.
   (void)apply_published(s, [&] {
     advanced = executor.advance(s->kernel, s->query_stop, discovery, feedback);
     return advanced.rule_result;
   });
-  kernel_check_invariants(s->kernel);
+#ifndef NDEBUG
+  // A rejected projected model only backtracks to root. It does not
+  // reconnect watches, and the root return gets a full audit.
+  if (core && advanced.applications == 1 && advanced.rule_id == core->id)
+    check_rule_boundary(s->kernel, core);
+  else
+#endif
+    kernel_check_invariants(s->kernel);
   if (advanced.status == strategy::InvocationStatus::Sat) prepare_external_model(s);
   if (advanced.status == strategy::InvocationStatus::Unsat) certify_unsat(s);
   if (s->query_owner) s->query_owner->drain_learned(s->query_ticket, s->query_stop);
@@ -1794,14 +1849,6 @@ int configure_online_program(tactix_solver *solver, const tactix_online_program 
   input_complete(solver);
   return 0;
 }
-
-#ifndef NDEBUG
-static bool search_step(const RuleVTable &r) {
-  return r.tier == RuleTier::Micro &&
-         (r.guard == propagate_guard || r.guard == decide_guard ||
-          r.guard == analyze_guard);
-}
-#endif
 
 // The rule a public entry point names: registered, unretired and admitted by
 // its guard. `rejected` is the caller's own argument check, made before the
@@ -2120,6 +2167,10 @@ int leave_phase(tactix_solver *s);
 // from an open inprocessing phase, the session's settings, then publication.
 static int run_default_policy(tactix_solver *s, const std::function<int()> &run) {
   input_complete(s);
+#ifndef NDEBUG
+  // Check a partial search before the policy can restart or rebuild.
+  if (s->kernel.level) kernel_check_invariants(s->kernel);
+#endif
   // Search runs outside the inprocessing phase bracket.
   if (s->phase.open()) {
     Kernel &k = s->kernel;
@@ -2262,26 +2313,6 @@ static int result_code(tactix_solver *solver, ApplyResult res) {
     return 20;
   }
   return 1;
-}
-
-// Direct Decide and Propagate also come through here. Always check the
-// trail, reasons and propagation completeness. Audit watch structure at
-// roots, terminal states, dense steps and all other rule boundaries.
-static void check_rule_boundary(const Kernel &k, const RuleVTable *rule = nullptr) {
-#ifndef NDEBUG
-  static const bool exhaustive = [] {
-    const char *value = std::getenv("TACTIX_CHECK_EXHAUSTIVE");
-    return value && !std::strcmp(value, "1");
-  }();
-  if (!exhaustive && (!rule || search_step(*rule)) && k.level && !k.dense &&
-      !k.inconsistent && !has_sat_assignment(k)) {
-    kernel_check_search_invariants(k);
-    return;
-  }
-#else
-  (void)rule;
-#endif
-  kernel_check_invariants(k);
 }
 
 int tactix_apply(tactix_solver *s, int rule_id) {
