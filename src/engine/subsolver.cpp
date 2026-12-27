@@ -417,7 +417,7 @@ bool SubSolver::propagate() {
     size_t i = 0, j = 0;
     const size_t n = ws.size();
     for (; i < n;) {
-      const SubWatch w = ws[i++];
+      SubWatch w = ws[i++];
       if (values_[w.blocking] > 0) { // blocking literal already satisfies it
         ws[j++] = w;
         continue;
@@ -455,7 +455,8 @@ bool SubSolver::propagate() {
           std::swap(c[1], c[r]);
         }
         assert(c[1] != falsified);
-        watches_[c[1]].push_back({other, w.ref});
+        w.blocking = other;
+        watches_[c[1]].push_back(w);
         continue;
       }
       // Kitten refreshes the blocker only on the satisfied fast path; a unit or
