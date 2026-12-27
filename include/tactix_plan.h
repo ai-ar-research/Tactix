@@ -59,7 +59,7 @@ typedef struct {
   uint32_t omit_lucky; /* bit i for Lucky instance i, bit 31 for the cascade */
   int8_t lucky_priority[32]; /* stable within the original and propagated windows */
   uint32_t program, advances; /* one-based choice, atomic advances per root, zero pauses */
-  /* Optional work controls. Both default to main's behavior. */
+  /* Optional work controls. Zero keeps the ordinary behavior. */
   uint8_t factor_preview, er_smaller_row;
   tactix_search_profile search;
   uint64_t review_ticks; /* 0 uses the strategy's minimum effort reference */

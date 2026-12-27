@@ -4774,7 +4774,7 @@ bool simplify_assumptions(Kernel &k, tactix_schedule &s) {
     const uint64_t before = k.stats.ticks;
     const bool applied = port::apply_rule(rule, k) == ApplyResult::Ok;
     if (s.external) tactix_schedule_slot(&s, id, rule.name, k.stats.conflicts, before,
-                                         k.stats.ticks, 0, true, applied, nullptr);
+                                         k.stats.ticks, 0, true, applied);
     if (applied) return true;
   }
   return false;
@@ -6320,7 +6320,7 @@ DefaultInprocessScheduler::run_batch_entry(Kernel &k, SlotEntry &e, const RuleVT
                                              limit - e.meter(k), available);
     const auto ceiling = e.meter(k) + plan.factor.grant;
     DefaultFactorDose dose(k, default_factor_match_, config().factor_parameters.fx,
-                           plan.fx.arm != TACTIX_SCHED_FX, plan.preview);
+                           e.delay_count || plan.defer_fx, plan.preview);
     if (dose.consumed_delay() && e.delay_count) --e.delay_count;
     ar = run_budgeted_batch(k, e, r, ceiling, true, ctx.completion);
     if (dose.should_enable_fx()) {

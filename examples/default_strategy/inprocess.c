@@ -561,7 +561,7 @@ static int run_factor_dose(strategy *t, slot_entry *e, uint64_t limit) {
   limit = meter(t, e) + plan.factor.grant;
   const int scoped = t->set.factor_fx || plan.preview;
   const int started = scoped && factor_dose_control(t,
-      (plan.fx.arm == TACTIX_SCHED_FX ? TACTIX_FACTOR_DOSE_BEGIN : TACTIX_FACTOR_DOSE_BEGIN_DELAYED) |
+      (e->delay_count || plan.defer_fx ? TACTIX_FACTOR_DOSE_BEGIN_DELAYED : TACTIX_FACTOR_DOSE_BEGIN) |
       (plan.preview ? TACTIX_FACTOR_DOSE_PREVIEW : 0));
   if (started && e->delay_count) --e->delay_count;
   int code = run_budgeted_batch(t, e, limit, 1);

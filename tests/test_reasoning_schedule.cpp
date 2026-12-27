@@ -104,7 +104,7 @@ TEST(independent_shared_meters_and_renewals) {
   assert(tactix_schedule_budget(&s, TACTIX_SCHED_FACTOR, 120, 30).grant == 120);
   const auto plain = tactix_schedule_factor(&s, p, 120, false);
   assert(plain.factor.grant == 120 && plain.fx.arm == TACTIX_SCHED_SEARCH);
-  assert(plain.preview);
+  assert(plain.preview && !plain.defer_fx);
   tactix_schedule replay{};
   assert(!tactix_schedule_factor(&replay, p, 120, false).preview);
   assert(!tactix_schedule_factor(&s, {}, 120, false).preview);
@@ -118,10 +118,10 @@ TEST(independent_shared_meters_and_renewals) {
   assert(resumed.factor.grant == 120 && resumed.fx.arm == TACTIX_SCHED_FX);
   assert(tactix_schedule_factor(&s, {}, 120, false).fx.arm == TACTIX_SCHED_SEARCH);
   const auto full = tactix_schedule_factor(&s, p, 120, true);
-  assert(full.factor.grant == 120 && full.fx.arm == TACTIX_SCHED_FX);
+  assert(full.factor.grant == 120 && full.fx.arm == TACTIX_SCHED_FX && !full.defer_fx);
   s.plan.arm[TACTIX_SCHED_FX].effort = -1;
   const auto ordinary = tactix_schedule_factor(&s, p, 120, true);
-  assert(ordinary.factor.grant == 120 && ordinary.fx.arm == TACTIX_SCHED_SEARCH);
+  assert(ordinary.factor.grant == 120 && ordinary.fx.arm == TACTIX_SCHED_SEARCH && ordinary.defer_fx);
   assert(tactix_schedule_renew(&s, 100, 15, 30, 42, 1, 1, 1) == 87);
   assert(tactix_schedule_renew(&s, 100, 15, 30, 42, 0, 0, 0) == 30);
   assert(tactix_schedule_renew(&s, 100, 15, 30, 42, UINT64_MAX, 1, 1) == 100);

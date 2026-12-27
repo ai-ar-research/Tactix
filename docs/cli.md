@@ -217,7 +217,9 @@ head schedule.log
 `--schedule-trace=1` also enables the diagnostic stream. Look for
 `[schedule]` on standard error. A `timeline` entry shows a selection,
 `decline` records a skipped opportunity, and `budget` or `rule-budget`
-compares the native allowance with the grant. On an ER budget,
+compares the native allowance with the grant. `resume` is the earliest
+conflict allowed by the arm's plan. A zero deadline still permits an
+explicit deferral. On an ER budget,
 `smaller_row=1` bounds lookup work by the shorter row. On a Factor
 budget, `preview=1` permits a read-only estimate near the limit. The
 native `c factor-plan` line reports how many ticks estimates consumed

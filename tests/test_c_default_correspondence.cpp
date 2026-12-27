@@ -922,17 +922,37 @@ int main(int argc, char **argv) {
   for (const Fixture &fixture : all_fixtures(extended)) {
     if (observed) {
       // A passive reader must not change even the first FX invitation or delay.
-      const tactix_planner reader{nullptr, [](void *, const tactix_observation *o, tactix_plan *) {
-        assert(o->history && !o->search.level);
+      unsigned reviews = 0;
+      const tactix_planner reader{&reviews, [](void *data, const tactix_observation *o, tactix_plan *p) {
+        auto &count = *static_cast<unsigned *>(data);
+        assert(o->history && o->history->reviews == count);
+        if (p) {
+          assert(!o->search.level);
+          ++count;
+        }
         return 1;
       }, nullptr, 0};
       const auto reference = emit(fixture, scratch, solve_policy);
       const auto prior = mismatches;
-      for (bool client : {false, true})
+      for (bool client : {false, true}) {
+        reviews = 0;
         if (planned(fixture, scratch, client, reader) != reference) {
           std::cout << fixture.name << " diverged with a passive planner, client=" << client << '\n';
           ++mismatches;
         }
+      }
+      if (fixture.name.starts_with("first-fx-") || fixture.name.starts_with("default-fx")) {
+        for (auto solve : {solve_policy, solve_c}) {
+          auto traced = emit(fixture, scratch, [solve](tactix_c_handle *s, DefaultStrategyConfig c) {
+            c.inprocess.schedule_trace = true;
+            return solve(s, c);
+          });
+          if (traced != reference) {
+            std::cout << fixture.name << " diverged while tracing FX\n";
+            ++mismatches;
+          }
+        }
+      }
       if (prior == mismatches) ++matched;
       continue;
     }

@@ -229,7 +229,7 @@ void tactix_schedule_report(const tactix_schedule *s) {
   if (!tactix_schedule_observing(s)) return;
   std::printf("c schedule restarts full=%" PRIu64 " partial=%" PRIu64 "\n",
               s->full_restarts, s->partial_restarts);
-  std::printf("c plans reviews=%" PRIu64 "\n", s->reviews);
+  if (s->external) std::printf("c plans reviews=%" PRIu64 "\n", s->reviews);
   for (unsigned i = 1; i < TACTIX_SCHED_COUNT; ++i) {
     const auto &a = s->accounts[i];
     if (a.declined)
@@ -324,6 +324,7 @@ tactix_schedule_arm tactix_schedule_select(tactix_schedule *s, unsigned offers,
   while (remaining) {
     const auto arm = tactix_schedule_take(s, &remaining);
     const unsigned i = arm;
+    if (i >= TACTIX_SCHED_COUNT) return TACTIX_SCHED_SEARCH;
     auto &a = s->accounts[i];
     if (tactix_schedule_observing(s)) ++a.offers;
     const bool declined = !tactix_schedule_allows(s, arm, p.conflicts);
@@ -424,13 +425,14 @@ tactix_schedule_dose tactix_schedule_factor(tactix_schedule *s, tactix_schedule_
   // An unfinished scan leaves unpopped seeds marked for the next pass.
   // Keep that frontier and the shared FX continuation ceiling intact.
   tactix_schedule_dose dose{{TACTIX_SCHED_FACTOR, remaining, remaining},
-                            {TACTIX_SCHED_SEARCH, 0, 0}, s->plan.factor_preview && p.conflicts && remaining};
+                            {TACTIX_SCHED_SEARCH, 0, 0}, s->plan.factor_preview && p.conflicts && remaining, 0};
   // An existing FX publication can enable a dose before the first conflict.
   // The owner guards first-witness discovery, including the startup exclusion.
   if ((s->startup || !p.conflicts) && !offer_fx) return dose;
   const auto factor = TACTIX_SCHED_FACTOR, fx = TACTIX_SCHED_FX;
   const auto selected = tactix_schedule_select(s, TACTIX_OFFER(factor) |
       (offer_fx ? TACTIX_OFFER(fx) : 0), p);
+  dose.defer_fx = offer_fx && selected != fx;
   if (selected == fx)
     dose.fx = tactix_schedule_budget(s, fx, 1, p.conflicts);
   if (s->trace)

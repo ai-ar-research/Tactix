@@ -206,6 +206,7 @@ void tactix_schedule_slot(tactix_schedule *, int id, const char *rule, uint64_t 
 typedef struct {
   tactix_schedule_choice factor, fx;
   int preview;
+  int defer_fx; /* A declined invitation. An unavailable FX dose consumes no extra delay. */
 } tactix_schedule_dose;
 tactix_schedule_dose tactix_schedule_factor(tactix_schedule *, tactix_schedule_progress,
                                            uint64_t remaining, int offer_fx);
