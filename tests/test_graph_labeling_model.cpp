@@ -26,6 +26,7 @@ struct DefaultGraphLabelingTestAccess {
   static GraphLabelingSliceResult run(DefaultPolicy &policy, Kernel &kernel) {
     return policy.run_graph_labeling(kernel);
   }
+  static auto &schedule(DefaultPolicy &policy) { return policy.inprocess_.schedule; }
 };
 } // namespace tactix
 
@@ -262,16 +263,58 @@ TEST(graph_slice_scope) {
   assert(graph_labeling_model_slice(k, session).work);
 }
 
-// Hint preparation may add charged work without paying for the cursor.
-// Only a change in cursor position enables another Window slice in this run.
-TEST(graph_cursor_controls_repetition) {
-  tactix_schedule schedule{};
-  tactix_graph_run run{};
-  assert(tactix_schedule_graph_next(&schedule, &run, {200, 0, 0}, 0));
-  assert(tactix_schedule_graph_next(&schedule, &run, {64, 0, 1}, 0));
-  assert(tactix_schedule_graph_next(&schedule, &run, {64, 32, 1}, 0));
-  assert(!tactix_schedule_graph_next(&schedule, &run, {64, 32, 1}, 0));
-  assert(run.total.native == 328 && run.total.grant == 328);
+// Nine variables fit in the hint budget but the Window setup costs 12.
+// Exhausted publication IDs make the hint charge repeatable.
+TEST(graph_publication_is_not_window_progress) {
+  Kernel k;
+  ScopedHeuristics h(k);
+  graph_labeling_fixture(k, true, 3);
+  k.local_search_publication = LOCAL_SEARCH_GENERATION_MAX;
+  DefaultStrategyConfig config;
+  config.graph_labeling_model.enabled = true;
+  config.graph_labeling_model.parameters = k.graph_labeling_parameters;
+  DefaultPolicy policy(config);
+  auto &session = k.graph_labeling_session;
+  assert(graph_labeling_model_authenticate(k, session).status ==
+         GraphLabelingAuthenticationStatus::Authenticated);
+  assert(graph_labeling_model_slice(k, session).status == GraphLabelingSliceStatus::Pending);
+  ScopedRuleWorkBudget cap(k, {RuleWorkBudgetMode::Bounded, 9});
+  const auto result = DefaultGraphLabelingTestAccess::run(policy, k);
+  assert(result.status == GraphLabelingSliceStatus::Pending && result.work && result.work <= 9);
+  assert(!session.window_work() && session.recommended_continuation_work());
+  assert(policy.graph_labeling_diagnostics().slices == 1 && !k.stats.local_search_hints_offered);
+}
+
+TEST(graph_rebudget_after_yield) {
+  Kernel k;
+  ScopedHeuristics h(k);
+  graph_labeling_fixture(k, true);
+  DefaultStrategyConfig config;
+  config.graph_labeling_model.enabled = true;
+  config.graph_labeling_model.parameters = k.graph_labeling_parameters;
+  DefaultPolicy policy(config);
+  auto &schedule = DefaultGraphLabelingTestAccess::schedule(policy);
+  schedule.external = 1;
+  schedule.plan.arm[TACTIX_SCHED_GRAPH].effort = 250;
+  const auto &a = schedule.accounts[TACTIX_SCHED_GRAPH];
+  assert(graph_labeling_model_authenticate(k, k.graph_labeling_session).status ==
+         GraphLabelingAuthenticationStatus::Authenticated);
+  unsigned calls = 0;
+  for (uint64_t native : {200000u, 100000u, 200000u}) {
+    const auto step = graph_slice_state(k);
+    assert(step.limit == native && step.window == (calls == 1));
+    const auto result = DefaultGraphLabelingTestAccess::run(policy, k);
+    ++calls;
+    assert(result.status == GraphLabelingSliceStatus::Pending && result.work <= native / 4);
+    assert(a.last_native == native && a.last_grant == native / 4);
+    assert(a.calls == calls && policy.graph_labeling_diagnostics().slices == calls);
+    assert(!kernel_has_work_budget(k));
+  }
+  schedule.plan.arm[TACTIX_SCHED_GRAPH].effort = 0;
+  assert(DefaultGraphLabelingTestAccess::run(policy, k).status ==
+         GraphLabelingSliceStatus::TrajectoryComplete);
+  assert(a.calls == 4 && policy.graph_labeling_diagnostics().slices == 6);
+  assert(a.last_native == 600000 && a.last_grant == a.last_native);
 }
 
 TEST(disabled_window_advances_to_repair) {
