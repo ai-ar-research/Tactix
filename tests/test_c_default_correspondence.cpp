@@ -495,8 +495,8 @@ int solve_c(tactix_c_handle *s, const DefaultStrategyConfig &config) {
   return verdict;
 }
 
-std::string planned(const Fixture &f, const std::string &scratch, bool client, const tactix_planner &planner) {
-  return emit(f, scratch, [&](tactix_c_handle *s, const DefaultStrategyConfig &c) {
+Solver planned_solver(bool client, tactix_planner planner) {
+  return [=](tactix_c_handle *s, const DefaultStrategyConfig &c) {
     if (client) {
       api_detail::strategy_configuration(s) = default_policy_configuration(c);
       return tactix_default_solve_planned(s, nullptr, &planner);
@@ -504,7 +504,38 @@ std::string planned(const Fixture &f, const std::string &scratch, bool client, c
     DefaultPolicy policy(c);
     policy.set_planner(&planner, s);
     return policy.solve(api_detail::kernel_for_fixed_testing(s), nullptr, api_detail::regions(s));
-  });
+  };
+}
+
+std::string planned(const Fixture &f, const std::string &scratch, bool client, const tactix_planner &planner) {
+  return emit(f, scratch, planned_solver(client, planner));
+}
+
+// A preview must neither enable disabled FX nor bypass a declined invitation.
+void check_fx_plan(const Fixture &f, const std::string &scratch) {
+  enum Choice { Admit, Disabled, Defer, RankFactor };
+  for (Choice choice : {Admit, Disabled, Defer, RankFactor}) {
+    const tactix_planner planner{&choice, [](void *data, const tactix_observation *, tactix_plan *p) {
+      if (!p) return 1;
+      const auto pick = *static_cast<Choice *>(data);
+      p->factor_preview = 1;
+      if (pick == Defer) p->arm[TACTIX_SCHED_FX].effort = -1;
+      if (pick == RankFactor) p->arm[TACTIX_SCHED_FACTOR].priority = 1;
+      return 1;
+    }, nullptr, 0};
+    const auto run = [&](bool client) {
+      return emit(f, scratch, [&](tactix_c_handle *s, DefaultStrategyConfig c) {
+        c.inprocess.factor_parameters.fx = choice != Disabled;
+        const int verdict = planned_solver(client, planner)(s, c);
+        const auto &stats = api_detail::kernel_for_fixed_testing(s).stats;
+        assert(verdict == 20 && stats.factor_fx_probes == (choice == Admit));
+        assert(stats.factor_fx_publications == (choice == Admit));
+        return verdict;
+      });
+    };
+    const auto native = run(false);
+    assert(run(true) == native);
+  }
 }
 
 // A different strategy drives the same executor. Exercise real full and
@@ -921,6 +952,7 @@ int main(int argc, char **argv) {
   };
   for (const Fixture &fixture : all_fixtures(extended)) {
     if (observed) {
+      if (!extended && fixture.name == "first-fx-accept") check_fx_plan(fixture, scratch);
       // A passive reader must not change even the first FX invitation or delay.
       unsigned reviews = 0;
       const tactix_planner reader{&reviews, [](void *data, const tactix_observation *o, tactix_plan *p) {

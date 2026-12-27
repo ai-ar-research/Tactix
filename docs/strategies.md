@@ -300,8 +300,10 @@ search would have progressed with a different grant.
 Exhausting a Factor allowance can leave unvisited seeds marked for the
 next pass. A pass with no publication can still advance that queue.
 The controller preserves the ordinary ceiling and decides separately
-whether to admit FX. Set `factor_preview` on a plan to enable estimates
-after search starts. For a dose with `preview` set, add
+whether to admit FX. When both are offered, ranking Factor above FX
+defers FX for that dose. Setting FX effort to -1 also defers it.
+Set `factor_preview` on a plan to enable estimates after search starts.
+Preview does not enable FX. For a dose with `preview` set, add
 `TACTIX_FACTOR_DOSE_PREVIEW` to the begin operation. An abandoned
 growth step funds a read-only estimate in the next sweep. Its mean
 cost per column determines when to try. The executor skips matching
