@@ -254,6 +254,45 @@ On the final notification the output pointer is null and
 returns UNKNOWN. No training or inference runs inside propagation
 or a branching decision.
 
+### Learn from a solve without changing the schedule
+
+The example client accepts `--forecast` with either executor.
+
+```sh
+cmake --build --preset release --target tactix-default
+build/release/examples/tactix-default --forecast input.cnf
+build/release/examples/tactix-default --reference --forecast input.cnf
+```
+
+The [planner](../examples/default_strategy/forecast.h) learns during one
+solve. It leaves the plan intact and prints `c forecast` lines at the end.
+It reads no timer or proof and runs only at existing plan reviews.
+The first interval includes startup and the last may end in interruption
+or a verdict. Both are excluded.
+
+* **Arm** rows use the [arm id](../include/tactix_plan.h), the publication
+  flag and fitted cost in search ticks. Costs include nested actions.
+  Adding Probe and Factor, for example, would count some work twice.
+* **Rule** rows use the rule's effect flag and its own work meter.
+  Compare work only within the same rule. A change to the formula
+  may have little effect on subsequent search.
+* **Search** rows use `stable=0` for focused and `stable=1` for stable.
+  A hit means at least one new level-zero assignment between reviews
+  without an intervening optional action or mode change. Each sample
+  spans a variable number of search ticks and may include many restarts.
+
+For an arm or rule, a sample requires exactly one call with positive
+work in that series between reviews. The report lists excluded
+`batches`, `batched_calls` and `unpaid` single calls. The forecasts
+describe that sample population. Frequent actions may often be batched.
+
+`probability` estimates the next hit as `(hits + 0.5) / (samples + 1)`.
+`mean` is work per sample. Starting with the second sample, the client
+scores the previous prediction before updating it. Smaller `brier`
+(mean squared probability error) and `mae` (mean absolute work error)
+are better. These scores cannot establish what a different allowance or
+phase choice would have achieved. The forecasts do not steer the solver.
+
 ### Use the scheduling operations directly
 
 Zero-initialize one `tactix_schedule` per solver. Set `minimum` in
