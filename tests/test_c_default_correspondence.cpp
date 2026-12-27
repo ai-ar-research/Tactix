@@ -9,6 +9,7 @@
 #define tactix tactix_c_handle
 #include "tactix_default.h"
 #include "tactix_schedule.h"
+#include "forecast.h"
 #undef tactix
 
 #include <chrono>
@@ -538,6 +539,61 @@ void check_fx_plan(const Fixture &f, const std::string &scratch) {
   }
 }
 
+void check_forecasts() {
+  forecasts state{};
+  tactix_plan plan{};
+  plan.arm[TACTIX_SCHED_PROBE].effort = 750;
+  tactix_schedule s{};
+  tactix_observation o{};
+  o.history = &s;
+  auto &a = s.accounts[TACTIX_SCHED_PROBE];
+  auto &r = s.rules[0];
+  auto &phase = state.arms[TACTIX_SCHED_PROBE].model;
+  auto &rule = state.rules[0].model;
+  auto review = [&] {
+    o.search.ticks += 100;
+    assert(forecast_review(&state, &o, &plan));
+    assert(plan.arm[TACTIX_SCHED_PROBE].effort == 750);
+    ++s.reviews;
+  };
+  review();
+  a.calls = r.runs = 1;
+  a.cost = r.work = 500;
+  review(); // Startup.
+  a.cost += 7; ++a.publications;
+  review(); // Unattributed activity must not leak into a later sample.
+  ++a.calls; a.cost += 40;
+  ++r.runs; r.work += 10; ++r.effects;
+  review();
+  assert(phase.samples == 1 && phase.work == 40 && forecast_probability(&phase) == .25);
+  assert(rule.samples == 1 && rule.work == 10 && forecast_probability(&rule) == .75);
+  a.calls += 2; a.cost += 99;
+  r.runs += 2; r.work += 19;
+  review(); // Ambiguous batch.
+  ++a.calls; ++r.runs;
+  review(); // Unpaid.
+  ++a.calls; a.cost += 70; ++a.publications;
+  ++r.runs; r.work += 4;
+  review();
+  assert(phase.samples == 2 && phase.work == 110 && phase.hits == 1);
+  assert(phase.squared_error == .5625 && phase.absolute_error == 30);
+  assert(rule.samples == 2 && rule.work == 14 && rule.hits == 1);
+  assert(state.rules[0].batches == 1 && state.rules[0].batched_calls == 2 && state.rules[0].unpaid == 1);
+  assert(!state.search[0].samples);
+  ++o.roots;
+  review();
+  ++o.search.switches;
+  o.search.stable = 1;
+  review();
+  review();
+  assert(state.search[0].samples == 1 && state.search[0].hits == 1);
+  assert(state.search[1].samples == 1 && !state.search[1].hits);
+  assert(forecast_review(&state, &o, nullptr) && state.reviews == s.reviews);
+  s = {};
+  review();
+  assert(state.reviews == 1 && !phase.samples && !rule.samples && !state.search[0].samples);
+}
+
 // A different strategy drives the same executor. Exercise real full and
 // partial restarts, including a change of all three search axes in place.
 void check_planner(const std::string &scratch) {
@@ -550,6 +606,15 @@ void check_planner(const std::string &scratch) {
     c.restart.initial_interval = c.restart.reluctant_period = 8;
     c.restart.glue_margin = 0.5;
   };
+  for (bool client : {false, true}) {
+    forecasts state{};
+    const tactix_planner watcher{&state, [](void *data, const tactix_observation *o, tactix_plan *p) {
+      if (p) p->review_ticks = 1;
+      return forecast_review(data, o, p);
+    }, nullptr, 0};
+    assert(planned(f, scratch, client, watcher) == emit(f, scratch, solve_policy));
+    assert(state.reviews >= 3 && state.search[0].samples + state.search[1].samples > 0);
+  }
   // Stop from inside a review after real search. Neither client may
   // install the replacement configuration or enter the next episode.
   for (bool owner : {false, true}) for (bool client : {false, true}) {
@@ -935,6 +1000,7 @@ int main(int argc, char **argv) {
   const bool observed = argc > 1 && !std::strcmp(argv[argc - 1], "--observed");
   const std::string scratch = scratch_dir();
   if (!extended && !observed) {
+    check_forecasts();
     check_discovery_decline(scratch);
     check_planner(scratch);
     check_early_passes(scratch);
@@ -961,20 +1027,16 @@ int main(int argc, char **argv) {
         check_fx_plan(fixture, scratch);
       }
       // A passive reader must not change even the first FX invitation or delay.
-      unsigned reviews = 0;
-      const tactix_planner reader{&reviews, [](void *data, const tactix_observation *o, tactix_plan *p) {
-        auto &count = *static_cast<unsigned *>(data);
-        assert(o->history && o->history->reviews == count);
-        if (p) {
-          assert(!o->search.level);
-          ++count;
-        }
-        return 1;
+      forecasts model{};
+      const tactix_planner reader{&model, [](void *data, const tactix_observation *o, tactix_plan *p) {
+        assert(o->history && o->history->reviews == static_cast<forecasts *>(data)->reviews);
+        if (p) assert(!o->search.level);
+        return forecast_review(data, o, p);
       }, nullptr, 0};
       const auto reference = emit(fixture, scratch, solve_policy);
       const auto prior = mismatches;
       for (bool client : {false, true}) {
-        reviews = 0;
+        model = {};
         if (planned(fixture, scratch, client, reader) != reference) {
           std::cout << fixture.name << " diverged with a passive planner, client=" << client << '\n';
           ++mismatches;
