@@ -943,6 +943,7 @@ int main(int argc, char **argv) {
     }
   }
   int mismatches = 0, matched = 0;
+  unsigned fx_cases = 0;
   double policy_seconds = 0, c_seconds = 0;
   const auto timed = [&](double &seconds, const Fixture &fixture, const Solver &solve) {
     const auto started = std::chrono::steady_clock::now();
@@ -952,7 +953,10 @@ int main(int argc, char **argv) {
   };
   for (const Fixture &fixture : all_fixtures(extended)) {
     if (observed) {
-      if (!extended && fixture.name == "first-fx-accept") check_fx_plan(fixture, scratch);
+      if (!extended && fixture.name == "first-fx-accept") {
+        ++fx_cases;
+        check_fx_plan(fixture, scratch);
+      }
       // A passive reader must not change even the first FX invitation or delay.
       unsigned reviews = 0;
       const tactix_planner reader{&reviews, [](void *data, const tactix_observation *o, tactix_plan *p) {
@@ -1039,6 +1043,7 @@ int main(int argc, char **argv) {
       if (std::getenv("TACTIX_CORRESPONDENCE_VERBOSE")) std::cout << actual << '\n';
     }
   }
+  assert(fx_cases == unsigned(observed && !extended));
   rmdir(scratch.c_str());
   std::cout << "matched=" << matched << " unported=0"
             << " mismatches=" << mismatches << " policy-seconds=" << policy_seconds

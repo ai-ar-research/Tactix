@@ -174,6 +174,24 @@ TEST(test_semantic_resolvent_can_collapse_to_unit) {
   assert(k.stats.hbr_units == 1 && k.stats.hbr_binaries == 0);
 }
 
+TEST(test_semantic_prefix_by_missing_paths) {
+  Kernel k;
+  kernel_reserve_vars(k, 6);
+  for (int lit : {2, 3, 4}) bin(k, -1, lit);
+  const Ref all = add_external_clause(k, {-2, -3, -4});
+  const Ref one = add_external_clause(k, {-2, 5, -3});
+  add3(k, -2, 5, 6); // two missing paths exclude every position
+  uint64_t choices[5]{};
+  for (uint32_t cap = 0; cap <= 5; ++cap) {
+    const uint32_t count = hbr_rule().semantic_instances(k, choices, cap);
+    assert(count == std::min(cap, 4u));
+    for (uint32_t i = 0; i < count; ++i) {
+      const uint32_t word = CLAUSE_HEADER_WORDS + (i < 3 ? all + i : one + 1);
+      assert(choices[i] == hyperbinary_semantic_instance(internalize(1), word));
+    }
+  }
+}
+
 TEST(test_invalid_semantic_payload_is_noop) {
   Kernel k;
   k.jump_reasons = false;

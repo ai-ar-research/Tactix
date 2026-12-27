@@ -283,28 +283,32 @@ static uint32_t hyperbinary_semantic_instances(Kernel &k, uint64_t *out,
     reach_binary_implications(k, dom, reached, queue, nullptr);
 
     for (const auto [ref, clause] : arena_records(k.arena)) {
-      if (!clause->garbage())
-        for (uint32_t pos = 0; pos < clause->size; ++pos) {
-          const Lit forced = clause->lits[pos];
-          // forced==dom is tautological. forced==¬dom is the legal unit case.
-          const bool unit = forced == negate(dom);
-          if (forced == dom ||
-              (unit ? k.value(forced) > 0 : k.value(forced) != 0) ||
-              (!unit && kernel_binary_live(k, negate(dom), forced)))
-            continue;
-          bool legal = true;
-          for (uint32_t other = 0; other < clause->size; ++other)
-            if (other != pos && !reached[negate(clause->lits[other])]) {
-              legal = false;
-              break;
-            }
-          if (!legal)
-            continue;
-          if (count == cap)
-            return count;
-          const uint32_t word = ref + CLAUSE_HEADER_WORDS + pos;
-          out[count++] = hyperbinary_semantic_instance(dom, word);
+      if (clause->garbage()) continue;
+      // All positions except the conclusion must be falsified by dom.
+      // One missing path fixes the conclusion. Two rule out this reason.
+      const uint32_t size = clause->size;
+      uint32_t misses = 0, missing = 0;
+      for (uint32_t i = 0; i < size && misses < 2; ++i)
+        if (!reached[negate(clause->lits[i])]) {
+          missing = i;
+          ++misses;
         }
+      if (misses == 2) continue;
+      const uint32_t first = misses ? missing : 0;
+      const uint32_t end = misses ? missing + 1 : size;
+      for (uint32_t pos = first; pos < end; ++pos) {
+        const Lit forced = clause->lits[pos];
+        // forced==dom is tautological. forced==¬dom is the legal unit case.
+        const bool unit = forced == negate(dom);
+        if (forced == dom ||
+            (unit ? k.value(forced) > 0 : k.value(forced) != 0) ||
+            (!unit && kernel_binary_live(k, negate(dom), forced)))
+          continue;
+        if (count == cap)
+          return count;
+        const uint32_t word = ref + CLAUSE_HEADER_WORDS + pos;
+        out[count++] = hyperbinary_semantic_instance(dom, word);
+      }
     }
   }
   return count;
