@@ -6,7 +6,10 @@
 #include "rule_test_utils.hpp"
 #include "tactix_c_api.hpp"
 #include "api/api_internal.hpp"
+#include "policies/heuristics.hpp"
 #include <csignal>
+#include <cstdio>
+#include <cstring>
 #include <sys/resource.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -36,19 +39,116 @@ static void fixed_slot(bool positive, bool flushed) {
 }
 
 #ifdef TEST_DEBUG_AUDITS
-template <class Check> static void expect_abort(Check check) {
+template <class Check>
+static void expect_abort(Check check, const char *diagnostic = nullptr) {
+  FILE *log = std::tmpfile();
+  assert(log);
   const pid_t child = fork();
   assert(child >= 0);
   if (!child) {
     const rlimit no_core{0, 0};
     assert(setrlimit(RLIMIT_CORE, &no_core) == 0);
-    close(STDERR_FILENO);
+    assert(dup2(fileno(log), STDERR_FILENO) == STDERR_FILENO);
     check();
     _exit(0);
   }
   int status = 0;
   assert(waitpid(child, &status, 0) == child);
   assert(WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT);
+  if (diagnostic) {
+    std::rewind(log);
+    char message[4096] = {};
+    assert(std::fread(message, 1, sizeof(message) - 1, log));
+    assert(std::strstr(message, diagnostic));
+  }
+  std::fclose(log);
+}
+
+static void check_mixed_lists() {
+  Kernel k = kernel_with_vars(4);
+  const Lit a = internalize(1), b = internalize(2);
+  add_external_clause(k, {1, 3, 4});
+  add_external_clause(k, {1, 2});
+  assert(!k.watches.heads[a].binaries_first());
+  kernel_check_invariants(k);
+  expect_abort([&] {
+    k.watches.heads[a].size = 1; // truncated large entry
+    kernel_check_search_invariants(k);
+  }, "p != range.last");
+  kernel_assign_decision(k, negate(a));
+  k.propagate_head = k.trail.size(); // simulate a missed binary implication
+  for (Lit missing : {a, b})
+    expect_abort([&] {
+      k.watches.compact(missing, [](WatchEntry w) { return !w.binary(); });
+      kernel_check_search_invariants(k);
+    }, "unit binary");
+  expect_abort([&] { kernel_check_invariants(k); }, "unit binary");
+  expect_abort([&] {
+    k.large_watches_connected = false;
+    kernel_check_search_invariants(k);
+  }, "unit binary");
+  expect_abort([&] {
+    kernel_assign_decision(k, negate(b));
+    k.propagate_head = k.trail.size();
+    kernel_check_search_invariants(k);
+  }, "falsified binary");
+  for (bool *debt : {&k.pending.valid, &k.conflict_valid, &k.inconsistent}) {
+    *debt = true;
+    kernel_check_search_invariants(k);
+    *debt = false;
+  }
+  kernel_assign_decision(k, b);
+  k.propagate_head = k.trail.size();
+  kernel_check_invariants(k);
+}
+
+static void check_suspended_clause() {
+  Kernel k = kernel_with_vars(3);
+  const Ref ref = add_external_clause(k, {1, 2, 3});
+  kernel_assign_decision(k, internalize(-1));
+  kernel_assign_decision(k, internalize(-2));
+  k.propagate_head = k.trail.size();
+  expect_abort([&] { kernel_check_invariants(k); }, "unit large clause");
+  k.large_watches_connected = false;
+  kernel_check_search_invariants(k);
+  k.large_watches_connected = true;
+  k.stashed_pivot = 0;
+  for (Ref *slot : {&k.stashed_clause, &k.stashed_negative_parent}) {
+    *slot = ref;
+    kernel_check_search_invariants(k);
+    *slot = INVALID_REF;
+  }
+  k.stashed_pivot = INVALID_VAR;
+  expect_abort([&] { kernel_check_search_invariants(k); }, "unit large clause");
+}
+
+static void check_inverse_maps() {
+  Kernel k = kernel_with_vars(4);
+  ScopedHeuristics h(k);
+  kernel_check_invariants(k);
+  expect_abort([&] {
+    k.external_to_internal.push_back(0);
+    kernel_check_search_invariants(k);
+  }, "std::count");
+  expect_abort([&] {
+    k.compact_import_order[1] = k.compact_import_order[0];
+    heuristics_check(k);
+  }, "positions[order[i]]");
+  for (Var stale : {0u, 3u})
+    expect_abort([&] {
+      k.compact_import_order.pop_back();
+      k.compact_import_position[3] = stale;
+      heuristics_check(k);
+    }, "order[i] == v");
+  expect_abort([&] {
+    k.h->links[k.h->queue_last].next = k.h->queue_first;
+    heuristics_check(k);
+  }, "prev == previous");
+  expect_abort([&] {
+    k.h->scores.stack = {0, 0};
+    k.h->scores.pos[0] = 0;
+    heuristics_check(k);
+  }, "scores.pos[v] == pos");
 }
 
 static void check_search_boundaries() {
@@ -168,6 +268,9 @@ int main() {
   for (bool positive : {false, true})
     for (bool flushed : {false, true}) fixed_slot(positive, flushed);
 #ifdef TEST_DEBUG_AUDITS
+  check_mixed_lists();
+  check_suspended_clause();
+  check_inverse_maps();
   check_search_boundaries();
   check_public_boundaries();
   for (int assigned : {0, 1, -1})
