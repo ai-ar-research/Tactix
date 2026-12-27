@@ -615,6 +615,35 @@ TEST(test_structured_root_feedback) {
   }
 }
 
+TEST(test_planned_mode_change_has_one_search_interval) {
+  for (unsigned at : {1u, 2u}) {
+    auto config = search_profile();
+    config.mode = {};
+    config.rephase = {};
+    config.startup_count.enabled = false;
+    config.restart.initial_interval = config.restart.reluctant_period = 8;
+    config.restart.glue_margin = 0.5;
+    Kernel k;
+    add_pigeonhole(k, 7, 6, PhpOrder::PigeonMajor, true);
+    Capture capture;
+    DefaultPolicy policy(config);
+    const tactix_planner planner{&at, [](void *data, const tactix_observation *o, tactix_plan *p) {
+      if (p) {
+        p->review_ticks = 1;
+        if (o->history->reviews + 1 == *static_cast<unsigned *>(data))
+          p->search.branch = o->search.stable ? TACTIX_BRANCH_VMTF : TACTIX_BRANCH_EVSIDS;
+      } else {
+        assert(o->history->installed.branch != TACTIX_BRANCH_NATIVE);
+      }
+      return 1;
+    }, nullptr, 0};
+    policy.set_feedback(&capture);
+    policy.set_planner(&planner);
+    assert(policy.solve(k) == 20);
+    assert(capture.ended && !capture.intervals.empty() && k.stats.switched);
+  }
+}
+
 static void test_default_observation_and_replay(const char *path) {
   const auto config = search_profile();
   Kernel native = pigeonhole(), observed = pigeonhole();

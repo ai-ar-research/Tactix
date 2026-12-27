@@ -131,7 +131,7 @@ would have to make `x2` both true and false. Conflict analysis learns
 
 The built-in strategy and the [standalone C example](../examples/default_strategy/)
 use the same controller in [tactix_schedule.h](../include/tactix_schedule.h).
-Select a [policy on the CLI](cli.md#schedule-optional-reasoning) or use
+Trace the [schedule on the CLI](cli.md#schedule-optional-reasoning) or use
 the [session settings](c-api.md#configure-the-built-in-strategy).
 
 The executor owns legal actions, propagation, interruption and certificates.

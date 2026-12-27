@@ -4161,6 +4161,8 @@ void DefaultPolicy::switch_search_mode(Kernel &k, SearchContext &c) {
   EventTrace &event_trace = *c.event_trace;
   event_trace.macro(k, "switch_begin");
   tactix_schedule_settle(&inprocess_.schedule, search_progress(k));
+  // Entry and restart handoffs open their own interval after configuration.
+  const bool continuing = feedback.searching();
   feedback.end_interval(StopReason::StrategyChange);
   (void)port::complete_action(completion_, FeedbackKind::Rule, "SwitchMode",
       INSTANCE_CANONICAL, [&] { return execution::native_rule_feedback(
@@ -4176,7 +4178,8 @@ void DefaultPolicy::switch_search_mode(Kernel &k, SearchContext &c) {
     default_branching_.start_random_sequence(k);
     return ApplyResult::Ok;
   });
-  feedback.resume(IntervalStart::NativeContinuation, "native-mode-search-continuation");
+  if (continuing)
+    feedback.resume(IntervalStart::NativeContinuation, "native-mode-search-continuation");
   tactix_schedule_settle(&inprocess_.schedule, search_progress(k));
   event_trace.macro(k, "switch_end");
   event_trace.heap_scores(k);

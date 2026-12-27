@@ -464,17 +464,23 @@ static void switch_mode(strategy *t) {
   start_random_sequence(t); /* kissat mode.c, after every transition */
 }
 
+/* A borrowed query can stop independently of the client's flag. */
+static int review_stopped(strategy *t) {
+  tactix_strategy_state state;
+  return tactix_read_strategy_state(t->s, &state) || state.stopped;
+}
+
 int ds_review_plan(strategy *t) {
   tactix_observation o = {0};
   if (t->planner) {
-    if (t->stop && *t->stop) return -1;
+    if (review_stopped(t)) return -1;
     o = tactix_schedule_observe(t->s);
     o.native_due = tactix_schedule_deadlines(t->rephase.next_conflicts, t->clocks[PROBE].next_conflicts,
                                             t->clocks[PROBE].rounds, t->clocks[ELIMINATE].next_conflicts);
   }
   o.search = ds_progress(t);
   const int reviewed = tactix_schedule_review(&t->schedule, t->planner, o);
-  return t->planner && t->stop && *t->stop ? -1 : reviewed;
+  return t->planner && review_stopped(t) ? -1 : reviewed;
 }
 
 static void resume_plan(strategy *t) {

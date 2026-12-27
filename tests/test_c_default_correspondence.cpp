@@ -552,7 +552,7 @@ void check_planner(const std::string &scratch) {
   };
   // Stop from inside a review after real search. Neither client may
   // install the replacement configuration or enter the next episode.
-  for (bool client : {false, true}) {
+  for (bool owner : {false, true}) for (bool client : {false, true}) {
     struct Request {
       volatile sig_atomic_t stop = 0;
       int completed = 0;
@@ -576,16 +576,19 @@ void check_planner(const std::string &scratch) {
     auto *s = open_session(f, nullptr, &log);
     auto &k = api_detail::kernel_for_fixed_testing(s);
     const auto c = configuration(f, k);
+    if (owner) k.stop = &request.stop;
+    auto *flag = owner ? nullptr : &request.stop;
     if (client) {
       api_detail::strategy_configuration(s) = default_policy_configuration(c);
-      assert(!tactix_default_solve_planned(s, &request.stop, &planner));
+      assert(!tactix_default_solve_planned(s, flag, &planner));
     } else {
       DefaultPolicy policy(c);
       policy.set_planner(&planner, s);
-      assert(!tactix_set_interrupt(s, &request.stop));
+      assert(!tactix_set_interrupt(s, flag));
       assert(!policy.solve(k, nullptr, api_detail::regions(s)));
     }
     assert(request.completed == 1 && !k.level);
+    if (owner) k.stop = nullptr;
     close_session(s, log);
   }
   struct Driver {
