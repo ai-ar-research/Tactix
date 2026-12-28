@@ -186,6 +186,15 @@ struct WatchLists {
     head.set_layout(binaries, first);
   }
 
+  // A known binary prefix is already the stable filter result.
+  void retain_binaries(Lit l) {
+    const WatchHead &h = heads[l];
+    if (h.binaries_first())
+      truncate_large(l, h.binary_count());
+    else
+      compact(l, [](WatchEntry w) { return w.binary(); });
+  }
+
   // Restore or shrink a snapshotted list while keeping its existing capacity.
   // Growing consumes invalid tail words; shrinking creates them.
   void resize_live(Lit l, uint32_t n) {

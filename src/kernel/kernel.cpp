@@ -2558,8 +2558,7 @@ void kernel_collect_garbage(Kernel &k, Ref watch_start,
                INVALID_REF;
       }, forward_large_ref);
     else
-      k.watches.compact_map_large(
-          lit, [](WatchEntry w) { return w.binary(); }, forward_large_ref);
+      k.watches.retain_binaries(lit);
     // The compaction is stable: entries keep position and cached blocker.
   }
   k.arena.swap(fresh);
@@ -2593,7 +2592,7 @@ void kernel_collect_garbage(Kernel &k, Ref watch_start,
 // rebuilds them on resume.
 void kernel_rebuild_large_watches(Kernel &k, bool flush_eliminated) {
   for (Lit lit = 0; lit < 2 * k.nvars; lit++)
-    k.watches.compact(lit, [](WatchEntry w) { return w.binary(); });
+    k.watches.retain_binaries(lit);
   std::vector<Ref> order;
   for (const auto [ref, c] : arena_records(k.arena)) {
     if (flush_eliminated && !c->garbage()) {
@@ -2994,7 +2993,7 @@ void kernel_flush_large_watches(Kernel &k) {
 void kernel_drop_large_watches(Kernel &k) {
   assert(k.large_watches_connected);
   for (Lit lit = 0; lit < 2 * k.nvars; lit++)
-    k.watches.compact(lit, [](WatchEntry w) { return w.binary(); });
+    k.watches.retain_binaries(lit);
   k.large_watches_connected = false;
 }
 

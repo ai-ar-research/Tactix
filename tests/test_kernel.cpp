@@ -166,6 +166,35 @@ TEST(test_compact_watch_head_encoding_is_full_width) {
   assert(!lists.heads[0].has_large());
 }
 
+TEST(test_retain_binaries_matches_stable_filter) {
+  // Enumerate every sequence through eight entries, including empty
+  // lists, duplicates and a conservative order flag after a removal.
+  for (unsigned pattern = 1; pattern < 512; ++pattern) {
+    WatchLists lists;
+    lists.resize_lits(6);
+    lists.push_binary(1, 2);
+    for (unsigned bits = pattern; bits > 1; bits >>= 1) {
+      if (bits & 1)
+        lists.push_binary(0, 2 + bits % 3);
+      else
+        lists.push_large(0, 3, bits);
+    }
+    auto expected = lists;
+    expected.compact(0, [](WatchEntry w) { return w.binary(); });
+    lists.retain_binaries(0);
+    const auto check = [&] {
+      const auto &a = lists.heads[0], &b = expected.heads[0];
+      assert(a.offset == b.offset && a.capacity == b.capacity && a.size == b.size);
+      assert(a.binary_count_and_order == b.binary_count_and_order);
+      assert(lists.holes == expected.holes && lists.arena == expected.arena);
+    };
+    check();
+    lists.heads[0].set_binaries_first(false);
+    lists.retain_binaries(0);
+    check();
+  }
+}
+
 TEST(test_binary_liveness_uses_bounded_exact_pair_image) {
   BinaryLivenessIndex index;
   index.reserve_bounded_exact(4, 16, 100);
