@@ -389,7 +389,7 @@ int tactix_default_solve(tactix *s, volatile sig_atomic_t *stop) {
 }
 
 int tactix_default_solve_planned(tactix *s, volatile sig_atomic_t *stop, const tactix_planner *planner) {
-  if (!s || (planner && !planner->choose)) return 0;
+  if (!s || !tactix_planner_valid(planner)) return 0;
   strategy *t = calloc(1, sizeof *t);
   if (!t) return 0;
   t->s = s;
@@ -480,7 +480,7 @@ int tactix_default_solve_planned(tactix *s, volatile sig_atomic_t *stop, const t
   }
   if (tactix_schedule_observing(&t->schedule)) tactix_schedule_settle(&t->schedule, ds_progress(t));
   if (planner && t->schedule.external) {
-    tactix_observation o = tactix_schedule_observe(t->s);
+    tactix_observation o = tactix_schedule_observe_for(t->s, planner);
     o.history = &t->schedule;
     o.verdict = t->unported ? 0 : verdict;
     planner->choose(planner->state, &o, NULL);

@@ -117,7 +117,7 @@ int main(int argc, char **argv) {
 
   if (reference) tactix_set_interrupt(s, &interrupted);
   forecasts predictions = {0};
-  const tactix_planner planner = {&predictions, forecast_review, NULL, 0};
+  const tactix_planner planner = {&predictions, forecast_review, NULL, 0, TACTIX_VIEW_PROGRESS};
   const tactix_planner *policy = predict ? &planner : NULL;
   const int verdict = reference ? tactix_solve_planned(s, policy)
                                 : tactix_default_solve_planned(s, &interrupted, policy);

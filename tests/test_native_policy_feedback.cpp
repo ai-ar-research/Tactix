@@ -636,7 +636,7 @@ TEST(test_planned_mode_change_has_one_search_interval) {
         assert(o->history->installed.branch != TACTIX_BRANCH_NATIVE);
       }
       return 1;
-    }, nullptr, 0};
+    }, nullptr, 0, TACTIX_VIEW_FULL};
     policy.set_feedback(&capture);
     policy.set_planner(&planner);
     assert(policy.solve(k) == 20);

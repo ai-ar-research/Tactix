@@ -35,13 +35,15 @@ uint64_t scaled(uint64_t x, unsigned share) { return Wide{x} * share / whole; }
 
 namespace tactix {
 
-tactix_observation plan_observation(const Kernel &k) {
+tactix_observation plan_observation(const Kernel &k, const tactix_planner *planner) {
   tactix_observation o{};
+  if (planner) o.view = planner->view;
   o.search = search_progress(k);
   o.decisions = k.stats.decisions;
   o.propagations = k.stats.propagations;
   o.roots = k.stats.root_assignments;
   o.variables = k.nvars;
+  if (o.view == TACTIX_VIEW_PROGRESS) return o;
   o.clauses = k.watches.binary_clauses() + k.live_irredundant_large;
   if (!k.inconsistent) {
     const auto &rules = tactix_rules();

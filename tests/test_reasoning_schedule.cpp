@@ -140,14 +140,14 @@ TEST(explicit_lookup_and_preview_settings) {
     tactix_planner invalid{&option, [](void *v, const tactix_observation *, tactix_plan *p) {
       (*static_cast<unsigned *>(v) ? p->er_smaller_row : p->factor_preview) = 2;
       return 1;
-    }, nullptr, 0};
+    }, nullptr, 0, TACTIX_VIEW_FULL};
     assert(tactix_schedule_review(&s, &invalid, {}) == -1);
     assert(!s.reviews && !s.plan.er_smaller_row && !s.plan.factor_preview);
   }
   const tactix_planner planner{nullptr, [](void *, const tactix_observation *, tactix_plan *p) {
     p->er_smaller_row = p->factor_preview = 1;
     return 1;
-  }, nullptr, 0};
+  }, nullptr, 0, TACTIX_VIEW_FULL};
   assert(tactix_schedule_review(&s, &planner, {}) == 1);
   assert(tactix_schedule_er(&s, {}).smaller_row);
   assert(tactix_schedule_factor(&s, {1, 1, 0, 0, 0}, 1, true).preview);
@@ -158,9 +158,23 @@ TEST(reject_invalid_phase_before_installation) {
   const tactix_planner planner{nullptr, [](void *, const tactix_observation *, tactix_plan *p) {
     p->search.phase = TACTIX_PHASE_ROTATE + 1;
     return 1;
-  }, nullptr, 0};
+  }, nullptr, 0, TACTIX_VIEW_FULL};
   assert(tactix_schedule_review(&s, &planner, {}) < 0);
   assert(!s.reviews && !s.external && !s.plan.search.phase);
+}
+
+TEST(reject_mismatched_or_unknown_view_before_callback) {
+  tactix_schedule s{};
+  unsigned calls = 0;
+  tactix_planner p{&calls, [](void *data, const tactix_observation *, tactix_plan *) {
+    ++*static_cast<unsigned *>(data);
+    return 1;
+  }, nullptr, 0, TACTIX_VIEW_PROGRESS};
+  tactix_observation o{};
+  assert(tactix_schedule_review(&s, &p, o) == -1);
+  o.view = p.view = TACTIX_VIEW_PROGRESS + 1;
+  assert(tactix_schedule_review(&s, &p, o) == -1);
+  assert(!calls && !s.reviews && !s.external);
 }
 
 TEST(standing_order_and_safe_reconsideration) {
@@ -182,7 +196,7 @@ TEST(standing_order_and_safe_reconsideration) {
     }
     if (n == 3) p->search.branch = 255;
     return 1;
-  }, nullptr, 0};
+  }, nullptr, 0, TACTIX_VIEW_FULL};
   tactix_observation o{};
   assert(tactix_schedule_review(&s, &planner, o) == 1);
   const unsigned offers = TACTIX_OFFER(TACTIX_SCHED_REPHASE) | TACTIX_OFFER(TACTIX_SCHED_PROBE) |

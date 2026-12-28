@@ -69,6 +69,9 @@ int tactix_schedule_review(tactix_schedule *, const tactix_planner *, tactix_obs
  * ordinary loop, 10/20 are verdicts and a negative result stops the solve. */
 int tactix_schedule_execute(struct tactix_solver *, tactix_schedule *, const tactix_planner *);
 tactix_observation tactix_schedule_observe(struct tactix_solver *);
+/* For a custom review loop, collect and review with the same valid planner.
+ * A null planner requests the full view, as does tactix_schedule_observe. */
+tactix_observation tactix_schedule_observe_for(struct tactix_solver *, const tactix_planner *);
 static inline int tactix_schedule_due_review(const tactix_schedule *s, uint64_t conflicts,
                                              uint64_t ticks) {
   return s->external && ticks >= s->next_review && conflicts > s->last_review;

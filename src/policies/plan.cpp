@@ -26,7 +26,8 @@ int tactix_schedule_review(tactix_schedule *s, const tactix_planner *policy,
   if (!policy) return 0;
   o.history = s;
   auto next = s->plan;
-  if (!policy->choose || !policy->choose(policy->state, &o, &next) || !valid(next) ||
+  if (!tactix_planner_valid(policy) || policy->view != o.view ||
+      !policy->choose(policy->state, &o, &next) || !valid(next) ||
       next.program > policy->count || (next.program && !policy->menu)) return -1;
   s->plan = next;
   s->external = true;

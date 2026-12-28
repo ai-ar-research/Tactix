@@ -163,7 +163,11 @@ tactix_graph_slice tactix_schedule_graph_read(tactix_c_handle *s) {
 }
 
 tactix_observation tactix_schedule_observe(tactix_c_handle *s) {
-  return s ? plan_observation(kernel_of(s)) : tactix_observation{};
+  return tactix_schedule_observe_for(s, nullptr);
+}
+
+tactix_observation tactix_schedule_observe_for(tactix_c_handle *s, const tactix_planner *planner) {
+  return s ? plan_observation(kernel_of(s), planner) : tactix_observation{};
 }
 
 int tactix_counter_id(const char *name) {

@@ -80,6 +80,10 @@ typedef struct {
 typedef struct {
   uint64_t rephase, probe, eliminate;
 } tactix_phase_deadlines;
+/* Progress omits the linear clause census and guard queries. The omitted
+ * clauses, applicable and lucky fields are zero, not eligibility evidence.
+ * Both views allow the same plans. The executor checks each action afresh. */
+enum { TACTIX_VIEW_FULL, TACTIX_VIEW_PROGRESS };
 typedef struct {
   const struct tactix_schedule *history;
   tactix_schedule_progress search;
@@ -90,6 +94,7 @@ typedef struct {
   uint64_t applicable; /* current public rule guards, bit i = rule i */
   uint32_t lucky; /* Lucky instance guards at this boundary */
   int verdict; /* only on final observation, 0 if interrupted */
+  uint32_t view;
 } tactix_observation;
 
 /* The callback receives a read-only view and a copy of the current
@@ -101,7 +106,12 @@ typedef struct {
   int (*choose)(void *, const tactix_observation *, tactix_plan *);
   const tactix_root_work *menu;
   uint32_t count;
+  uint32_t view; /* Fixed through the final notification. Zero requests the full view. */
 } tactix_planner;
+
+static inline int tactix_planner_valid(const tactix_planner *p) {
+  return !p || (p->choose && p->view <= TACTIX_VIEW_PROGRESS);
+}
 
 int tactix_solve_planned(struct tactix_solver *, const tactix_planner *);
 

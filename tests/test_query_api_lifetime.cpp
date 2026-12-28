@@ -1,6 +1,7 @@
 #include "unit_test.hpp"
 #include "tactix_c_api.hpp"
 #include "tactix_plan.h"
+#include "tactix_schedule.h"
 #include "api/api_internal.hpp"
 #include "policies/default_policy.hpp"
 #include "query_test_support.hpp"
@@ -11,7 +12,7 @@ using namespace tactix::session;
 
 // A client signal stays installed across native solves. A session can
 // independently request termination without writing into that signal.
-static void interrupt_solve(bool borrowed) {
+static void interrupt_solve(bool borrowed, uint32_t view) {
   auto [history, query] = query_test::Query({{1, 2}, {-1, 3}, {-2, 4}});
   volatile sig_atomic_t owner = 0;
   DefaultPolicy policy;
@@ -26,18 +27,23 @@ static void interrupt_solve(bool borrowed) {
     volatile sig_atomic_t flag = 1;
     int final = -1;
     bool clear_on_finish = false;
+    uint32_t view = 0;
   } request;
+  request.view = view;
   request.clear_on_finish = borrowed;
   const tactix_planner planner{
       &request, [](void *data, const tactix_observation *o, tactix_plan *plan) {
         auto &r = *static_cast<Request *>(data);
+        assert(o->view == r.view);
+        if (o->view == TACTIX_VIEW_PROGRESS)
+          assert(!o->clauses && !o->applicable && !o->lucky);
         if (plan) r.flag = 1;
         else {
           r.final = o->verdict;
           if (r.clear_on_finish) r.flag = 0;
         }
         return 1;
-      }, nullptr, 0};
+      }, nullptr, 0, view};
   assert(!tactix_set_interrupt(s, &request.flag));
   assert(!tactix_solve(s));
   assert(!tactix_solve_planned(s, &planner));
@@ -57,14 +63,17 @@ static void interrupt_solve(bool borrowed) {
   } else {
     assert(request.flag);
     assert(!tactix_set_interrupt(s, nullptr));
+    assert(tactix_schedule_observe(s).view == TACTIX_VIEW_FULL);
     assert(tactix_solve(s) == 10);
     tactix_release(s);
   }
 }
 
 int main() {
-  interrupt_solve(false);
-  interrupt_solve(true);
+  for (uint32_t view : {TACTIX_VIEW_FULL, TACTIX_VIEW_PROGRESS}) {
+    interrupt_solve(false, view);
+    interrupt_solve(true, view);
+  }
   auto [history, query] = query_test::Query({{1, 2}, {-1, 3}, {-2, 4}});
   volatile sig_atomic_t previous_stop = 0, session_stop = 0, custom_stop = 0;
   uint64_t previous_ticks = 0;

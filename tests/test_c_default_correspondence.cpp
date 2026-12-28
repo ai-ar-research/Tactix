@@ -13,6 +13,7 @@
 #undef tactix
 
 #include <chrono>
+#include <cstdlib>
 #include <iostream>
 
 using namespace correspondence;
@@ -523,7 +524,7 @@ void check_fx_plan(const Fixture &f, const std::string &scratch) {
       if (pick == Defer) p->arm[TACTIX_SCHED_FX].effort = -1;
       if (pick == RankFactor) p->arm[TACTIX_SCHED_FACTOR].priority = 1;
       return 1;
-    }, nullptr, 0};
+    }, nullptr, 0, TACTIX_VIEW_FULL};
     const auto run = [&](bool client) {
       return emit(f, scratch, [&](tactix_c_handle *s, DefaultStrategyConfig c) {
         c.inprocess.factor_parameters.fx = choice != Disabled;
@@ -606,14 +607,46 @@ void check_planner(const std::string &scratch) {
     c.restart.initial_interval = c.restart.reluctant_period = 8;
     c.restart.glue_margin = 0.5;
   };
+  const auto baseline = emit(f, scratch, solve_policy);
   for (bool client : {false, true}) {
-    forecasts state{};
-    const tactix_planner watcher{&state, [](void *data, const tactix_observation *o, tactix_plan *p) {
+    FILE *log;
+    auto *s = open_session(f, nullptr, &log);
+    const tactix_planner invalid{nullptr, [](void *, const tactix_observation *, tactix_plan *) -> int {
+      std::abort();
+    }, nullptr, 0, UINT32_MAX};
+    assert(!(client ? tactix_default_solve_planned(s, nullptr, &invalid) : tactix_solve_planned(s, &invalid)));
+    const auto full = tactix_schedule_observe(s);
+    assert(full.view == TACTIX_VIEW_FULL && full.variables && full.clauses && full.applicable);
+    close_session(s, log);
+
+    struct Reader {
+      forecasts state{};
+      uint32_t view = 0;
+      bool finished = false;
+    };
+    const auto watch = [](void *data, const tactix_observation *o, tactix_plan *p) {
+      auto &r = *static_cast<Reader *>(data);
+      assert(o->view == r.view && o->history);
+      if (r.view == TACTIX_VIEW_PROGRESS)
+        assert(!o->clauses && !o->applicable && !o->lucky);
+      else if (!o->history->reviews)
+        assert(o->clauses && o->applicable);
       if (p) p->review_ticks = 1;
-      return forecast_review(data, o, p);
-    }, nullptr, 0};
-    assert(planned(f, scratch, client, watcher) == emit(f, scratch, solve_policy));
-    assert(state.reviews >= 3 && state.search[0].samples + state.search[1].samples > 0);
+      else r.finished = true;
+      return forecast_review(&r.state, o, p);
+    };
+    uint64_t reviews = 0, samples = 0;
+    for (uint32_t view : {TACTIX_VIEW_FULL, TACTIX_VIEW_PROGRESS}) {
+      Reader reader{{}, view};
+      const tactix_planner watcher{&reader, watch, nullptr, 0, view};
+      assert(planned(f, scratch, client, watcher) == baseline);
+      const auto count = reader.state.search[0].samples + reader.state.search[1].samples;
+      assert(reader.finished && reader.state.reviews >= 3 && count);
+      if (view == TACTIX_VIEW_PROGRESS)
+        assert(reader.state.reviews == reviews && count == samples);
+      reviews = reader.state.reviews;
+      samples = count;
+    }
   }
   // Stop from inside a review after real search. Neither client may
   // install the replacement configuration or enter the next episode.
@@ -636,7 +669,7 @@ void check_planner(const std::string &scratch) {
         r.stop = 1;
       } else p->review_ticks = 1;
       return 1;
-    }, nullptr, 0};
+    }, nullptr, 0, TACTIX_VIEW_FULL};
     FILE *log;
     auto *s = open_session(f, nullptr, &log);
     auto &k = api_detail::kernel_for_fixed_testing(s);
@@ -698,7 +731,7 @@ void check_planner(const std::string &scratch) {
   };
   const auto run = [&](bool client, bool crossed, uint8_t stable, uint8_t focused) {
     Driver driver{crossed, stable, focused};
-    const tactix_planner planner{&driver, Driver::choose, nullptr, 0};
+    const tactix_planner planner{&driver, Driver::choose, nullptr, 0, TACTIX_VIEW_FULL};
     auto result = planned(f, scratch, client, planner);
     assert(driver.done && driver.reviews >= 2);
     if (driver.change()) {
@@ -707,7 +740,6 @@ void check_planner(const std::string &scratch) {
     }
     return result;
   };
-  const auto baseline = emit(f, scratch, solve_policy);
   assert(run(false, false, 0, 0) == baseline && run(true, false, 0, 0) == baseline);
   // The first choice can leave a reusable prefix at *every* subsequent
   // restart. Test each direction independently, without forcing a restart.
@@ -729,7 +761,7 @@ void check_early_passes(const std::string &scratch) {
     bool completed = false;
     const Stats *stats = nullptr;
   };
-  const auto run = [&](bool client, uint8_t phase) {
+  const auto run = [&](bool client, uint8_t phase, uint32_t view) {
     Driver driver{phase};
     Fixture f;
     f.name = "early-passes";
@@ -766,13 +798,17 @@ void check_early_passes(const std::string &scratch) {
         d.completed = true;
       }
       return 1;
-    }, nullptr, 0};
+    }, nullptr, 0, view};
     const auto result = planned(f, scratch, client, planner);
     assert(driver.completed);
     return result;
   };
-  for (uint8_t phase = TACTIX_PHASE_NATIVE; phase <= TACTIX_PHASE_ROTATE; ++phase)
-    assert(run(false, phase) == run(true, phase));
+  for (uint8_t phase = TACTIX_PHASE_NATIVE; phase <= TACTIX_PHASE_ROTATE; ++phase) {
+    const auto reference = run(false, phase, TACTIX_VIEW_FULL);
+    assert(run(true, phase, TACTIX_VIEW_FULL) == reference);
+    for (bool client : {false, true})
+      assert(run(client, phase, TACTIX_VIEW_PROGRESS) == reference);
+  }
 }
 
 // When startup hands the model constructor to Probe, it can finish the
@@ -802,14 +838,14 @@ void check_structured_terminal(const std::string &scratch) {
       ++*static_cast<unsigned *>(state);
     }
     return 1;
-  }, nullptr, 0};
+  }, nullptr, 0, TACTIX_VIEW_FULL};
   const auto native = planned(f, scratch, false, policy);
   assert(planned(f, scratch, true, policy) == native && completed == 2);
 }
 
 // A copied Condition program and an exact ER request are independently
 // selectable through both planned solve entry points.
-void check_root_work(bool client, unsigned selection, bool service = true) {
+void check_root_work(bool client, uint32_t view, unsigned selection, bool service = true) {
   tactix_c_handle *s = tactix_init();
   for (int lit : {1, 2, 0, 1, 2, 0, -1, 3, 0, -3, 4, 0})
     assert(!tactix_add_checked(s, lit));
@@ -863,7 +899,7 @@ void check_root_work(bool client, unsigned selection, bool service = true) {
     }
     return 1;
   };
-  const tactix_planner p{&state, choose, menu, 2};
+  const tactix_planner p{&state, choose, menu, 2, view};
   const int result = client ? tactix_default_solve_planned(s, nullptr, &p) : tactix_solve_planned(s, &p);
   if (selection <= 2) {
     assert(!state.choice && result == 10);
@@ -920,7 +956,7 @@ void planned_proof(const std::string &stem, const std::string &mode, bool client
                 << o->propagations << ' ' << r.status << ' ' << r.work << ' ' << r.applications << '\n';
     }
     return 1;
-  }, &job, 1};
+  }, &job, 1, TACTIX_VIEW_FULL};
   const int result = client ? tactix_default_solve_planned(s, nullptr, &planner)
                             : tactix_solve_planned(s, &planner);
   assert(result == (sat ? 10 : 20));
@@ -949,7 +985,7 @@ void check_graph_budget(const std::string &scratch) {
       ++*static_cast<unsigned *>(state);
     }
     return 1;
-  }, nullptr, 0};
+  }, nullptr, 0, TACTIX_VIEW_FULL};
   const auto native = planned(*it, scratch, false, planner);
   assert(planned(*it, scratch, true, planner) == native && completed == 2);
 }
@@ -1007,8 +1043,10 @@ int main(int argc, char **argv) {
     check_structured_terminal(scratch);
     check_graph_budget(scratch);
     for (bool client : {false, true}) {
-      for (unsigned choice : {1u, 2u, 3u}) check_root_work(client, choice);
-      check_root_work(client, 1, false);
+      for (uint32_t view : {TACTIX_VIEW_FULL, TACTIX_VIEW_PROGRESS}) {
+        for (unsigned choice : {1u, 2u, 3u}) check_root_work(client, view, choice);
+        check_root_work(client, view, 1, false);
+      }
     }
   }
   int mismatches = 0, matched = 0;
@@ -1032,7 +1070,7 @@ int main(int argc, char **argv) {
         assert(o->history && o->history->reviews == static_cast<forecasts *>(data)->reviews);
         if (p) assert(!o->search.level);
         return forecast_review(data, o, p);
-      }, nullptr, 0};
+      }, nullptr, 0, TACTIX_VIEW_FULL};
       const auto reference = emit(fixture, scratch, solve_policy);
       const auto prior = mismatches;
       for (bool client : {false, true}) {

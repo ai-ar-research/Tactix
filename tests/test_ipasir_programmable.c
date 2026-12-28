@@ -50,7 +50,7 @@ static int skip_backtrackable(void *data,const tactix_observation *o,tactix_plan
 static int backtrackable_delegate(void *data,void *session,tactix *view,unsigned cause) {
   (void)cause;
   const uint64_t before=backtrackable_calls(view);
-  const tactix_planner planner={NULL,skip_backtrackable,NULL,0};
+  const tactix_planner planner={NULL,skip_backtrackable,NULL,0,TACTIX_VIEW_FULL};
   const int result=*(int *)data<0?tactix_solve_planned(view,&planner):tactix_solve(view);
   assert(tactix_ipasir_set_backtrackable_inprocessing(session,0)==-1);
   *(int *)data=backtrackable_calls(view)>before;

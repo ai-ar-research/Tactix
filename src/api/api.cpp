@@ -2220,7 +2220,7 @@ static int run_default_policy(tactix_solver *s, const std::function<int()> &run)
 int tactix_solve(tactix_solver *s) { return tactix_solve_planned(s, nullptr); }
 
 int tactix_solve_planned(tactix_solver *s, const tactix_planner *planner) {
-  if (!s || (planner && !planner->choose)) return 0;
+  if (!s || !tactix_planner_valid(planner)) return 0;
   return run_default_policy(s, [s, planner] {
     if (!s->query_owner) return default_solve(s->kernel, nullptr, s->regions.get(), planner, s);
     s->query_policy->set_planner(planner, s);

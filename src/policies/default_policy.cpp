@@ -4124,7 +4124,7 @@ void DefaultPolicy::start_search(Kernel &k) {
 int DefaultPolicy::review_plan(const Kernel &k) {
   if (planner_ && kernel_stop_requested(k)) return -1;
   auto &s = inprocess_.schedule;
-  auto o = planner_ ? plan_observation(k) : tactix_observation{};
+  auto o = planner_ ? plan_observation(k, planner_) : tactix_observation{};
   o.search = search_progress(k);
   if (planner_)
     o.native_due = tactix_schedule_deadlines(rephase.next_conflicts, inprocess_.probe_clock.next_conflicts,
@@ -4348,7 +4348,7 @@ int DefaultPolicy::solve_impl(Kernel &k, volatile sig_atomic_t *stop,
     if (verdict) retention.release();
     if (tactix_schedule_observing(&schedule)) tactix_schedule_settle(&schedule, search_progress(k));
     if (planner_ && schedule.external) {
-      auto o = plan_observation(k);
+      auto o = plan_observation(k, planner_);
       o.verdict = verdict;
       o.history = &schedule;
       planner_->choose(planner_->state, &o, nullptr);

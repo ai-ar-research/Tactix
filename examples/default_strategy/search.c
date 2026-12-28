@@ -474,7 +474,7 @@ int ds_review_plan(strategy *t) {
   tactix_observation o = {0};
   if (t->planner) {
     if (review_stopped(t)) return -1;
-    o = tactix_schedule_observe(t->s);
+    o = tactix_schedule_observe_for(t->s, t->planner);
     o.native_due = tactix_schedule_deadlines(t->rephase.next_conflicts, t->clocks[PROBE].next_conflicts,
                                             t->clocks[PROBE].rounds, t->clocks[ELIMINATE].next_conflicts);
   }

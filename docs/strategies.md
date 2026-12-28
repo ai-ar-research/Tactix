@@ -188,10 +188,20 @@ static int choose(void *state, const tactix_observation *o, tactix_plan *next) {
 }
 
 int solve_with_plan(tactix *solver) {
-    const tactix_planner planner = {NULL, choose, NULL, 0};
+    const tactix_planner planner = {NULL, choose, NULL, 0, TACTIX_VIEW_FULL};
     return tactix_solve_planned(solver, &planner);
 }
 ```
+
+Initialize the entire planner, including its trailing `view` field.
+`TACTIX_VIEW_FULL` (zero) collects all fields. A planner using only
+progress and history can select `TACTIX_VIEW_PROGRESS` for the whole
+solve. This skips counting binary clauses and querying the legal
+action masks. In this view `clauses`, `applicable` and `lucky` are
+unavailable and set to zero. Check `o->view` before interpreting
+these fields. Either view permits the same requests. The executor
+checks the actual guards before acting. Recompile clients built
+against earlier drafts of the planner interface.
 
 The strategy asks once at entry. It can ask again at a propagated
 full restart after new conflicts and enough search ticks. Set
@@ -256,7 +266,8 @@ or a branching decision.
 
 ### Learn from a solve without changing the schedule
 
-The example client accepts `--forecast` with either executor.
+The example client accepts `--forecast` with either executor and
+uses the progress view.
 
 ```sh
 cmake --build --preset release --target tactix-default
