@@ -26,10 +26,9 @@ ApplyResult affine_model_apply(Kernel &k) {
   }
   uint64_t validated=0, completions=0, equations_count=0, projected=0, right_entries=0;
   std::vector<int8_t> guidance;
-  const auto stop = [&] { return kernel_rule_interrupt(k, k.stats.affine_model_interrupted); };
   const uint64_t work_limit = kernel_has_work_budget(k)
       ? std::min(s.maximum_work, k.work_budget) : s.maximum_work;
-  Work meter(work_limit, stop);
+  Work meter(work_limit, kernel_rule_poller(k, k.stats.affine_model_interrupted));
   const auto charge = [&](uint64_t amount) { return meter.charge(amount); };
   uint64_t import_used = 0;
   bool admission_failed = false;

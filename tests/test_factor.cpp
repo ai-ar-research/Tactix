@@ -5,10 +5,13 @@
 #include "unit_test.hpp"
 #include "heuristic_kernel.hpp"
 #include "rule_test_utils.hpp"
+#include "policies/default_inprocess.hpp"
 #include "policies/heuristics.hpp"
+#include "policies/reasoning.hpp"
 #include "rules/factor/factor.hpp"
 
 #include <optional>
+#include <tuple>
 
 static void add_large(Kernel &k, std::initializer_list<Lit> lits) {
   const std::vector<Lit> clause(lits);
@@ -217,6 +220,61 @@ TEST(test_next_factor_budget_check_follows_occurrence) {
   assert(k.stats.factorings == 1);
   assert(k.stats.factor_ticks == 23 &&
          "the cutoff follows the first re-entered quotient occurrence");
+}
+
+// Sweep every cut through a mixed grid. In particular an aborted growth
+// step can still leave a profitable earlier prefix to commit.
+TEST(preview_preserves_the_frontier) {
+  for (bool large : {false, true}) {
+    bool hit = false, miss = false, published = false;
+    for (uint64_t limit = 0; limit <= 100; ++limit) {
+      auto run = [&](bool enabled, uint64_t credit, bool bounded = true) {
+        HeuristicKernel k(9);
+        grid_2x3(k, 0);
+        if (large) {
+          for (Var f : {0u, 1u}) {
+            const Lit a = make_lit(f, false);
+            for (Var q : {5u, 6u, 6u})
+              add_large(k, {a, make_lit(q, false), make_lit(7, false)});
+          }
+          kernel_add_binary_clause(k, make_lit(5, false), make_lit(8, false), ++k.next_clause_id);
+        }
+        k.work_budget = limit;
+        k.work_budget_bounded = bounded;
+        DefaultFactorMatch match;
+        k.factor_selection = &match;
+        match.discarded_ticks = credit;
+        match.discarded_columns = 1;
+        ApplyResult result;
+        {
+          DefaultFactorDose dose(k, match, false, true, enabled);
+          result = factor_apply(k);
+        }
+        assert(!match.preview);
+        const auto &s = k.stats;
+        const auto paid = s.factor_preview_ticks, skipped = s.factor_skipped_ticks;
+        assert(paid <= credit && skipped <= s.factor_ticks);
+        if (!enabled || !credit || (!bounded && !limit)) assert(!paid && !skipped);
+        assert(reasoning_sample(k, TACTIX_SCHED_FACTOR).work == s.factor_ticks - skipped + paid);
+        hit |= skipped != 0;
+        miss |= paid && !skipped;
+        published |= skipped && s.factorings;
+        k.factor_selection = nullptr;
+        std::vector<std::vector<Lit>> live;
+        for (const auto [ref, clause] : arena_records(k.arena))
+          if (!clause->garbage()) live.emplace_back(clause->begin(), clause->end());
+        for (Lit a = 0; a < 2 * k.nvars; ++a)
+          for (const auto watch : k.watches.entries(a))
+            if (watch.binary()) live.push_back({a, watch.other()});
+        return std::tuple{result, k.nvars, s.factor_ticks, s.factorings, k.factor_completed,
+                          k.factor_marks, match.discarded_ticks, match.discarded_columns, live};
+      };
+      const auto native = run(false, 0);
+      for (uint64_t credit : {0u, 4u, 10u, 200u}) assert(run(true, credit) == native);
+      if (!limit) assert(run(false, 0, false) == run(true, 200, false));
+    }
+    assert(hit && miss && published);
+  }
 }
 
 // Kissat new_quotient(next) marks next first: a clause already containing it is

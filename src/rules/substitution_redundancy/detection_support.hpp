@@ -80,7 +80,7 @@ struct LiteralGraph {
 // A pure read of the caller's and the kernel's stop flags. It must not poll
 // kernel_terminating, whose stop-fuzz draws belong to the schedule.
 inline bool stop_requested(const Kernel &kernel, volatile sig_atomic_t *stop) {
-  return (stop && *stop) || (kernel.stop && *kernel.stop);
+  return kernel_stop_requested(kernel, stop);
 }
 
 struct StopContext {

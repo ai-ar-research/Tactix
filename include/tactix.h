@@ -2069,9 +2069,10 @@ int tactix_affine_inputs_consume(tactix *, tactix_affine_inputs *);
  *     when inside an open occurrence session.
  *   FLUSH_RETIRED_REDUNDANT: delete redundant clauses on retired variables.
  *   BEGIN_BVE_DEFINITION_SESSION: start a new BVE definition-discovery session.
- *   WARMUP: argument = WARMUP_PHASE_*: complete a temporary assignment in H's
- *     decision order, propagate beyond conflicts and return to root;
- *     output is assignment-time phase saving (H).
+ *   WARMUP: argument = WARMUP_PHASE_*. Complete a temporary assignment in
+ *     H's decision order and return to root with saved phases. HEURISTIC
+ *     follows the current mode. SAVED ignores the target. TARGET consults
+ *     it even in focused mode and falls back to the saved phase.
  *   RESEED_GUIDANCE: replace H by a fresh one seeded from the live formula's
  *     residual activation and import order.
  *   RESET_GRAPH_LABELING_SESSION: clear the graph-labeling session.
@@ -2195,6 +2196,9 @@ int tactix_affine_inputs_consume(tactix *, tactix_affine_inputs *);
 #define TACTIX_FACTOR_DOSE_BEGIN_DELAYED 2
 #define TACTIX_FACTOR_DOSE_RESUME 3
 #define TACTIX_FACTOR_DOSE_FINISH 4
+/* Combine with BEGIN or BEGIN_DELAYED to fund growth previews from
+ * the preceding sweep's unfinished work. */
+#define TACTIX_FACTOR_DOSE_PREVIEW 8
 #define TACTIX_FACTOR_DOSE_UNPRODUCTIVE 1
 #define TACTIX_FACTOR_DOSE_PRODUCTIVE 2
 /* Conflict-ER actions for a caller-owned default schedule. The scope actions
@@ -2208,6 +2212,9 @@ int tactix_affine_inputs_consume(tactix *, tactix_affine_inputs *);
 #define TACTIX_SUPPORT_CONFLICT_ER_BATCH 38
 #define TACTIX_CONFLICT_ER_CONSUME_NOMINATIONS 1
 #define TACTIX_CONFLICT_ER_BEFORE_ELIMINATION 2
+/* Bound lookups by the smaller live row of each nominated pair.
+ * Both directions publish the same ordered sources. */
+#define TACTIX_CONFLICT_ER_SMALLER_ROW 4
 /* PUBLISH_ROOTS: argument = trail position: publish the root assignments from
  * there to H, as NATIVE publication does after an application (for supports
  * such as FORWARD_CLOSURE that leave it to the caller). Idempotent. Returns 0,
@@ -2227,6 +2234,8 @@ int tactix_affine_inputs_consume(tactix *, tactix_affine_inputs *);
 #define TACTIX_WARMUP_PHASE_HEURISTIC 0
 #define TACTIX_WARMUP_PHASE_POSITIVE 1
 #define TACTIX_WARMUP_PHASE_NEGATIVE 2
+#define TACTIX_WARMUP_PHASE_SAVED 3
+#define TACTIX_WARMUP_PHASE_TARGET 4
 /* Startup: work is not search work. Inprocessing: also suppresses
  * assignment-time phase saving. Speculation: suppresses phase saving only. */
 #define TACTIX_CONTEXT_STARTUP 1
@@ -2327,7 +2336,9 @@ const uint64_t *tactix_counter_view(tactix *, int counter_id);
 
 /* A flag (a signal handler's volatile sig_atomic_t, or NULL) every rule
  * application polls at its atomic boundaries, stopping once it is nonzero.
- * It must outlive its installation. Returns 0, or -1 for a NULL session. */
+ * The flag must outlive its installation. The solver only reads it.
+ * A query also observes its session's termination request. Passing NULL
+ * clears just this flag. Returns 0, or -1 for a NULL session. */
 int tactix_set_interrupt(tactix *, volatile int *flag);
 
 /* State observations: tactix_observe(s, TACTIX_OBSERVE_*, argument). The

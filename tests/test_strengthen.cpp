@@ -288,6 +288,27 @@ TEST(test_semantic_outcomes_include_every_removed_literal) {
   }
 }
 
+TEST(test_semantic_prefix_includes_false_and_redundant_partners) {
+  Kernel k = kernel_with_vars(6);
+  const Ref victim = add_external_clause(k, {1, 2, 3});
+  const Ref other = add_external_clause(k, {4, -2, 3}, true, 3); // opposite free key
+  add_external_clause(k, {-1, 2, -4});         // satisfied, never a partner
+  add_external_clause(k, {4, 5, 6});           // no free variable
+  for (int unit : {-4, -5, -6}) kernel_assign_unit(k, internalize(unit));
+
+  const auto enumerate = tactix_rules()[tactix_rule_id("Strengthen")].semantic_instances;
+  uint64_t prefix[3]{};
+  assert(!enumerate(k, nullptr, 0));
+  assert(enumerate(k, prefix, 1) == 1);
+  assert(prefix[0] == clause_literal_instance(victim, INVALID_LIT));
+  assert(enumerate(k, prefix, 2) == 2);
+  assert(prefix[1] == clause_literal_instance(victim, internalize(2)));
+  // No self-subsumption of the fully false clause. The redundant victim
+  // is next and can be deleted using the same fully false partner.
+  assert(enumerate(k, prefix, 3) == 3);
+  assert(prefix[2] == clause_literal_instance(other, INVALID_LIT));
+}
+
 TEST(test_root_flush) {
   // Kissat's forward discovery retires a root-satisfied clause but keeps a
   // root-false literal of another clause for the next BVE round.

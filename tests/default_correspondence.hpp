@@ -45,28 +45,23 @@ inline std::vector<std::vector<int>> xors(
   return out;
 }
 
-inline std::vector<Fixture> fixtures() {
-  std::vector<Fixture> out;
-  for (Fixture &fixture : action_map::fixtures())
-    if (!fixture.dimacs.empty()) out.push_back(std::move(fixture));
-  Fixture closure;
-  closure.name = "affine-root-closure-tseitin-k4";
-  closure.dimacs = xors({{{1, 2, 3}, true}, {{1, 4, 5}, false}, {{2, 4, 6}, false},
-                         {{3, 5, 6}, false}});
-  closure.configure = [](DefaultStrategyConfig &c, Kernel &) { without_startup_models(c); };
-  out.push_back(closure);
+// Force both polarities without exposing startup units.
+inline void delayed_gates(Fixture &f, int n) {
+  for (int gate : {n + 1, -(n + 2), n + 5, -(n + 6)})
+    for (int a : {n + 3, -(n + 3)})
+      for (int b : {n + 4, -(n + 4)}) f.dimacs.push_back({gate, a, b});
+}
+
+inline Fixture mixed_affine(int pigeons) {
   // tests/test_default_affine_search.cpp's mixed pigeonhole/XOR fixture.
   Fixture search;
   search.name = "affine-search-mixed-pigeons";
-  const int pigeons = 6, holes = 5;
+  constexpr int holes = 5;
   search.dimacs = pigeonhole_dimacs(pigeons, holes);
   for (const auto &clause : xors({{{1, 7, 13}, false}, {{7, 13, 19, 20}, true}}))
     search.dimacs.push_back(clause);
   search.dimacs.push_back({-1, 19});
-  const int n = pigeons * holes;
-  for (int gate : {n + 1, -(n + 2), n + 5, -(n + 6)})
-    for (int a : {n + 3, -(n + 3)})
-      for (int b : {n + 4, -(n + 4)}) search.dimacs.push_back({gate, a, b});
+  delayed_gates(search, pigeons * holes);
   search.configure = [](DefaultStrategyConfig &c, Kernel &) {
     without_startup_models(c);
     assert(c.affine_search.enabled);
@@ -78,7 +73,20 @@ inline std::vector<Fixture> fixtures() {
     c.inprocess.structured_root_stages.clear();
     c.inprocess.structured_root_bounded_backtracking_stages.clear();
   };
-  out.push_back(search);
+  return search;
+}
+
+inline std::vector<Fixture> fixtures() {
+  std::vector<Fixture> out;
+  for (Fixture &fixture : action_map::fixtures())
+    if (!fixture.dimacs.empty()) out.push_back(std::move(fixture));
+  Fixture closure;
+  closure.name = "affine-root-closure-tseitin-k4";
+  closure.dimacs = xors({{{1, 2, 3}, true}, {{1, 4, 5}, false}, {{2, 4, 6}, false},
+                         {{3, 5, 6}, false}});
+  closure.configure = [](DefaultStrategyConfig &c, Kernel &) { without_startup_models(c); };
+  out.push_back(closure);
+  out.push_back(mixed_affine(6));
   return out;
 }
 

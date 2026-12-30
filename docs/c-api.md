@@ -126,6 +126,18 @@ The [registry](../src/rules/registry.cpp#L224) defines the rule order for this
 checkout. See [writing strategies](strategies.md) for scheduling rules and
 the [extension guide](extended-resolution.md) for defining new variables.
 
+In Debug builds, each core search step checks the trail and reasons.
+At a propagation fixpoint, it also checks for missed units and conflicts.
+Full checks of the watch lists run at the root, at terminal states and
+after other rule applications. A single online Decide, Propagate or
+ConflictAnalysis without parameters or follow-up uses the same checks
+as a direct step. Composite programs and calls that apply no rule get
+the full audit. Above the root, Debug checks the state before any
+other online program or a handoff to the default policy can rebuild it.
+To check watch structure after every core step as well, set
+`TACTIX_CHECK_EXHAUSTIVE=1` before starting the client. Unset it for
+normal Debug runs. Release builds ignore it.
+
 ## Apply an inprocessing rule
 
 Bounded variable elimination, or BVE, tries to remove a variable by resolving
@@ -230,6 +242,29 @@ the profile in the step's `parameters` field as in the BVE example.
 
 ## Configure the built-in strategy
 
+To adjust a strategy during a solve, include
+[`tactix_schedule.h`](../include/tactix_schedule.h) alongside
+`tactix.h` and call `tactix_solve_planned`.
+[The planner example](strategies.md#drive-the-strategy-with-a-persistent-plan)
+shows how to observe completed work and choose the next search settings.
+This call takes a borrowed planner and has the same 10, 20 and 0
+return codes as `tactix_solve`. Pass a null planner for ordinary solving.
+
+For either call, install a `volatile sig_atomic_t` flag with
+[`tactix_set_interrupt`](../include/tactix.h#L2337-L2344). Keep it alive
+until you unregister it. The solver reads the flag at safe boundaries.
+If a planner raises it during a review, the solver returns 0 (UNKNOWN)
+without starting search under the proposed settings. Clear the flag before
+retrying or call `tactix_set_interrupt(s, NULL)` to unregister it. On a
+borrowed IPASIR execution view, the session can still request termination
+independently.
+
+The [standalone C strategy](../examples/default_strategy/tactix_default.h)
+takes the flag directly. Pass it as the `stop` argument to
+`tactix_default_solve` or `tactix_default_solve_planned`. These functions
+replace the handle's interrupt flag for the solve and clear it on exit.
+Reinstall the flag before a subsequent built-in solve if you need it.
+
 Use `tactix_set_default_option` to configure the strategy that
 `tactix_solve` runs. Use `tactix_ipasir_set_default_option` for a built-in
 IPASIR strategy or prefix a CLI command with `NAME=value`. These options
@@ -239,6 +274,7 @@ controls how a particular application runs.
 | Setting | Example value | Effect |
 | --- | --- | --- |
 | `TACTIX_FORCE_MODE` | `auto`, `focused` or `stable` | Schedule modes automatically or force one mode |
+| `TACTIX_SCHEDULE_TRACE` | `0` or `1` | Trace scheduling decisions to standard error |
 | `TACTIX_SLOT_DISABLE` | `Backbone,Sweep` | Disable those scheduled rules |
 | `TACTIX_SLOT_ENABLE` | `Vivify` | Enable that rule in the built-in schedule |
 | `TACTIX_SLOT_PERMILLE` | `Vivify:200` | Set the rule's effort share in parts per thousand of its work measure |

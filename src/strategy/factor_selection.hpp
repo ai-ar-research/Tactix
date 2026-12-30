@@ -19,6 +19,10 @@ struct FactorSelection {
   bool fx_allowed = true;
   bool seek_first_fx = false;
   uint64_t fx_discovery_ticks = 0;
+  // The last growth step abandoned before candidate selection, and the
+  // effort the strategy reserves to price the next such step.
+  uint64_t discarded_ticks = 0, discarded_columns = 0;
+  uint64_t preview_grant = 0, preview_price = 0;
   FactorContinuation *continuation = nullptr;
   virtual ~FactorSelection() = default;
   virtual void set_bound(uint32_t) {}

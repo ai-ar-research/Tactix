@@ -1001,16 +1001,15 @@ void heuristics_check(const Kernel &k) {
   assert(k.h->saved.size() == k.nvars);
   assert(!k.nvars || !k.compact_import_order.empty());
   assert(k.compact_import_position.size() == k.nvars);
-  std::vector<uint8_t> random_ordered(k.nvars, 0);
-  for (Var position = 0; position < k.compact_import_order.size(); position++) {
-    const Var v = k.compact_import_order[position];
-    assert(v < k.nvars);
-    assert(!random_ordered[v]);
-    random_ordered[v] = 1;
-    assert(k.compact_import_position[v] == position);
+  // The inverse position proves uniqueness, also for the heap below.
+  const auto &order = k.compact_import_order;
+  const auto &positions = k.compact_import_position;
+  for (Var i = 0; i < order.size(); ++i)
+    assert(order[i] < k.nvars && positions[order[i]] == i);
+  for (Var v = 0; v < k.nvars; ++v) {
+    const Var i = positions[v];
+    assert(i == INVALID_VAR || (i < order.size() && order[i] == v));
   }
-  for (Var v = 0; v < k.nvars; v++)
-    assert(random_ordered[v] || k.compact_import_position[v] == INVALID_VAR);
   assert(k.h->links.size() == k.nvars);
   assert(k.h->scores.pos.size() == k.nvars);
   assert(k.h->scores.score.size() == k.nvars);
@@ -1023,26 +1022,21 @@ void heuristics_check(const Kernel &k) {
   // Every connected queue variable occurs once with reciprocal links;
   // membership is policy-owned (the C API may keep retired variables
   // connected).
-  std::vector<uint8_t> queued(k.nvars, 0);
+  // A repeated node would form a cycle and exceed the length bound.
   uint32_t queue_count = 0;
   Var previous = INVALID_VAR;
   for (Var v = k.h->queue_first; v != INVALID_VAR; v = k.h->links[v].next) {
     assert(v < k.nvars);
-    assert(!queued[v]);
     assert(k.h->links[v].prev == previous);
-    queued[v] = 1;
     previous = v;
     assert(++queue_count <= k.nvars);
   }
   assert(previous == k.h->queue_last);
   // Heap members are unique and agree with the position map.
-  std::vector<uint8_t> heaped(k.nvars, 0);
   for (uint32_t pos = 0; pos < k.h->scores.stack.size(); pos++) {
     const Var v = k.h->scores.stack[pos];
     assert(v < k.nvars);
-    assert(!heaped[v]);
     assert(k.h->scores.pos[v] == pos);
-    heaped[v] = 1;
   }
 }
 #endif

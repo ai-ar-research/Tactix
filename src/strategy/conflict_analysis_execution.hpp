@@ -27,11 +27,11 @@ constexpr bool substitutes_extensions(ConflictErMode mode) {
 }
 
 inline bool conflict_er_factor_policy_batch(Kernel &k, bool consume_seeds,
-                                            bool before_first_elimination) {
+                                            bool before_first_elimination, bool smaller_row) {
   if (!before_first_elimination && !k.stats.conflict_er_definitions)
     return false;
   const Var first_output = k.nvars;
-  const bool attempted = conflict_er_factor_learned_pairs(k, consume_seeds);
+  const bool attempted = conflict_er_factor_learned_pairs(k, consume_seeds, smaller_row);
   if (first_output < k.nvars)
     heuristics_demote_fresh_vars(k, first_output, k.nvars);
   return attempted;

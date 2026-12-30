@@ -7,6 +7,7 @@
 #include "rules/lucky/model.hpp"
 #include "policies/default_policy.hpp"
 #include "policies/heuristics.hpp"
+#include "policies/reasoning.hpp"
 #include "strategy/guidance_outcome.hpp"
 #include "strategy/lucky_execution.hpp"
 #include "strategy/online_inprocess.hpp"
@@ -17,8 +18,15 @@ using namespace tactix::strategy;
 namespace tactix {
 struct DefaultGraphLabelingTestAccess {
   static GraphLabelingSliceResult service(DefaultPolicy &policy, Kernel &kernel) {
-    return policy.service_graph_labeling(kernel);
+    tactix_graph_run run{};
+    assert(tactix_schedule_graph_next(&policy.inprocess_.schedule, &run,
+                                      graph_slice_state(kernel), kernel.stats.conflicts));
+    return policy.service_graph_labeling(kernel, run);
   }
+  static GraphLabelingSliceResult run(DefaultPolicy &policy, Kernel &kernel) {
+    return policy.run_graph_labeling(kernel);
+  }
+  static auto &schedule(DefaultPolicy &policy) { return policy.inprocess_.schedule; }
 };
 } // namespace tactix
 
@@ -220,6 +228,107 @@ TEST(window_cursor_survives_bounded_slices) {
   assert(policy_slice.status == GraphLabelingSliceStatus::Pending);
   assert(policy_slice.work <= 64);
   assert(policy_session.recommended_continuation_work() == 64);
+}
+
+// A caller ceiling applies independently of the stage profile. If the
+// next cursor operation does not fit, yield instead of spinning.
+TEST(graph_slice_scope) {
+  Kernel k;
+  ScopedHeuristics h(k);
+  graph_labeling_fixture(k, true);
+  auto &session = k.graph_labeling_session;
+  assert(graph_labeling_model_authenticate(k, session).status ==
+         GraphLabelingAuthenticationStatus::Authenticated);
+  const auto construction = graph_slice_state(k);
+  assert(!construction.window && construction.limit == 200000);
+  assert(graph_labeling_model_slice(k, session).status == GraphLabelingSliceStatus::Pending);
+  const auto window = graph_slice_state(k);
+  assert(window.window && window.limit == 100000);
+  DefaultStrategyConfig config;
+  config.graph_labeling_model.enabled = true;
+  config.graph_labeling_model.parameters = k.graph_labeling_parameters;
+  DefaultPolicy policy(config);
+  for (uint64_t limit : {0u, 1u}) {
+    ScopedRuleWorkBudget cap(k, {RuleWorkBudgetMode::Bounded, limit});
+    const auto step = graph_slice_state(k);
+    assert(step.window && step.limit == limit);
+    const auto count = policy.graph_labeling_diagnostics().slices;
+    const auto slice = DefaultGraphLabelingTestAccess::run(policy, k);
+    assert(slice.status == GraphLabelingSliceStatus::Pending && !slice.work);
+    assert(policy.graph_labeling_diagnostics().slices == count + 1);
+    assert(!policy.graph_labeling_diagnostics().fruitless_runs);
+    assert(k.work_budget_bounded && k.work_budget == limit);
+  }
+  assert(graph_slice_state(k).limit == window.limit);
+  assert(graph_labeling_model_slice(k, session).work);
+}
+
+// Nine variables fit in the hint budget but the Window setup costs 12.
+// Exhausted publication IDs make the hint charge repeatable.
+TEST(graph_publication_is_not_window_progress) {
+  Kernel k;
+  ScopedHeuristics h(k);
+  graph_labeling_fixture(k, true, 3);
+  k.local_search_publication = LOCAL_SEARCH_GENERATION_MAX;
+  DefaultStrategyConfig config;
+  config.graph_labeling_model.enabled = true;
+  config.graph_labeling_model.parameters = k.graph_labeling_parameters;
+  DefaultPolicy policy(config);
+  auto &session = k.graph_labeling_session;
+  assert(graph_labeling_model_authenticate(k, session).status ==
+         GraphLabelingAuthenticationStatus::Authenticated);
+  assert(graph_labeling_model_slice(k, session).status == GraphLabelingSliceStatus::Pending);
+  ScopedRuleWorkBudget cap(k, {RuleWorkBudgetMode::Bounded, 9});
+  const auto result = DefaultGraphLabelingTestAccess::run(policy, k);
+  assert(result.status == GraphLabelingSliceStatus::Pending && result.work && result.work <= 9);
+  assert(!session.window_work() && session.recommended_continuation_work());
+  assert(policy.graph_labeling_diagnostics().slices == 1 && !k.stats.local_search_hints_offered);
+}
+
+TEST(graph_rebudget_after_yield) {
+  Kernel k;
+  ScopedHeuristics h(k);
+  graph_labeling_fixture(k, true);
+  DefaultStrategyConfig config;
+  config.graph_labeling_model.enabled = true;
+  config.graph_labeling_model.parameters = k.graph_labeling_parameters;
+  DefaultPolicy policy(config);
+  auto &schedule = DefaultGraphLabelingTestAccess::schedule(policy);
+  schedule.external = 1;
+  schedule.plan.arm[TACTIX_SCHED_GRAPH].effort = 250;
+  const auto &a = schedule.accounts[TACTIX_SCHED_GRAPH];
+  assert(graph_labeling_model_authenticate(k, k.graph_labeling_session).status ==
+         GraphLabelingAuthenticationStatus::Authenticated);
+  unsigned calls = 0;
+  for (uint64_t native : {200000u, 100000u, 200000u}) {
+    const auto step = graph_slice_state(k);
+    assert(step.limit == native && step.window == (calls == 1));
+    const auto result = DefaultGraphLabelingTestAccess::run(policy, k);
+    ++calls;
+    assert(result.status == GraphLabelingSliceStatus::Pending && result.work <= native / 4);
+    assert(a.last_native == native && a.last_grant == native / 4);
+    assert(a.calls == calls && policy.graph_labeling_diagnostics().slices == calls);
+    assert(!kernel_has_work_budget(k));
+  }
+  schedule.plan.arm[TACTIX_SCHED_GRAPH].effort = 0;
+  assert(DefaultGraphLabelingTestAccess::run(policy, k).status ==
+         GraphLabelingSliceStatus::TrajectoryComplete);
+  assert(a.calls == 4 && policy.graph_labeling_diagnostics().slices == 6);
+  assert(a.last_native == 600000 && a.last_grant == a.last_native);
+}
+
+TEST(disabled_window_advances_to_repair) {
+  Kernel k;
+  ScopedHeuristics h(k);
+  graph_labeling_fixture(k, true);
+  k.graph_labeling_parameters.work[size_t(GraphLabelingStage::Window)] = 0;
+  auto &session = k.graph_labeling_session;
+  assert(graph_labeling_model_authenticate(k, session).status ==
+         GraphLabelingAuthenticationStatus::Authenticated);
+  assert(graph_labeling_model_slice(k, session).status == GraphLabelingSliceStatus::Pending);
+  assert(session.slice_limit() == 100000);
+  assert(graph_labeling_model_slice(k, session).status == GraphLabelingSliceStatus::Pending);
+  assert(session.slice_limit() == 200000);
 }
 
 // The whole-run Lucky instance 21 through the public executor.

@@ -14,6 +14,7 @@
 #include <signal.h>
 
 #include "tactix.h"
+#include "tactix_plan.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -24,6 +25,7 @@ extern "C" {
  * path this port does not cover yet, which tactix_default_unported names).
  * Sets the session's guidance publication to TACTIX_GUIDANCE_NATIVE. */
 int tactix_default_solve(tactix *, volatile sig_atomic_t *stop);
+int tactix_default_solve_planned(tactix *, volatile sig_atomic_t *stop, const tactix_planner *);
 
 /* The strategy path the last solve stopped at because this port does not
  * cover it yet, or NULL. */

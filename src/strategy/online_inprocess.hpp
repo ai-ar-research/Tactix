@@ -15,6 +15,7 @@
 #include "strategy/rule_invocation.hpp"
 #include "strategy/bve_occurrence_cache.hpp"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -170,6 +171,12 @@ public:
   uint64_t revision() const { return revision_; }
   const OnlineStrategyProgram &program() const { return program_; }
   size_t step_index() const { return step_index_; }
+  // Executing a no-op can still consume a selection or finish a step.
+  std::array<uint64_t, 4> position() const {
+    if (step_index_ == runtime_.size()) return {sequence_passes_, step_index_, 0, 0};
+    const auto &r = runtime_[step_index_];
+    return {sequence_passes_, step_index_, r.passes, r.cursor};
+  }
   uint64_t step_consumed(StepId) const;
   bool complete() const { return complete_; }
   // Restart-controller doses can renew composition allowance while keeping an

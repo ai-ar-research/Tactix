@@ -36,8 +36,9 @@ EXECUTION_SCOPE = "src/strategy/execution_scope.hpp"
 POLICY_ADAPTERS["inprocessing"] = [ROOT_EXECUTION, EXECUTION_SCOPE]
 VIVIFY_EXECUTION = "src/strategy/vivify_execution.hpp"
 VIVIFY_BAND = r"execution::VivifyBandRequest\{\s*band,\s*e\.tick_counter,\s*e\.meter\}"
-WALK_ALLOWANCE = (r"const uint64_t allowance\s*=\s*scale_permille\(\s*"
-                  r"reference,\s*config_\.rephase\.walk_permille\)")
+WALK_ALLOWANCE = (r"choice\s*=\s*tactix_schedule_budget\(&schedule,\s*arm,\s*"
+                  r"scale_permille\(reference,\s*config_\.rephase\.walk_permille\),\s*"
+                  r"k\.stats\.conflicts\);\s*const uint64_t allowance = choice\.grant;")
 WALK_REQUEST = r"execution::WalkRequest\{\s*allowance,\s*seed,\s*0,"
 MATERIAL_REQUEST = (r"execution::MaterialSettingsRequest\{\s*"
                     r"config\(\)\.touch_filter,\s*"

@@ -200,6 +200,51 @@ An explicit CLI or session option overrides the environment. The last
 explicit value wins. See [session options](c-api.md#configure-the-built-in-strategy)
 and [extended resolution](extended-resolution.md).
 
+### Schedule optional reasoning
+
+The default controller follows Kissat's schedule. To inspect the
+choices without changing the policy, enable the trace.
+
+```sh
+status=0
+TACTIX_SCHEDULE_TRACE=1 build/release/tactix \
+  "$cnf/random3sat-sat.cnf" > solver.out 2>schedule.log || status=$?
+test "$status" -eq 10
+python3 tools/fuzz/checkmodel "$cnf/random3sat-sat.cnf" solver.out
+head schedule.log
+```
+
+`--schedule-trace=1` also enables the diagnostic stream. Look for
+`[schedule]` on standard error. A `timeline` entry shows a selection,
+`decline` records a skipped opportunity, and `budget` or `rule-budget`
+compares the native allowance with the grant. `resume` is the earliest
+conflict allowed by the arm's plan. A zero deadline still permits an
+explicit deferral. On an ER budget,
+`smaller_row=1` bounds lookup work by the shorter row. On a Factor
+budget, `preview=1` permits a read-only estimate near the limit. The
+native `c factor-plan` line reports how many ticks estimates consumed
+and how much matching they avoided. A `result` gives the work actually
+done. A `feedback` record compares subsequent search with earlier
+intervals in the same mode. The log samples frequent affine steps,
+restarts and repeated policy declines. Use untraced runs for timing.
+
+When tracing, the native CLI prints `c schedule` totals.
+Clients with a [planner](strategies.md#schedule-optional-reasoning)
+also see a `plan` entry at each review, including the initial choice,
+with the next eligible tick and the requested search configuration.
+`c plans` reports the review count and `c plan-declines` counts
+explicit deferrals.
+
+A change in a plan can leave execution unchanged. For example, a
+smaller Eliminate grant can leave both Strengthen and BVE at their
+native limits. To check what happened, match the phase's `budget`
+to the `rule-budget` entries and compare each returned meter with
+its limit. Check the `result` for actual work and the `timeline` for
+changes in the order or timing of actions. The `adjusted` count alone
+doesn't measure work saved.
+
+See [how to reuse the controller](strategies.md#schedule-optional-reasoning).
+
 ## Reproduce a solver run
 
 Record the Tactix revision and build, executable, input hash, arguments,

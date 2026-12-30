@@ -32,6 +32,7 @@ with tempfile.TemporaryDirectory(prefix='ipasir-trace-regression-') as tmp:
                  'random-root','random-search','random-root_to_search','random-partial_restarts',
                  'random-full_restarts','random-search_to_root','random-algebraic',
                  'random-form-structured',
+                 'random-rule-DirectPhpRefutation',
                  'random-effective-rule-BVE','random-effective-rule-BCE',
                  'random-effective-form-canonical','random-effective-form-instance',
                  'random-effective-form-semantic','random-effective-form-online',

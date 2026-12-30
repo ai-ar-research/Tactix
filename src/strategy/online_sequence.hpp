@@ -234,7 +234,7 @@ public:
     expected_ = current;
     for (;;) {
       // Poll before resetting any selection or crossing any producer boundary.
-      if ((stop && *stop) || (k.stop && *k.stop))
+      if (kernel_stop_requested(k, stop))
         return undispatched(k, InvocationStatus::Interrupted);
       if (complete_)
         return terminal_;

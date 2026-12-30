@@ -136,9 +136,9 @@ public:
   bool decide_assumption(KernelTicket, size_t index);
   void set_backtrackable_inprocessing(bool enabled) { backtrackable_inprocessing_ = enabled; }
   bool backtrackable_inprocessing_enabled() const { return backtrackable_inprocessing_; }
-  // Called at the first Ready boundary after startup. Returns true after a
-  // successful simplification, so the caller revisits propagation.
-  bool inprocess_assumptions(KernelTicket);
+  // Consume the once-per-query opportunity at the first Ready boundary.
+  // The strategy owns any ordering and the choice to simplify.
+  bool open_assumption_window(KernelTicket);
   // Publish a query refutation only after next_assumption proves QueryUnsat.
   // This does not set Kernel::inconsistent or make assumptions base units.
   bool publish_assumption_refutation(KernelTicket);

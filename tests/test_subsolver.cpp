@@ -241,8 +241,15 @@ TEST(test_external_stop_is_budget_result) {
   volatile sig_atomic_t stop = 1;
   assert(s.solve_interruptible({}, 0, SubTickMode::Kitten, &stop) ==
          SubResult::Budget);
-  stop = 0;
-  assert(s.solve_interruptible({}, 0, SubTickMode::Kitten, &stop) ==
+  volatile sig_atomic_t client = 0, local = 0;
+  const StopSignals signals(&stop, &client, &local);
+  for (auto *flag : {&stop, &client, &local}) {
+    *flag = 1;
+    assert(s.solve_interruptible({}, 0, SubTickMode::Kitten, signals) ==
+           SubResult::Budget);
+    *flag = 0;
+  }
+  assert(s.solve_interruptible({}, 0, SubTickMode::Kitten, signals) ==
          SubResult::Sat);
 }
 
@@ -780,6 +787,10 @@ TEST(test_assumption_only_propagation) {
 
   volatile sig_atomic_t stop = 1;
   assert(s.propagate_assumptions_only({}, UINT64_MAX, &stop) ==
+         SubPropagationResult::Interrupted);
+  volatile sig_atomic_t client = 1;
+  stop = 0;
+  assert(s.propagate_assumptions_only({}, UINT64_MAX, {&stop, &client}) ==
          SubPropagationResult::Interrupted);
 }
 

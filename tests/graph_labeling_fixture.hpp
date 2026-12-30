@@ -1,12 +1,11 @@
 #pragma once
-// Four-by-four column covers, row exclusions and optional difficult objective.
+// Square column covers, row exclusions and optional difficult objective.
 #include "kernel/kernel.hpp"
 
 #include <vector>
 
-inline void graph_labeling_fixture(tactix::Kernel &k, bool difficult) {
+inline void graph_labeling_fixture(tactix::Kernel &k, bool difficult, uint32_t n = 4) {
   using namespace tactix;
-  constexpr uint32_t n = 4;
   kernel_reserve_vars(k, n * n);
   for (uint32_t column = 0; column < n; ++column) {
     std::vector<Lit> cover;

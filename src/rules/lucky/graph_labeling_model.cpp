@@ -29,6 +29,20 @@ struct GraphLabelingModelSession::State {
   std::unique_ptr<graph_labeling::WindowCursor> window;
   std::vector<uint8_t> primary_negative;
   uint64_t cumulative_work = 0;
+
+  uint64_t stage_work() const {
+    using ParameterStage = strategy::GraphLabelingStage;
+    switch (stage) {
+    case Stage::Construction: return parameters.work[size_t(ParameterStage::Construction)];
+    case Stage::Window: return parameters.work[size_t(ParameterStage::Window)];
+    case Stage::Repair: return parameters.work[size_t(ParameterStage::Repair)];
+    case Stage::Anneal: return parameters.work[size_t(ParameterStage::Anneal)];
+    case Stage::FinalRepair: return parameters.work[size_t(ParameterStage::FinalRepair)];
+    case Stage::Completion: return parameters.work[size_t(ParameterStage::Completion)];
+    case Stage::Done: return 0;
+    }
+    std::abort();
+  }
 };
 
 GraphLabelingModelSession::GraphLabelingModelSession() = default;
@@ -67,6 +81,14 @@ uint64_t GraphLabelingModelSession::candidate_fingerprint() const {
   mix(state_->best.score.second);
   for (uint32_t label : state_->best.labels) mix(label);
   return result;
+}
+uint64_t GraphLabelingModelSession::window_work() const {
+  return state_ && state_->window ? state_->window->work() : 0;
+}
+uint64_t GraphLabelingModelSession::slice_limit() const {
+  if (!state_ || complete()) return 0;
+  // Valid profiles bound the sum of all stage allowances.
+  return state_->stage_work() + state_->parameters.work[size_t(strategy::GraphLabelingStage::Publication)];
 }
 uint64_t GraphLabelingModelSession::recommended_continuation_work() const {
   using ParameterStage = strategy::GraphLabelingStage;
@@ -223,19 +245,7 @@ GraphLabelingSliceResult graph_labeling_model_slice(
     result.objective_after = state.best.score.first;
     return result;
   }
-  const auto parameter_stage = [&] {
-    switch (state.stage) {
-    case SessionStage::Construction: return ParameterStage::Construction;
-    case SessionStage::Window: return ParameterStage::Window;
-    case SessionStage::Repair: return ParameterStage::Repair;
-    case SessionStage::Anneal: return ParameterStage::Anneal;
-    case SessionStage::FinalRepair: return ParameterStage::FinalRepair;
-    case SessionStage::Completion: return ParameterStage::Completion;
-    case SessionStage::Done: break;
-    }
-    return ParameterStage::Publication;
-  }();
-  const uint64_t stage_allowance = p.work[size_t(parameter_stage)];
+  const uint64_t stage_allowance = state.stage_work();
   const uint64_t publication_allowance = p.work[size_t(ParameterStage::Publication)];
   GraphMeter meter(k, saturated_add(stage_allowance, publication_allowance));
   if (meter.poll()) {
@@ -271,7 +281,7 @@ GraphLabelingSliceResult graph_labeling_model_slice(
     break;
   }
   case SessionStage::Window: {
-    if (state.best.labels.empty() || !state.best.score.first ||
+    if (!stage_allowance || state.best.labels.empty() || !state.best.score.first ||
         state.shape.vertices > p.maximum_dfs_vertices ||
         !p.maximum_dfs_nodes || !p.maximum_dfs_starts ||
         !p.early_dfs_choices) {

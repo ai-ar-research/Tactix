@@ -520,27 +520,50 @@ static Partner find_partner(Kernel &k, const std::vector<uint8_t> &marks,
   return p;
 }
 
-struct SemanticStrengthening {
-  Ref candidate;
-  Lit gone;
-};
-
-// Enumerate distinct C2 outcomes, not partners. A redundant large partner is
-// legal for STRENGTHEN (the added RUP clause stays) but not for SUBSUMED/C1.
-static void semantic_strengthenings(Kernel &k,
-                                    std::vector<SemanticStrengthening> &out) {
-  out.clear();
+// A live partner with any unassigned literal can match only a victim
+// containing its variable (either sign). Bucket fully false partners
+// separately, since they can subsume without sharing a free variable.
+static uint32_t strengthen_semantic_instances(Kernel &k, uint64_t *out,
+                                              uint32_t cap) {
+  if (!cap) return 0;
   std::vector<Ref> candidates;
   strengthen_candidates(k, candidates, /*complete=*/true);
-  std::vector<uint8_t> marks(2 * k.nvars, 0);
-  std::vector<uint8_t> possible(2 * k.nvars, 0);
+  std::vector<uint32_t> head(k.nvars + 1, UINT32_MAX), next(candidates.size());
+  for (uint32_t i = 0; i < candidates.size(); ++i) {
+    const Ref ref = candidates[i];
+    Var key = k.nvars;
+    for (const Lit l : *clause_at(k.arena, ref))
+      if (!k.value(l)) {
+        key = var_of(l);
+        break;
+      }
+    next[i] = head[key];
+    head[key] = i;
+  }
+  uint32_t count = 0;
+  std::vector<uint8_t> marks(2 * k.nvars, 0), possible(2 * k.nvars, 0);
   for (const Ref candidate : candidates) {
     const Clause *c = clause_at(k.arena, candidate);
     mark_candidate(k, marks, c, 1);
     bool subsumed = false;
+    const auto scan = [&](Var key) {
+      for (uint32_t i = head[key]; i != UINT32_MAX; i = next[i]) {
+        const Ref partner = candidates[i];
+        if (partner == candidate) continue;
+        const Clause *d = clause_at(k.arena, partner);
+        const CheckResult result = check_marked(k, marks, d);
+        // A redundant partner can justify C2, but never C1 deletion.
+        if (result.kind == CheckResult::SUBSUMED && !d->redundant())
+          subsumed = true;
+        else if (result.kind == CheckResult::STRENGTHEN)
+          possible[negate(result.flipped)] = 1;
+      }
+    };
+    scan(k.nvars);
     for (const Lit l : *c) {
       if (k.value(l) != 0)
         continue;
+      scan(var_of(l));
       for (const WatchEntry watch : k.watches.entries(l)) {
         if (!watch.binary())
           continue;
@@ -551,24 +574,20 @@ static void semantic_strengthenings(Kernel &k,
           possible[negate(other)] = 1;
       }
     }
-    for (const auto [partner, d] : arena_records(k.arena)) {
-      if (partner != candidate && !d->garbage()) {
-        const CheckResult result = check_marked(k, marks, d);
-        if (result.kind == CheckResult::SUBSUMED && !d->redundant())
-          subsumed = true;
-        else if (result.kind == CheckResult::STRENGTHEN)
-          possible[negate(result.flipped)] = 1;
-      }
+    // Enumerate distinct outcomes in victim order, independent of partners.
+    if (subsumed) {
+      out[count++] = clause_literal_instance(candidate, INVALID_LIT);
+      if (count == cap) return count;
     }
-    if (subsumed)
-      out.push_back({candidate, INVALID_LIT});
     for (const Lit literal : *c)
       if (k.value(literal) == 0 && possible[literal]) {
-        out.push_back({candidate, literal});
+        out[count++] = clause_literal_instance(candidate, literal);
+        if (count == cap) return count;
         possible[literal] = 0;
       }
     mark_candidate(k, marks, c, 0);
   }
+  return count;
 }
 
 static bool find_semantic_strengthener(Kernel &k,
@@ -998,17 +1017,6 @@ static ApplyResult strengthen_apply_semantic_instance(Kernel &k, uint64_t inst) 
   if (result == 5)
     return ApplyResult::Unsat;
   return changed ? ApplyResult::Ok : ApplyResult::NoOp;
-}
-
-static uint32_t strengthen_semantic_instances(Kernel &k, uint64_t *out,
-                                              uint32_t cap) {
-  std::vector<SemanticStrengthening> choices;
-  semantic_strengthenings(k, choices);
-  return copy_instance_prefix(choices, out, cap,
-                              [](const SemanticStrengthening &choice) {
-                                return clause_literal_instance(
-                                    choice.candidate, choice.gone);
-                              });
 }
 
 TACTIX_REGISTER_RULE(Strengthen, RuleTier::Inprocess, strengthen_guard,

@@ -196,6 +196,17 @@ inline Lit heuristics_decide_lit(const Kernel &k, Var v) {
   return make_lit(v, phase < 0);
 }
 
+// Search and the temporary assignment before Walk use the same sign.
+enum class ResolvedPhase : uint8_t { Heuristic, Positive, Negative, Saved, Target };
+
+inline Lit guided_literal(const Kernel &k, Var v, ResolvedPhase phase) {
+  if (phase == ResolvedPhase::Heuristic) return heuristics_decide_lit(k, v);
+  if (phase == ResolvedPhase::Positive || phase == ResolvedPhase::Negative)
+    return make_lit(v, phase == ResolvedPhase::Negative);
+  const int target = phase == ResolvedPhase::Target ? k.h->target[v] : 0;
+  return make_lit(v, (target ? target : k.h->saved[v]) < 0);
+}
+
 // Policy-ranked candidates outside the Decide proof rule.
 uint32_t heuristics_decide_candidates(const Kernel &, Lit *out, uint32_t cap);
 
